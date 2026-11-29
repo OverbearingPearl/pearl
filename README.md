@@ -159,10 +159,11 @@ The layers, and the direction a `use` may point:
 
 ```mermaid
 flowchart TD
-    gwt[pearl-gwt: the `gwt!` story macro<br/>and the room a story runs in] --> core[pearl-core: the queue<br/>pearl-text / pearl-emacs / pearl-vim: the draft editors]
+    gwt[pearl-gwt: the `gwt!` story macro<br/>and the room a story runs in] --> core[pearl-core: the queue]
     core --> log[pearl-log: log + projection]
     log --> adapters[pearl-provider / pearl-tools]
     adapters --> product[pearl-runner / pearl-tui / pearl]
+    editors[pearl-text / pearl-emacs / pearl-vim:<br/>the draft editors] --> product
 ```
 
 The flow of intent and the flow of events:

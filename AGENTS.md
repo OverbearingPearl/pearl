@@ -53,7 +53,12 @@ Every test is a Given-When-Then story written with `gwt!` from `pearl-gwt`, in
 — `given_<state>_when_<action>_then_<outcome>` — so the words in the report are
 the words the author wrote and cannot drift from the body (ADR 53). A story that
 touches the machine says what it touches before it touches it:
-`effects(process);`, `effects(home);`, `effects(env);`. `rstest` stays for what
+`effects(process);`, `effects(home);`, `effects(env);`.
+
+Some of those units live in repositories of their own: `pearl-gwt`,
+`pearl-text`, `pearl-emacs` and `pearl-vim` are dependencies here, not
+directories, and a change to one of them is a change in its repository and
+in this workspace's `Cargo.lock`, in that order. `rstest` stays for what
 it is for, fixtures and `#[case]` tables, and a story parametrized by case keeps
 a hand-written name.
 

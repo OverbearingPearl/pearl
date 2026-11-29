@@ -9,18 +9,21 @@ and the mechanisms.
 
 | Crate | Layer | Responsibility |
 |-------|-------|----------------|
-| `pearl-gwt-macros` | gwt | The `gwt!` macro: the clauses a story is written as, and the name derived from them. Parses with `proc-macro2`, depends on nothing of PEARL's. |
-| `pearl-gwt` | gwt | The runtime a story expands to: a room per story, the machine audited when it ends, and the effects a story declares. Written to be published on its own. |
 | `pearl-core` | core | The task queue: tree data, node state machine, scheduler. The moat. |
-| `pearl-text` | core | The words a human is writing: a character buffer with a caret, a mark and an undo stack, and the `Key`/`Command`/`KeyMap` vocabulary an editor speaks. No terminal. |
-| `pearl-emacs` | core | Emacs's editing keys over a `pearl-text` buffer, as a state machine whose table the host may rewrite. |
-| `pearl-vim` | core | Vim's Normal, Insert and Visual modes over a `pearl-text` buffer, with the same host-owned tables. |
 | `pearl-log` | log | Append-only JSONL log; fold as a projection. |
 | `pearl-provider` | adapters | One provider interface over an OpenAI-compatible wire; DeepSeek first. |
 | `pearl-tools` | adapters | Read, anchored revertible edit, write; the per-OS sandbox; the workspace baseline and the copy a fan-out gives each child. |
 | `pearl-runner` | product | The loop: dispatch, call, drain steering, persist. |
 | `pearl-tui` | product | The single-focus flat view: badges for awareness, a cursor for attention, the focused task's report below it, naming the act while it runs. |
 | `pearl` | product | The command line: shape a queue, run it, watch it flow. |
+
+Five crates of this design are not directories here: `pearl-gwt` (which holds
+`pearl-gwt-macros` beside it), `pearl-text`, `pearl-vim` and `pearl-emacs` are
+git dependencies in four repositories of their own. `pearl-emacs` lives in
+`pearl-emacs-keys`, because the name it wanted was already a personal
+repository of the same owner. Each carries the suite in its own `ci/` subtree
+and the stories that prove it, so `config/ci.toml` here declares the layers of
+this repository's crates only.
 
 ## Layers
 
@@ -29,10 +32,11 @@ A `use` may point only downward; `config/ci.toml` declares the order and the
 
 ```mermaid
 flowchart TD
-    gwt[gwt: pearl-gwt, pearl-gwt-macros] --> core[core: pearl-core, pearl-text, pearl-emacs, pearl-vim]
+    gwt["their own repositories:<br/>pearl-gwt, pearl-gwt-macros"] --> core[core: pearl-core]
     core --> log[log: pearl-log]
     log --> adapters[adapters: pearl-provider, pearl-tools]
     adapters --> product[product: pearl-runner, pearl-tui, pearl]
+    editors["their own repositories:<br/>pearl-text, pearl-emacs, pearl-vim"] --> product
 ```
 
 ## Mechanisms
