@@ -947,7 +947,7 @@ knobs is how a file and a prompt disagree.
 
 `Settings` is a handle like the queue: the surface, the runner and the aside
 hold the same one. `:` opens a line and `model`, `effort`, `window`, `trigger`,
-`rounds` or `fold` changes it; the next request reads the new values, so nothing is
+`rounds`, `tests` or `fold` changes it; the next request reads the new values, so nothing is
 restarted and no file is edited. The models to choose between are the human's list, not a
 table in the code: `models` numbers it, `add <endpoint> <model>` appends a row,
 `edit <n> <endpoint> <model>` rewrites one, `remove <n>` drops it and `choose
@@ -1193,8 +1193,11 @@ run. A child works with the hands its parent has: its copy keeps two children
 from colliding, and what it changed lands in the trunk as one op when it
 settles — every path in one entry of the ledger, so one undo takes the landing
 back whole. A file the trunk moved on from since the child started refuses the
-landing and names it; nothing is overwritten. The copy is the child's own view
-and one child's revert cannot reach another's tree. What a child found still
+landing and names it; nothing is overwritten. When the person's suite is named
+in the config it runs on the trunk after the files are applied and before the
+landing is recorded, and a red suite puts every file back and carries its own
+last lines into the child's report. The copy is the child's own view and one
+child's revert cannot reach another's tree. What a child found still
 returns as text; what it changed does not need to be retyped.
 
 ### Folding is a projection

@@ -1040,11 +1040,11 @@ impl<P: Provider + Sync> Runner<P> {
                     if let Some(s) = spawned.iter().find(|s| s.child == child) {
                         match self.land(s) {
                             Ok(Some(said)) => {
-                                let _ = self.queue.note(child, said);
+                                let _ = self.queue.notice(child, said);
                             }
                             Ok(None) => {}
                             Err(why) => {
-                                let _ = self.queue.note(child, format!("not landed: {why}"));
+                                let _ = self.queue.notice(child, format!("not landed: {why}"));
                             }
                         }
                     }
@@ -1130,6 +1130,21 @@ impl<P: Provider + Sync> Runner<P> {
                 None => {
                     std::fs::remove_file(path).map_err(|e| e.to_string())?;
                 }
+            }
+        }
+        if let Some(suite) = self.settings.tests() {
+            if let Err(why) = run_suite(root, &suite) {
+                for (path, before, _) in &files {
+                    match before {
+                        Some(bytes) => {
+                            let _ = std::fs::write(path, bytes);
+                        }
+                        None => {
+                            let _ = std::fs::remove_file(path);
+                        }
+                    }
+                }
+                return Err(why);
             }
         }
         let ops = tools.ledger();
@@ -1584,4 +1599,31 @@ fn names_thinking(message: &str) -> bool {
         "thinking",
     ];
     FIELDS.iter().any(|f| message.contains(f))
+}
+
+/// Run the suite the human named, in the trunk, and say what it said when it
+/// refuses. The suite is the only check a landing gets without a reader
+/// (ADR 48), so its own last words are what the child's report carries.
+fn run_suite(root: &std::path::Path, command: &str) -> Result<(), String> {
+    let out = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(command)
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("the suite `{command}` could not start: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let words: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .chain(String::from_utf8_lossy(&out.stderr).lines())
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.trim().to_string())
+        .collect();
+    let said = if words.is_empty() {
+        format!("exit {:?}", out.status.code())
+    } else {
+        words[words.len().saturating_sub(3)..].join(" | ")
+    };
+    Err(format!("the suite `{command}` refused it: {said}"))
 }

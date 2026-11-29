@@ -375,3 +375,75 @@ async fn given_a_child_that_changes_a_file_the_parent_changed_when_it_settles_th
         "the landing overwrote a file the parent had changed"
     );
 }
+
+#[rstest]
+#[tokio::test]
+async fn given_a_suite_that_refuses_the_change_when_a_child_settles_then_nothing_lands() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let settings = Settings::new("mock");
+    settings
+        .apply("tests echo 'test the painting failed' && exit 1")
+        .unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        Painter {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(settings)
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("ask for paint");
+    a.run().await.unwrap();
+
+    assert!(
+        !dir.path().join("painted.txt").exists(),
+        "a red suite did not stop the file landing"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("seed.txt")).unwrap(),
+        "seed",
+        "the refusal changed the trunk"
+    );
+    let child = a.queue.get(parent).unwrap().children[0];
+    let notices = a.queue.get(child).unwrap().notices.join(" ");
+    assert!(
+        notices.contains("test the painting failed"),
+        "the refusal did not name what the suite said: {notices:?}"
+    );
+    assert!(
+        a.revert_last().unwrap().is_none(),
+        "a refused landing left something to undo"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_suite_that_passes_when_a_child_settles_then_the_change_lands() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let settings = Settings::new("mock");
+    settings.apply("tests true").unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        Painter {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(settings)
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    a.queue.append("ask for paint");
+    a.run().await.unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("painted.txt")).unwrap_or_default(),
+        "child was here",
+        "a green suite still refused the landing"
+    );
+}

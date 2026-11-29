@@ -50,4 +50,5 @@
 | 0047 | [Why a Windows grant names a program and not a tree](0047-why-a-windows-grant-names-a-program-and-not-a-tree.md) |  |
 | 0048 | [Why accepting work is an undo, not a review](0048-why-accepting-work-is-an-undo-not-a-review.md) |  |
 | 0049 | [Why a landing is computed against the copy the child was given](0049-why-a-landing-is-computed-against-the-copy-the-child-was-given.md) |  |
+| 0050 | [Why the suite is a command the human names](0050-why-the-suite-is-a-command-the-human-names.md) |  |
 

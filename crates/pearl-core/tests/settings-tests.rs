@@ -342,3 +342,16 @@ fn given_a_stretch_of_no_rounds_when_it_is_named_then_it_is_refused_with_the_ran
     assert!(said.contains("between 1 and 1000"), "{said}");
     assert_eq!(s.rounds(), 64, "a refused line changed the knob");
 }
+
+#[rstest]
+fn given_a_config_line_naming_a_suite_when_it_is_applied_then_its_words_are_kept() {
+    let settings = Settings::new("deepseek-chat");
+    let said = settings
+        .apply("tests cargo test --all --quiet")
+        .expect("a suite is a setting");
+    assert_eq!(said, "tests cargo test --all --quiet");
+    assert_eq!(settings.tests().as_deref(), Some("cargo test --all --quiet"));
+
+    settings.apply("tests -").unwrap();
+    assert_eq!(settings.tests(), None, "`-` did not forget the suite");
+}

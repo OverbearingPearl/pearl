@@ -106,6 +106,10 @@ struct Knobs {
     /// about one server, and two gateways for one house disagree about which
     /// words they take. The next model may accept the word happily.
     refused: BTreeMap<String, Vec<Effort>>,
+    /// The command that says whether the work is good, named by the human.
+    /// Pearl does not guess a suite from the files it finds: a guess that runs
+    /// the wrong command is worse than none, and the answer is one config line.
+    tests: Option<String>,
 }
 
 /// How the human moves. A style owns motion; the product's actions keep their
@@ -168,6 +172,7 @@ impl Settings {
                 launch_house: String::from("deepseek"),
                 fold_model: None,
                 refused: BTreeMap::new(),
+                tests: None,
             })),
         }
     }
@@ -250,6 +255,11 @@ impl Settings {
         self.knobs().effort
     }
 
+    /// The command that gates a landing, when the human named one.
+    pub fn tests(&self) -> Option<String> {
+        self.knobs().tests.clone()
+    }
+
     pub fn window(&self) -> u32 {
         self.knobs().window
     }
@@ -276,6 +286,18 @@ impl Settings {
         let key = *words
             .first()
             .ok_or("nothing to set: models, model, effort, window, trigger")?;
+        // The suite is a command with spaces in it, so this line is read
+        // whole rather than by word: `tests cargo test --all` is one setting.
+        if key == "tests" {
+            let command = line["tests".len()..].trim();
+            let mut k = self.knobs();
+            if command.is_empty() || command == "-" {
+                k.tests = None;
+                return Ok(String::from("tests: none"));
+            }
+            k.tests = Some(command.to_string());
+            return Ok(format!("tests {command}"));
+        }
         // A candidate is two fields by nature, so these lines are read whole
         // before anything moves: a typo must not leave half a row behind.
         match key {
