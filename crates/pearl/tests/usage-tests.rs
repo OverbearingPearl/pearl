@@ -49,6 +49,64 @@ fn report(path: &Path) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+/// What `pearl --usage` prints for a log when a human runs it in a terminal.
+///
+/// Not `report`: a pipe is not a terminal, and the difference is the whole
+/// point. A terminal is a program that answers what is written to it, and
+/// the terminal a shell in a script has is the one that answers nothing -- a
+/// real pty with nobody behind it. `script(1)` is the only way to be handed
+/// one without reaching for `unsafe`.
+///
+/// The wait is the story's other half: a report that asks the terminal a
+/// question and waits for the reply does not come back at all, so the child
+/// is watched rather than waited on, and a report that outlives the budget is
+/// killed and named.
+#[cfg(unix)]
+fn report_in_a_terminal(path: &Path, budget: std::time::Duration) -> String {
+    let mut command = std::process::Command::new("script");
+    // The two families spell it differently: the BSD one runs the words after
+    // the typescript file, the GNU one only a shell command string.
+    if cfg!(target_os = "macos") {
+        command.args(["-q", "/dev/null", env!("CARGO_BIN_EXE_pearl"), "--usage"]);
+        command.arg("--log").arg(path);
+    } else {
+        command.args(["-q", "-e", "-c"]);
+        command.arg(format!(
+            "{} --usage --log {}",
+            env!("CARGO_BIN_EXE_pearl"),
+            path.display()
+        ));
+        command.arg("/dev/null");
+    }
+    command
+        .env("PEARL_CONFIG", path.with_file_name("config"))
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let deadline = std::time::Instant::now() + budget;
+    while child.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() > deadline {
+            child.kill().ok();
+            let killed = child.wait_with_output().unwrap();
+            panic!(
+                "the report did not come back within {budget:?}; what the terminal saw: {:?}",
+                String::from_utf8_lossy(&killed.stdout)
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "usage left with {:?}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // The pty ends every line the way a terminal used to: a carriage return
+    // as well as a newline. A report the human reads is the same either way.
+    String::from_utf8(out.stdout).unwrap().replace('\r', "")
+}
+
 #[rstest]
 fn given_a_log_where_a_key_was_pressed_when_usage_reports_then_the_keys_it_never_saw_are_named(
     dir: TempDir,
@@ -118,5 +176,33 @@ fn given_a_line_that_cannot_be_read_when_usage_reports_then_the_count_is_said(di
     assert!(
         printed.contains("1 line(s) could not be read"),
         "a line nobody read went unsaid:\n{printed}"
+    );
+}
+
+#[cfg(unix)]
+#[rstest]
+fn given_a_terminal_that_answers_nothing_when_the_report_is_asked_for_then_it_asks_it_nothing(
+    dir: TempDir,
+) {
+    let path = dir.path().join("pearl-log.jsonl");
+    usage_entry(&path, &[("a", 3)]);
+
+    let printed = report_in_a_terminal(&path, std::time::Duration::from_secs(20));
+
+    // `ESC [ ? u` asks which enhanced keys the terminal can send and `ESC [ c`
+    // asks what the terminal is; both are questions with an answer read back
+    // off the terminal, and a report that asks one stops dead where the shell
+    // it was started from does not own the terminal. The screen may ask; a
+    // report of what the screen named may not.
+    for query in ["\u{1b}[?u", "\u{1b}[c"] {
+        assert!(
+            !printed.contains(query),
+            "the report asked the terminal `{query}` and read for the answer:\n{printed:?}"
+        );
+    }
+    // And it is still the report: the same rows, arrived at without a question.
+    assert!(
+        printed.lines().any(|line| line == "  start   A"),
+        "the report came back without the keys nobody pressed:\n{printed}"
     );
 }

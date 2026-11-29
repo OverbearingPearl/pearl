@@ -102,9 +102,15 @@ fn usage(path: &std::path::Path) -> Result<()> {
     // so a key the human's own style spells is not reported as one the row
     // lacks. The terminal answers nothing here -- a report opens no screen --
     // and a legacy encoding is the smaller, surer set.
+    //
+    // Asked, not guessed: `keys_capable` writes a query to the terminal and
+    // reads the answer back off `/dev/tty`, which is how a report comes to
+    // stop a shell that ran it in the background -- the read is the one a
+    // process group without the terminal is not allowed to make. A report
+    // says what the row names without asking the row's owner anything.
     let house = pearl_provider::auth::provider_name(&pearl_provider::auth::host_of(&base_url()));
     let style = pearl::knobs("deepseek-chat", &house).keys();
-    let offered = pearl_tui::offered_keys(style, pearl_tui::keys_capable());
+    let offered = pearl_tui::offered_keys(style, false);
     let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
     for (group, key) in &offered {
         if counts.contains_key(key) {

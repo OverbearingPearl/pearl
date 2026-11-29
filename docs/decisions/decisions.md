@@ -51,4 +51,5 @@
 | 0049 | [Why a landing is computed against the copy the child was given](0049-why-a-landing-is-computed-against-the-copy-the-child-was-given.md) |  |
 | 0050 | [Why the suite is a command the human names](0050-why-the-suite-is-a-command-the-human-names.md) |  |
 | 0051 | [Why the cursor is weight and a glyph of its own](0051-why-the-cursor-is-weight-and-a-glyph-of-its-own.md) |  |
+| 0052 | [Why the usage report asks the terminal nothing](0052-why-the-usage-report-asks-the-terminal-nothing.md) |  |
 
