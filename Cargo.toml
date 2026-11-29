@@ -19,6 +19,8 @@ pearl-runner = { path = "crates/pearl-runner", version = "0.1.0" }
 pearl-text = { path = "crates/pearl-text", version = "0.1.0" }
 pearl-emacs = { path = "crates/pearl-emacs", version = "0.1.0" }
 pearl-vim = { path = "crates/pearl-vim", version = "0.1.0" }
+pearl-gwt = { path = "crates/pearl-gwt", version = "0.1.0" }
+pearl-gwt-macros = { path = "crates/pearl-gwt-macros", version = "0.1.0" }
 pearl-tui = { path = "crates/pearl-tui", version = "0.1.0" }
 anyhow = "1"
 thiserror = "2"

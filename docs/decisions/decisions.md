@@ -7,7 +7,6 @@
 | 0003 | [Why Rust](0003-why-rust.md) |  |
 | 0004 | [Why no LSP](0004-why-no-lsp.md) |  |
 | 0005 | [Why the Windows sandbox is AppContainer and a Job Object](0005-why-the-windows-sandbox-is-appcontainer-and-a-job-object.md) |  |
-| 0006 | [Why tests are rstest stories](0006-why-tests-are-rstest-stories.md) |  |
 | 0007 | [Why folding is a projection](0007-why-folding-is-a-projection.md) |  |
 | 0008 | [Why edits are anchored and revertible](0008-why-edits-are-anchored-and-revertible.md) |  |
 | 0009 | [Why one provider interface](0009-why-one-provider-interface.md) |  |
@@ -52,4 +51,5 @@
 | 0050 | [Why the suite is a command the human names](0050-why-the-suite-is-a-command-the-human-names.md) |  |
 | 0051 | [Why the cursor is weight and a glyph of its own](0051-why-the-cursor-is-weight-and-a-glyph-of-its-own.md) |  |
 | 0052 | [Why the usage report asks the terminal nothing](0052-why-the-usage-report-asks-the-terminal-nothing.md) |  |
+| 0053 | [Why a story is written with a macro](0053-why-a-story-is-written-with-a-macro.md) |  |
 

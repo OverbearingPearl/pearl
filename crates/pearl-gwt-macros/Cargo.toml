@@ -1,0 +1,16 @@
+[package]
+name = "pearl-gwt-macros"
+description = "The `gwt!` macro: a story named by its own Given-When-Then clauses."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"

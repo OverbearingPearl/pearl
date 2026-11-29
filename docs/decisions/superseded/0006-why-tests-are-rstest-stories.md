@@ -4,7 +4,7 @@ Date: 2026-11-24
 
 ## Status
 
-Accepted
+Superseded by [53](../0053-why-a-story-is-written-with-a-macro.md)
 
 ## Context
 

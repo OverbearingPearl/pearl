@@ -1549,6 +1549,7 @@ dependencies = [
 name = "pearl-core"
 version = "0.1.0"
 dependencies = [
+ "pearl-gwt",
  "rstest",
  "serde",
  "serde_json",
@@ -1563,6 +1564,21 @@ version = "0.1.0"
 dependencies = [
  "pearl-text",
  "rstest",
+]
+
+[[package]]
+name = "pearl-gwt"
+version = "0.1.0"
+dependencies = [
+ "pearl-gwt-macros",
+]
+
+[[package]]
+name = "pearl-gwt-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
 ]
 
 [[package]]
