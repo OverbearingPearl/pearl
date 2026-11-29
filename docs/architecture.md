@@ -1266,15 +1266,22 @@ on the glass -- it used to land on the glass, and the report was empty.
 
 **It is a write boundary, not a read boundary.** On macOS and Linux the confined
 process may read anything the user may read: the profile allows `file-read*`, and
-Landlock grants read on `/`, and Windows grants the AppContainer SID
-`FILE_GENERIC_READ` on the workspace's drive root and the system drive, so one
-policy means one thing everywhere (ADR 18). Writes outside the root fail with a
-permission error and nothing is created; `rm` outside fails and the file survives;
-outbound network is denied (a `curl` fails to resolve). So the agent can read a
-file outside the workspace and quote it into the workspace or into the model's
-context -- the boundary stops it changing your machine, not it seeing your
-machine. The Windows read grant is an ACE on the drive's security descriptor: it
-outlives the process and pearl, and a revert does not take it back.
+Landlock grants read on `/`. Windows cannot say that, because a container touches
+nothing it was not granted: it reads the system's own trees through the packages
+every container carries, and it reads the directory of the program the command
+names -- one descriptor per file beside it, which is where the loader looks for
+its libraries. So one policy means one thing everywhere (ADR 18) and the price is
+paid per command: what a Windows container cannot read is a file the user can
+read but no program the command named lives beside. Writes outside the root fail
+with a permission error and nothing is created; `rm` outside fails and the file
+survives; outbound network is denied (a `curl` fails to resolve). So the agent can
+read a file outside the workspace and quote it into the workspace or into the
+model's context -- the boundary stops it changing your machine, not it seeing your
+machine. The workspace's write grant is an ACE on its security descriptor: it
+outlives the process and pearl, and a revert does not take it back. A grant is
+priced by the objects a directory already holds, so a tree is never granted as a
+whole: one inheriting descriptor on a program tree cost 59 seconds of a first
+command, and the drive roots are not touched at all.
 
 **Writes are the workspace plus the scratch roots.** `$TMPDIR` and `/tmp`, in both
 spellings where `/var` is a symlink into `/private`. An agent that cannot write a
