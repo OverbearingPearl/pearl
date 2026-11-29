@@ -629,50 +629,54 @@ fn given_a_workspace_of_ten_thousand_files_when_a_command_runs_then_it_answers_i
 /// "It takes the whole tree down" is one `AssignProcessToJobObject` call and
 /// a job whose last handle closes. The program the shell starts is a child of
 /// the shell and a grandchild of this test, and it has to die with the job.
+///
+/// The program is watched by its own writing, not by `tasklist`: a process
+/// inside the container is not in the list a test outside it can read, which
+/// is what the first shape of this story kept failing on. A file that stops
+/// growing is what a dead writer looks like.
 #[cfg(windows)]
 #[rstest]
 fn given_a_command_that_started_a_program_when_its_job_closes_then_the_program_is_gone() {
     let root = TempDir::new().unwrap();
     let root_str = root.path().to_str().unwrap();
+    let ticks = root.path().join("ticks.txt");
+    let script = root.path().join("tick.cmd");
+    std::fs::write(
+        &script,
+        format!(
+            "@echo off\r\n:loop\r\necho tick>> \"{}\"\r\nping -n 1 -w 300 127.0.0.1 > nul\r\ngoto loop\r\n",
+            ticks.display()
+        ),
+    )
+    .unwrap();
     let mut child = spawn(
         "cmd",
-        &["/C".into(), "ping -n 30 127.0.0.1 > nul".into()],
+        &["/C".into(), script.to_string_lossy().into_owned()],
         Policy::WorkspaceWrite,
         root_str,
         Sink::None,
     )
     .expect("spawn");
 
-    // The ping is what the shell started; without it there is nothing to kill.
-    let pinging = || {
-        let out = std::process::Command::new("tasklist")
-            .args(["/FI", "IMAGENAME eq PING.EXE", "/NH"])
-            .output()
-            .expect("tasklist");
-        String::from_utf8_lossy(&out.stdout)
-            .to_ascii_lowercase()
-            .contains("ping")
-    };
-    let mut started = false;
+    let size = || std::fs::metadata(&ticks).map(|m| m.len()).unwrap_or(0);
+    let mut wrote = false;
     for _ in 0..50 {
-        if pinging() {
-            started = true;
+        if size() > 0 {
+            wrote = true;
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    assert!(started, "the shell did not start a program to kill");
+    assert!(wrote, "the shell started nothing that writes");
 
-    // The job's last handle closes here, and the ping has 28 seconds left of
-    // its own work, so a survivor is still there long after.
+    // The job's last handle closes here; a survivor keeps ticking.
     drop(child);
-    let mut gone = false;
-    for _ in 0..60 {
-        if !pinging() {
-            gone = true;
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
-    assert!(gone, "a program the command started outlived the job");
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let settled = size();
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(
+        settled,
+        size(),
+        "a program the command started outlived the job"
+    );
 }
