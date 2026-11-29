@@ -48,10 +48,14 @@ the product.
 
 ## The stories are the specification
 
-Every test is a Given-When-Then story in `rstest` form, named
-`given_<state>_when_<action>_then_<outcome>`, in `crates/<unit>/tests/`.
-`rstest` is the orthodox Rust fixture framework (ADR 6); GWT is a naming
-convention on top of it, not a vendored crate.
+Every test is a Given-When-Then story written with `gwt!` from `pearl-gwt`, in
+`crates/<unit>/tests/`. The clauses are said, and the name is derived from them
+— `given_<state>_when_<action>_then_<outcome>` — so the words in the report are
+the words the author wrote and cannot drift from the body (ADR 53). A story that
+touches the machine says what it touches before it touches it:
+`effects(process);`, `effects(home);`, `effects(env);`. `rstest` stays for what
+it is for, fixtures and `#[case]` tables, and a story parametrized by case keeps
+a hand-written name.
 
 The stories are the requirement document and the prose is its summary:
 `README.md`, `docs/architecture.md` and `docs/roadmap.md` may only claim what a

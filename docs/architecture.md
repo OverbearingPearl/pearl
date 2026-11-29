@@ -9,6 +9,8 @@ and the mechanisms.
 
 | Crate | Layer | Responsibility |
 |-------|-------|----------------|
+| `pearl-gwt-macros` | gwt | The `gwt!` macro: the clauses a story is written as, and the name derived from them. Parses with `proc-macro2`, depends on nothing of PEARL's. |
+| `pearl-gwt` | gwt | The runtime a story expands to: a room per story, the machine audited when it ends, and the effects a story declares. Written to be published on its own. |
 | `pearl-core` | core | The task queue: tree data, node state machine, scheduler. The moat. |
 | `pearl-text` | core | The words a human is writing: a character buffer with a caret, a mark and an undo stack, and the `Key`/`Command`/`KeyMap` vocabulary an editor speaks. No terminal. |
 | `pearl-emacs` | core | Emacs's editing keys over a `pearl-text` buffer, as a state machine whose table the host may rewrite. |
@@ -27,7 +29,8 @@ A `use` may point only downward; `config/ci.toml` declares the order and the
 
 ```mermaid
 flowchart TD
-    core[core: pearl-core, pearl-text, pearl-emacs, pearl-vim] --> log[log: pearl-log]
+    gwt[gwt: pearl-gwt, pearl-gwt-macros] --> core[core: pearl-core, pearl-text, pearl-emacs, pearl-vim]
+    core --> log[log: pearl-log]
     log --> adapters[adapters: pearl-provider, pearl-tools]
     adapters --> product[product: pearl-runner, pearl-tui, pearl]
 ```
