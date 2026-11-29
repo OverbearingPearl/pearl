@@ -597,20 +597,31 @@ fn given_a_grant_the_machine_lost_when_a_command_runs_then_the_file_is_written_a
     );
 }
 
+/// A workspace is a tree a person actually has, and granting it write means
+/// a descriptor for every object already in it. Ten thousand files is a
+/// small repository; a first command that takes ten seconds on one is a
+/// command the human has already given up on, and a second that takes two is
+/// a session that is running the walk again.
 #[cfg(windows)]
 #[rstest]
-fn probe_first_command_cost() {
-    for files in [0usize, 1000, 10000] {
-        let root = TempDir::new().unwrap();
-        for i in 0..files {
-            std::fs::write(root.path().join(format!("f{i}.txt")), "x").unwrap();
-        }
-        let root_str = root.path().to_str().unwrap();
-        let started = std::time::Instant::now();
-        run_shell("echo probe", Policy::WorkspaceWrite, root_str);
-        eprintln!("PEARL-COST files={files} first={:?}", started.elapsed());
-        let again = std::time::Instant::now();
-        run_shell("echo probe", Policy::WorkspaceWrite, root_str);
-        eprintln!("PEARL-COST files={files} second={:?}", again.elapsed());
+fn given_a_workspace_of_ten_thousand_files_when_a_command_runs_then_it_answers_in_seconds() {
+    let root = TempDir::new().unwrap();
+    for i in 0..10_000 {
+        std::fs::write(root.path().join(format!("f{i}.txt")), "x").unwrap();
     }
+    let root_str = root.path().to_str().unwrap();
+    let first = std::time::Instant::now();
+    run_shell("echo one", Policy::WorkspaceWrite, root_str);
+    assert!(
+        first.elapsed() < std::time::Duration::from_secs(10),
+        "the first command in a ten thousand file workspace took {:?}",
+        first.elapsed()
+    );
+    let second = std::time::Instant::now();
+    run_shell("echo two", Policy::WorkspaceWrite, root_str);
+    assert!(
+        second.elapsed() < std::time::Duration::from_secs(2),
+        "the second command took {:?}, so the tree was walked again",
+        second.elapsed()
+    );
 }
