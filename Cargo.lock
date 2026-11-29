@@ -1561,14 +1561,15 @@ dependencies = [
 [[package]]
 name = "pearl-emacs"
 version = "0.1.0"
+source = "git+https://github.com/OverbearingPearl/pearl-emacs-keys.git#b4f96580a8edbab30051df3803463ab088513821"
 dependencies = [
  "pearl-text",
- "rstest",
 ]
 
 [[package]]
 name = "pearl-gwt"
 version = "0.1.0"
+source = "git+https://github.com/OverbearingPearl/pearl-gwt.git#a4008edd0aa17dac5cce43f1e55481808ed763d7"
 dependencies = [
  "pearl-gwt-macros",
 ]
@@ -1576,6 +1577,7 @@ dependencies = [
 [[package]]
 name = "pearl-gwt-macros"
 version = "0.1.0"
+source = "git+https://github.com/OverbearingPearl/pearl-gwt.git#a4008edd0aa17dac5cce43f1e55481808ed763d7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1628,9 +1630,7 @@ dependencies = [
 [[package]]
 name = "pearl-text"
 version = "0.1.0"
-dependencies = [
- "rstest",
-]
+source = "git+https://github.com/OverbearingPearl/pearl-text.git#22693d81f7eb5afdf71b0a4fe4cf927408d8b4e9"
 
 [[package]]
 name = "pearl-tools"
@@ -1664,9 +1664,9 @@ dependencies = [
 [[package]]
 name = "pearl-vim"
 version = "0.1.0"
+source = "git+https://github.com/OverbearingPearl/pearl-vim.git#9814dcc482d5c908fac7210c90e4a6f4de43af75"
 dependencies = [
  "pearl-text",
- "rstest",
 ]
 
 [[package]]
