@@ -645,7 +645,7 @@ fn given_a_command_that_starts_a_program_of_its_own_when_it_ends_then_the_progra
     std::fs::write(
         &script,
         format!(
-            "@echo off\r\nstart /b cmd /c \"echo began > {} & ping -n 8 127.0.0.1 > nul & echo late > {}\"\r\necho started\r\n",
+            "@echo off\r\nstart \"\" /b cmd /c \"echo began > {} & ping -n 8 127.0.0.1 > nul & echo late > {}\"\r\necho started\r\n",
             root.path().join("began.txt").display(),
             root.path().join("late.txt").display()
         ),
