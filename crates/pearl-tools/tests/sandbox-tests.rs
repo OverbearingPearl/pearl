@@ -554,3 +554,45 @@ fn given_a_command_that_runs_a_program_outside_the_root_when_it_runs_then_it_sta
         "the program ran but its words were not read: {said:?}"
     );
 }
+
+/// A grant is a descriptor on the disk, and something else can take it away:
+/// a cleanup tool, a reset of the folder's permissions, a restore of an older
+/// copy. Reading the descriptor before writing it means the machine's answer
+/// is asked for again, instead of a cache in this process believing a grant
+/// the machine no longer has.
+#[cfg(windows)]
+#[rstest]
+fn given_a_grant_the_machine_lost_when_a_command_runs_then_the_file_is_written_again() {
+    let root = TempDir::new().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    let kept = root.path().join("kept.txt");
+    std::fs::write(&kept, "").unwrap();
+
+    run_shell("echo one>> kept.txt", Policy::WorkspaceWrite, root_str);
+    let first = std::fs::read_to_string(&kept).unwrap();
+    assert!(
+        first.contains("one"),
+        "the first write did not land: {first}"
+    );
+
+    // Everyone's grants go, ours among them, and with them the ones the file
+    // inherited from the workspace.
+    let reset = std::process::Command::new("icacls")
+        .arg(root_str)
+        .arg("/reset")
+        .arg("/T")
+        .output()
+        .expect("icacls");
+    assert!(
+        reset.status.success(),
+        "the story could not take the grant away: {}",
+        String::from_utf8_lossy(&reset.stderr)
+    );
+
+    run_shell("echo two>> kept.txt", Policy::WorkspaceWrite, root_str);
+    let second = std::fs::read_to_string(&kept).unwrap();
+    assert!(
+        second.contains("two"),
+        "the grant was not written again after the machine lost it: {second}"
+    );
+}
