@@ -194,7 +194,7 @@ pub fn spawn_confined(
         // profile, so the trees the programs stand in are granted here, with
         // inheritance, once per profile.
         trace("drive reads", started);
-        for dir in program_roots() {
+        for dir in program_dir(program) {
             let root_started = std::time::Instant::now();
             // Every directory above the leaf has to be traversable, or the
             // program's own runtime cannot resolve where it stands: MSYS
@@ -209,12 +209,11 @@ pub fn spawn_confined(
                 let _ = granted_path(sid, &step.to_string_lossy(), false, false);
                 parent = step.parent();
             }
-            // The leaf is granted file by file rather than through one
-            // inheriting ACE: a descriptor that has to reach the objects a
-            // directory already holds is propagated by the system, and a tree
-            // like Git's `ucrt64\bin` costs a minute of that. One descriptor
-            // per file costs a millisecond each and reaches exactly the
-            // libraries the loader opens beside the program.
+            // The program's own directory, file by file: the loader opens a
+            // program's libraries from beside it, and one descriptor per file
+            // reaches exactly those. What a descriptor with inheritance costs
+            // is the objects a directory already holds, propagated one at a
+            // time, which is why a whole PATH of trees is not granted.
             let _ = granted_path(sid, &dir, false, false);
             if let Ok(entries) = std::fs::read_dir(&dir) {
                 for entry in entries.flatten() {
@@ -561,64 +560,48 @@ fn grant_path(
     }
 }
 
-/// The directories the programs a command runs stand in: the loader reads a
+/// The directory the program a command names stands in: the loader opens a
 /// program's own libraries from beside it, and MSYS computes its root from the
 /// path it was loaded from.
 ///
-/// A tree with thousands of objects is left out. Writing an inheriting
-/// descriptor propagates it to everything the directory already holds, so one
-/// such tree costs minutes of the first command of a session; the system's own
-/// trees are readable through the packages every container carries, and a
-/// toolchain that lives in one of the big trees still starts because its own
-/// directory is granted by the workspace rule below when it is inside the
-/// root.
-fn program_roots() -> Vec<String> {
+/// The command names the program, so this is one directory rather than every
+/// tree on PATH: granting a tree costs the objects it already holds, and the
+/// only tree that matters is the one the program is in. A program Git ships
+/// also reads its siblings -- `git.exe` in `cmd` loads `mingw64\\bin` and
+/// `usr\\bin` beside it -- so those are named when they exist.
+fn program_dir(program: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let system = std::env::var("SystemRoot").unwrap_or_default().to_lowercase();
     let mut push = |dir: String| {
-        let lower = dir.to_lowercase();
-        if dir.is_empty() || lower.starts_with(&system) || lower.contains("\\windowsapps") {
-            return;
-        }
-        let path = std::path::Path::new(&dir);
-        if !path.is_dir() || out.contains(&dir) {
-            return;
-        }
-        // Small trees only: a propagated write is priced by the objects the
-        // directory already holds.
-        let (mut seen, mut too_many) = (0, false);
-        if let Ok(entries) = std::fs::read_dir(path) {
-            for entry in entries.flatten() {
-                seen += 1;
-                if seen > 2000 {
-                    too_many = true;
-                    break;
-                }
-                let _ = entry;
-            }
-        }
-        if !too_many {
+        if !dir.is_empty() && std::path::Path::new(&dir).is_dir() && !out.contains(&dir) {
             out.push(dir);
         }
     };
+    let named = std::path::Path::new(program);
+    if named.components().count() > 1 {
+        if let Some(parent) = named.parent() {
+            push(parent.to_string_lossy().into_owned());
+        }
+        return out;
+    }
+    let extensions = ["exe", "cmd", "bat", ""];
     if let Ok(path) = std::env::var("PATH") {
         for dir in path.split(';') {
-            push(dir.trim().to_string());
-        }
-    }
-    for var in ["ProgramFiles", "ProgramFiles(x86)"] {
-        if let Ok(base) = std::env::var(var) {
-            for part in ["cmd", "mingw64\\bin", "usr\\bin"] {
-                push(format!("{base}\\Git\\{part}"));
-            }
-            push(format!("{base}\\nodejs"));
-        }
-    }
-    if let Ok(home) = std::env::var("USERPROFILE") {
-        push(format!("{home}\\.cargo\\bin"));
-        if let Ok(entries) = std::fs::read_dir(format!("{home}\\.rustup\\toolchains")) {
-            for entry in entries.flatten() {
-                push(entry.path().join("bin").to_string_lossy().into_owned());
+            for extension in extensions {
+                let candidate = if extension.is_empty() {
+                    std::path::Path::new(dir).join(program)
+                } else {
+                    std::path::Path::new(dir).join(format!("{program}.{extension}"))
+                };
+                if candidate.is_file() {
+                    let base = dir.trim().to_string();
+                    let beside = std::path::Path::new(&base);
+                    if let Some(parent) = beside.parent() {
+                        push(parent.join("mingw64\\bin").to_string_lossy().into_owned());
+                        push(parent.join("usr\\bin").to_string_lossy().into_owned());
+                    }
+                    push(base);
+                    return out;
+                }
             }
         }
     }
