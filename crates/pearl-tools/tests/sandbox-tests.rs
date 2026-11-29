@@ -625,3 +625,54 @@ fn given_a_workspace_of_ten_thousand_files_when_a_command_runs_then_it_answers_i
         second.elapsed()
     );
 }
+
+/// "It takes the whole tree down" is one `AssignProcessToJobObject` call and
+/// a job whose last handle closes. The program the shell starts is a child of
+/// the shell and a grandchild of this test, and it has to die with the job.
+#[cfg(windows)]
+#[rstest]
+fn given_a_command_that_started_a_program_when_its_job_closes_then_the_program_is_gone() {
+    let root = TempDir::new().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    let mut child = spawn(
+        "cmd",
+        &["/C".into(), "ping -n 30 127.0.0.1 > nul".into()],
+        Policy::WorkspaceWrite,
+        root_str,
+        Sink::None,
+    )
+    .expect("spawn");
+
+    // The ping is what the shell started; without it there is nothing to kill.
+    let pinging = || {
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq PING.EXE", "/NH"])
+            .output()
+            .expect("tasklist");
+        String::from_utf8_lossy(&out.stdout)
+            .to_ascii_lowercase()
+            .contains("ping")
+    };
+    let mut started = false;
+    for _ in 0..50 {
+        if pinging() {
+            started = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(started, "the shell did not start a program to kill");
+
+    // The job's last handle closes here, and the ping has 28 seconds left of
+    // its own work, so a survivor is still there long after.
+    drop(child);
+    let mut gone = false;
+    for _ in 0..60 {
+        if !pinging() {
+            gone = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    assert!(gone, "a program the command started outlived the job");
+}
