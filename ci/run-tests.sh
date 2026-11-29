@@ -22,13 +22,17 @@ fi
 # measured, twenty-five minutes per answer is too much to pay for a question
 # about two of them. Empty runs everything.
 if ci_have cargo-nextest; then
+    # A run with nothing to run has nothing to run, and that is the answer
+    # rather than a failure. Two ways to get there: a shard that does not own
+    # the family a probe names, and a shard whose member has no stories at all
+    # -- a proc-macro crate's stories live in the crates that use it, and
+    # nextest calls its empty binary a failure.
     if [ -n "${CI_TEST_ONLY:-}" ]; then
-        # A shard that does not own the named family has nothing to run, and
-        # that is the answer rather than a failure.
         exec cargo nextest run "${SELECT[@]}" -E "$CI_TEST_ONLY" --no-tests=pass \
             --manifest-path "$ROOT/Cargo.toml"
     fi
-    exec cargo nextest run "${SELECT[@]}" --manifest-path "$ROOT/Cargo.toml"
+    exec cargo nextest run "${SELECT[@]}" --no-tests=pass \
+        --manifest-path "$ROOT/Cargo.toml"
 fi
 # Every failure at once. A run that stops at the first red suite hides the
 # rest, and on a slow platform each hidden failure costs another whole run.
