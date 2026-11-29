@@ -147,11 +147,34 @@ fn with_home(home: &std::path::Path, f: impl FnOnce()) {
     }
 }
 
+/// Point gpg at a home of this story's own, and put the environment back
+/// however the story leaves.
+struct GnupgHome {
+    old: Option<String>,
+}
+
+impl GnupgHome {
+    fn set(path: &std::path::Path) -> Self {
+        let old = std::env::var("GNUPGHOME").ok();
+        // SAFETY: the caller holds ENV_LOCK, as the stories in this file do.
+        unsafe { std::env::set_var("GNUPGHOME", path) };
+        Self { old }
+    }
+}
+
+impl Drop for GnupgHome {
+    fn drop(&mut self) {
+        // SAFETY: still under the caller's ENV_LOCK.
+        unsafe {
+            match self.old.take() {
+                Some(held) => std::env::set_var("GNUPGHOME", held),
+                None => std::env::remove_var("GNUPGHOME"),
+            }
+        }
+    }
+}
+
 #[rstest]
-#[cfg_attr(
-    windows,
-    ignore = "the runner's gpg waits for a passphrase that never comes: M112"
-)]
 fn given_an_encrypted_authinfo_when_the_key_is_resolved_then_the_line_inside_it_is_found() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if std::process::Command::new("gpg")
@@ -163,6 +186,13 @@ fn given_an_encrypted_authinfo_when_the_key_is_resolved_then_the_line_inside_it_
         return;
     }
     let dir = TempDir::new().unwrap();
+    // A story never wants a dialog: with `loopback` in the fixture's own
+    // configuration, gpg answers itself where it can and says so where it
+    // cannot, instead of waiting on a pinentry nobody is there to type into.
+    let gnupg = dir.path().join("gnupg");
+    std::fs::create_dir_all(&gnupg).unwrap();
+    std::fs::write(gnupg.join("gpg.conf"), "batch\npinentry-mode loopback\n").unwrap();
+    let _home = GnupgHome::set(&gnupg);
     let plain = dir.path().join("authinfo");
     let path = dir.path().join("authinfo.gpg");
     std::fs::write(&plain, FILE).unwrap();
@@ -206,7 +236,8 @@ fn given_an_encrypted_authinfo_when_the_key_is_resolved_then_the_line_inside_it_
     }
     let Some(got) = auth::resolve("api.deepseek.com", None, &path) else {
         // The product asks gpg the way a human would, with no passphrase of
-        // ours: where no agent holds one, there is nothing to read here.
+        // ours: where the configuration answers itself, this still succeeds,
+        // and where no agent holds one, there is nothing to read here.
         return;
     };
     assert_eq!(
