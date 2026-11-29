@@ -542,32 +542,3 @@ fn given_a_command_that_runs_a_program_outside_the_root_when_it_runs_then_it_sta
         "the program ran but its words were not read: {said:?}"
     );
 }
-
-/// Where a session's first command spends its seconds. The trace goes to the
-/// file `PEARL_SANDBOX_TRACE` names, and the story prints it, because the
-/// machine's own answer is the only one worth having: a human waiting ninety
-/// seconds for the first command deserves to know what the ninety are.
-#[rstest]
-#[cfg(windows)]
-fn given_a_confined_command_when_it_starts_in_a_fresh_workspace_then_each_step_is_timed() {
-    let dir = TempDir::new().unwrap();
-    let root = dir.path().to_str().unwrap();
-    let trace = dir.path().join("trace.txt");
-    // SAFETY: the story runs alone in its process, so no other thread reads
-    // the environment while it changes.
-    unsafe { std::env::set_var("PEARL_SANDBOX_TRACE", &trace) };
-    let said = dir.path().join("timing.txt");
-    // The start is what is being measured, so the story does not wait for it:
-    // it gives the sandbox two minutes and then reads whatever the trace has.
-    let root_owned = root.to_string();
-    let said_owned = said.clone();
-    let worker = std::thread::spawn(move || {
-        run_shell_saying("echo timed", Policy::WorkspaceWrite, &root_owned, &said_owned)
-    });
-    std::thread::sleep(std::time::Duration::from_secs(120));
-    let steps = std::fs::read_to_string(&trace).unwrap_or_default();
-    let done = worker.is_finished();
-    // SAFETY: as above -- the story still runs alone.
-    unsafe { std::env::remove_var("PEARL_SANDBOX_TRACE") };
-    panic!("two minutes in, finished: {done}; each step took:\n{steps}");
-}
