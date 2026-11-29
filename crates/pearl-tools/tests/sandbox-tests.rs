@@ -470,7 +470,11 @@ fn given_a_confined_command_when_it_runs_cat_then_it_reads_the_file() {
     let said = dir.path().join("cat-report.txt");
     let code = run_shell_saying("cat work.txt", Policy::WorkspaceWrite, root, &said);
     let words = std::fs::read_to_string(&said).unwrap_or_default();
-    assert_eq!(code, Some(0), "a confined command could not run cat: {words:?}");
+    assert_eq!(
+        code,
+        Some(0),
+        "a confined command could not run cat: {words:?}"
+    );
     assert!(words.contains("the words of the file"), "{words:?}");
 }
 
@@ -502,12 +506,20 @@ fn given_a_program_the_container_cannot_start_when_it_dies_then_the_code_is_one_
 /// The human reads the report, not the number, so the report has to say that
 /// the program never started and what to run instead.
 #[rstest]
-fn given_a_loader_exit_code_when_the_refusal_is_read_then_the_program_that_never_started_is_named() {
+fn given_a_loader_exit_code_when_the_refusal_is_read_then_the_program_that_never_started_is_named()
+{
     let said = sandbox::startup_refusal(-1073741502).expect("a loader code is a refusal");
     assert!(said.contains("never started"), "{said}");
     assert!(said.contains("0xC0000142"), "{said}");
-    assert!(said.contains("type"), "the words name what to run instead: {said}");
-    assert_eq!(sandbox::startup_refusal(1), None, "an ordinary failure is the command's own");
+    assert!(
+        said.contains("type"),
+        "the words name what to run instead: {said}"
+    );
+    assert_eq!(
+        sandbox::startup_refusal(1),
+        None,
+        "an ordinary failure is the command's own"
+    );
     assert_eq!(sandbox::startup_refusal(0), None);
 }
 

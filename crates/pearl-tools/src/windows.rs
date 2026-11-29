@@ -19,7 +19,8 @@ use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::{
-    DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, SECURITY_CAPABILITIES,
+    ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, EqualSid,
+    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_CAPABILITIES,
     SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 };
 use windows_sys::Win32::System::JobObjects::{
@@ -390,6 +391,56 @@ fn granted_path(
     written
 }
 
+/// Whether the object's own DACL already holds the ACE `grant_path` would
+/// write: the same trustee, every wanted bit, and travels down when it has to.
+fn already_granted(sid: *mut core::ffi::c_void, path: &str, write: bool, inherit: bool) -> bool {
+    // ACCESS_ALLOWED_ACE_TYPE; any other kind is not our grant.
+    const ALLOWED: u8 = 0;
+    let wanted: u32 = if write { 0x001F_01FF } else { 0x0012_0089 };
+    // SAFETY: the wide path is null-terminated, the DACL pointer is read only
+    // after the call that fills it returns zero, and every ACE index is
+    // bounded by the DACL's own count.
+    unsafe {
+        let path = wide(path);
+        let mut dacl: *mut ACL = std::ptr::null_mut();
+        let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        let rc = GetNamedSecurityInfoW(
+            path.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut dacl,
+            std::ptr::null_mut(),
+            &mut sd,
+        );
+        if rc != 0 || dacl.is_null() {
+            return false;
+        }
+        let mut found = false;
+        for index in 0..(*dacl).AceCount {
+            let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
+            if windows_sys::Win32::Security::GetAce(dacl, index as u32, &mut ace) == 0 {
+                continue;
+            }
+            let ace = ace as *mut ACCESS_ALLOWED_ACE;
+            if (*ace).Header.AceType != ALLOWED {
+                continue;
+            }
+            let travels = (*ace).Header.AceFlags as u32 & SUB_CONTAINERS_AND_OBJECTS_INHERIT != 0;
+            // The SID starts where `SidStart` does: the ACE header is four
+            // bytes and the mask four more.
+            let held = std::ptr::addr_of_mut!((*ace).SidStart).cast::<core::ffi::c_void>();
+            if EqualSid(held, sid) != 0 && (*ace).Mask & wanted == wanted && (!inherit || travels) {
+                found = true;
+                break;
+            }
+        }
+        windows_sys::Win32::Foundation::LocalFree(sd);
+        found
+    }
+}
+
 fn profile_name(root: &str) -> String {
     let hash = root
         .bytes()
@@ -475,6 +526,13 @@ fn grant_path(
     write: bool,
     inherit: bool,
 ) -> io::Result<()> {
+    // The descriptor is on the disk, not in this process: a workspace granted
+    // an hour ago already says what this call would say, and saying it again
+    // walks every object under it -- 3,000,000 in a repository with a build
+    // directory. The ACE is the record; the grant is skipped when it is read.
+    if already_granted(sid, root, write, inherit) {
+        return Ok(());
+    }
     // SAFETY: the SID comes from a live AppContainer profile; the wide path is
     // null-terminated; the ACL pointers are checked before use.
     unsafe {
@@ -550,7 +608,9 @@ fn program_dir(program: &str) -> Vec<String> {
     // files: granting it one descriptor at a time cost 94 seconds of a first
     // command. The container reads the system's own trees through the
     // packages it carries, so nothing here needs that grant.
-    let system = std::env::var("SystemRoot").unwrap_or_default().to_lowercase();
+    let system = std::env::var("SystemRoot")
+        .unwrap_or_default()
+        .to_lowercase();
     let mut push = |dir: String| {
         if dir.is_empty() || dir.to_lowercase().starts_with(&system) {
             return;
