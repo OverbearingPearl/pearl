@@ -98,7 +98,10 @@ still one job, because nextest spends the cores better than another cold build
 does.
 
 A shard names its packages in `CI_TEST_PACKAGES`; empty means the whole
-workspace, which is what `make test` does on a developer's machine. The plain
+workspace, which is what `make test` does on a developer's machine. A member
+with no stories of its own -- a proc-macro crate, whose stories are the ones in
+the crates that use it -- leaves its shard empty, and an emptied shard is the
+answer rather than a failure, so the nextest path passes it. The plain
 `cargo test` path also passes `--no-fail-fast`: on a slow platform a run that
 stops at the first red suite hides the rest, and every hidden failure costs
 another whole run to discover.
