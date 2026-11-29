@@ -4,7 +4,7 @@ Date: 2026-11-28
 
 ## Status
 
-Accepted
+Superseded by [ADR 51](../0051-why-the-cursor-is-weight-and-a-glyph-of-its-own.md)
 
 ## Context
 

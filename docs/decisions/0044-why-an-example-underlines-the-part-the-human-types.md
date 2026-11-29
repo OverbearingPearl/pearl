@@ -4,7 +4,7 @@ Date: 2026-11-28
 
 ## Status
 
-Amended by [ADR 45](0045-why-the-cursor-is-underlined-and-not-reversed.md)
+Amended by [ADR 51](0051-why-the-cursor-is-weight-and-a-glyph-of-its-own.md)
 
 ## Context
 

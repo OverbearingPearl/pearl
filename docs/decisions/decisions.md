@@ -45,10 +45,10 @@
 | 0042 | [Why a deployment is named by its vendor's domain](0042-why-a-deployment-is-named-by-its-vendor-s-domain.md) |  |
 | 0043 | [Why an endpoint is read when it is typed](0043-why-an-endpoint-is-read-when-it-is-typed.md) |  |
 | 0044 | [Why an example underlines the part the human types](0044-why-an-example-underlines-the-part-the-human-types.md) |  |
-| 0045 | [Why the cursor is underlined and not reversed](0045-why-the-cursor-is-underlined-and-not-reversed.md) |  |
 | 0046 | [Why a torn tail is put right at open](0046-why-a-torn-tail-is-put-right-at-open.md) |  |
 | 0047 | [Why a Windows grant names a program and not a tree](0047-why-a-windows-grant-names-a-program-and-not-a-tree.md) |  |
 | 0048 | [Why accepting work is an undo, not a review](0048-why-accepting-work-is-an-undo-not-a-review.md) |  |
 | 0049 | [Why a landing is computed against the copy the child was given](0049-why-a-landing-is-computed-against-the-copy-the-child-was-given.md) |  |
 | 0050 | [Why the suite is a command the human names](0050-why-the-suite-is-a-command-the-human-names.md) |  |
+| 0051 | [Why the cursor is weight and a glyph of its own](0051-why-the-cursor-is-weight-and-a-glyph-of-its-own.md) |  |
 

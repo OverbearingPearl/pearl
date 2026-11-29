@@ -561,12 +561,14 @@ uses red for links. The surface therefore draws through the styles in
 emphasis, `cursor()` for the row the hand is on, `marked()` for the badge of a
 task that failed -- each of which the terminal derives from its own two
 colours, so all of them are legible in a black-and-white terminal and in one we
-have never seen (ADR 24). The cursor's row is underlined rather than reversed:
-a row of work read line by line should not wear a strap of the terminal's
-other colour through it, and the gutter's `▶` already says which row it is.
-Meaning that would have been a colour is a glyph -- `▶ ✓ ✗ ‖ ⊘` -- or the
-notice line's words. The rule is held by a story that walks every cell of a busy surface and
-fails if any `fg` or `bg` is not `Reset`.
+have never seen (ADR 24). The cursor's row is weight, and it opens with a glyph
+no badge wears -- `❯` in the gutter, since `▶` is what a running task's badge
+says. Neither a strap of the terminal's other colour through a row of work read
+line by line nor a rule under it: those marked a row for a fact its first cell
+already states. Meaning that would have been a colour is a glyph --
+`▶ ✓ ✗ ‖ ⊘` for the states, `❯` for the hand -- or the notice line's words.
+The rule is held by a story that walks every cell of a busy surface and fails
+if any `fg` or `bg` is not `Reset`.
 
 Nesting is read as nesting. A quote is a column of the page rather than a way
 of writing a dash, so its whole block -- list, fence and all -- is read one edge

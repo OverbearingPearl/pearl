@@ -1,19 +1,19 @@
-//! The three styles PEARL owns, and the reason there are only three.
+//! The styles PEARL owns, and the reason they are all attributes.
 //!
 //! The surface runs in the human's terminal, whose palette PEARL cannot see and
 //! must not assume. A colour of our own is a guess about that palette: `Cyan`
 //! on a theme that uses cyan for its background is a title the same shade as
 //! the page, and a red that reads as a warning on one theme reads as a link on
-//! the next. An attribute is not a guess -- the terminal derives dim, bold and
-//! reverse from whatever foreground and background it was configured with, so
-//! they are legible in a palette we have never seen, including a monochrome
-//! one.
+//! the next. An attribute is not a guess -- the terminal derives dim, bold,
+//! underline and reverse from whatever foreground and background it was
+//! configured with, so they are legible in a palette we have never seen,
+//! including a monochrome one.
 //!
 //! So: weight for what matters, dimness for furniture, an underline for the
-//! row the cursor is on, and reverse for the badge of a task that failed.
-//! Nothing else. A meaning that cannot be carried by one of these is carried
-//! by a glyph or by words, which is where the badges and the notice line
-//! already live.
+//! part of an example the human must type, and reverse for the badge of a task
+//! that failed. Nothing else. A meaning that cannot be carried by one of these
+//! is carried by a glyph or by words, which is where the badges and the notice
+//! line already live.
 
 use ratatui::style::{Modifier, Style};
 
@@ -34,12 +34,13 @@ pub fn typed() -> Style {
     Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
 }
 
-/// The cursor's own row: a line drawn under it, not the terminal's two colours
-/// swapped. A reversed row is a solid strap of the human's background through
-/// a list they read line by line; the gutter already says `▶`, and the
-/// underline agrees with the glyph instead of repainting the row.
+/// The cursor's own row: weight, and nothing else. A reversed row is a solid
+/// strap of the human's background through a list they read line by line, and
+/// a rule under the row turned a list they read line by line into a ruled
+/// form; the glyph the row opens with says where the hand is, and the weight
+/// says the row is the one being read.
 pub fn cursor() -> Style {
-    Style::default().add_modifier(Modifier::UNDERLINED)
+    Style::default().add_modifier(Modifier::BOLD)
 }
 
 /// The badge of a task that ended badly, in the terminal's own two colours

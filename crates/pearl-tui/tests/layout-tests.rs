@@ -1243,7 +1243,7 @@ fn given_a_topic_whose_part_finished_when_the_list_is_read_then_the_topic_says_h
         row.trim_end().ends_with("1/2"),
         "no count on the topic's row: {row:?}"
     );
-    assert!(screen.contains("▶ · ▸ parser"), "{screen}");
+    assert!(screen.contains("❯ · ▸ parser"), "{screen}");
     let _ = idle;
 }
 
@@ -1307,7 +1307,7 @@ fn given_a_topic_with_a_part_when_the_queue_is_read_then_the_part_steps_in_under
     assert!(
         below.starts_with("  ")
             && below.contains("· ↳ write the lexer")
-            && !below.starts_with("▶  ·"),
+            && !below.starts_with("❯  ·"),
         "the part is not marked as belonging to its topic: {below}"
     );
     assert!(
@@ -1896,18 +1896,21 @@ fn given_a_topic_in_hand_and_a_cursor_on_a_part_of_another_topic_when_a_arrives_
     );
 }
 
-/// One row is the cursor, and it says so with a line under it rather than by
-/// swapping the terminal's two colours across the row. A topic is weight
-/// (bold), not the cursor: two marked rows would be two things claiming to be
-/// where the hand is.
+/// One row is the cursor, and it says so with the glyph it opens with and with
+/// weight, not with a rule under it and not by swapping the terminal's two
+/// colours across the row. A topic is weight too, so the glyph is what the eye
+/// sorts by: an underline belongs to the part of an example the human types,
+/// and a line under the row the hand stood on read as a ruled form rather than
+/// as a list.
 #[rstest]
-fn given_a_root_list_with_a_topic_when_it_is_drawn_then_only_the_cursor_row_is_underlined() {
+fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_and_nothing_is_underlined() {
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     let (part, _) = queue.add_child(topic, "lexer").unwrap();
     queue.append("other");
     queue.focus_on(part).unwrap();
     let app = App::new(queue);
+    let screen = screen(&app, 80, 10);
 
     let underlined: Vec<u16> = (0..10)
         .filter(|row| {
@@ -1916,10 +1919,9 @@ fn given_a_root_list_with_a_topic_when_it_is_drawn_then_only_the_cursor_row_is_u
                 .contains(ratatui::style::Modifier::UNDERLINED)
         })
         .collect();
-    assert_eq!(
-        underlined.len(),
-        1,
-        "the screen marked {underlined:?}, and only the cursor's row is the cursor"
+    assert!(
+        underlined.is_empty(),
+        "a row was ruled through: {underlined:?}\n{screen}"
     );
     let reversed: Vec<u16> = (0..10)
         .filter(|row| {
@@ -1930,12 +1932,60 @@ fn given_a_root_list_with_a_topic_when_it_is_drawn_then_only_the_cursor_row_is_u
         .collect();
     assert!(
         reversed.is_empty(),
-        "the cursor's row swapped the terminal's colours: {reversed:?}"
+        "the cursor's row swapped the terminal's colours: {reversed:?}\n{screen}"
     );
-    let topic_row = (0..10)
-        .find(|row| row_style(&app, 80, 10, *row).1.contains(ratatui::style::Modifier::BOLD))
-        .expect("the topic lost its weight");
-    assert_ne!(topic_row, underlined[0], "the topic row is not the cursor");
+    let cursor_row = screen
+        .lines()
+        .position(|line| line.contains('❯'))
+        .unwrap_or_else(|| panic!("the hand is not on the screen:\n{screen}"));
+    let weight = row_style(&app, 80, 10, cursor_row as u16).1;
+    assert!(
+        weight.contains(ratatui::style::Modifier::BOLD),
+        "the cursor's row is not the heaviest thing in the pane: {weight:?}\n{screen}"
+    );
+    assert_eq!(
+        screen.matches('❯').count(),
+        1,
+        "the screen says where the hand is more than once:\n{screen}"
+    );
+    let topic_row = screen
+        .lines()
+        .position(|line| line.contains("▸ parser"))
+        .expect("the topic left the list");
+    assert_ne!(topic_row, cursor_row, "the topic row is not the cursor");
+}
+
+/// The gutter belongs to the hand, the badge column to the state: a cursor
+/// drawn with `▶` said "running" on whatever row it stood on, and a running
+/// task under the cursor wore the same mark twice, in two columns that mean
+/// different things.
+#[rstest]
+fn given_a_running_task_and_the_cursor_on_another_when_the_list_is_drawn_then_the_two_marks_are_different_glyphs(
+) {
+    let queue = Queue::new();
+    let (running, _) = queue.append("build the parser");
+    queue.start(running).unwrap();
+    let (idle, _) = queue.append("write the grammar");
+    queue.focus_on(idle).unwrap();
+    let app = App::new(queue);
+    let screen = screen(&app, 80, 12);
+
+    let busy = screen
+        .lines()
+        .find(|line| line.contains('▶') && line.contains("build the parser"))
+        .unwrap_or_else(|| panic!("the running task lost its badge:\n{screen}"));
+    assert!(
+        !busy.contains('❯'),
+        "the running badge is the cursor's glyph: {busy:?}"
+    );
+    let cursor = screen
+        .lines()
+        .find(|line| line.contains('❯') && line.contains("write the grammar"))
+        .unwrap_or_else(|| panic!("the hand is not on the row it was put on:\n{screen}"));
+    assert!(
+        !cursor.contains('▶'),
+        "the cursor is the running badge's glyph: {cursor:?}"
+    );
 }
 
 /// A finished task is read from its answer, not from the end of its history:

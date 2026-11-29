@@ -504,7 +504,10 @@ fn row_text(
     width: usize,
     focus: Option<pearl_core::TaskId>,
 ) -> String {
-    let cursor = if Some(node.id) == focus { "▶ " } else { "  " };
+    // The gutter belongs to the hand, so it must not borrow a badge's glyph: a
+    // `▶` here read as the same mark as a running task's, and a row that is
+    // both told the eye two things at once. `❯` is the cursor's own.
+    let cursor = if Some(node.id) == focus { "❯ " } else { "  " };
     // A part steps in under its topic behind a `↳` and at its own depth, so
     // the whole row -- badge, words and bill -- moves right together. An
     // indent on the words alone left the badge straight under the topic's,
@@ -636,11 +639,10 @@ fn render_list(app: &App, frame: &mut Frame, area: Rect) {
         .map(|(_, (id, text))| {
             let node = id.and_then(|id| queue.get(id));
             let style = match &node {
-                // Exactly one row is the cursor, and it is the only one drawn
-                // underlined. A topic is weight, not an underline: the eye
-                // sorts a line of work from a task before it reads either
-                // title, and two marked rows would be two things claiming to
-                // be the cursor.
+                // Exactly one row is the cursor, and it is the only row drawn
+                // heavy. A topic is weight too: what tells the two apart is the
+                // glyph the row opens with, which a badge never wears, and no
+                // row is underlined or reversed to say where the hand is.
                 Some(n) if Some(n.id) == focus => crate::style::cursor(),
                 Some(n) if n.form == pearl_core::Form::Topic => crate::style::strong(),
                 _ => Style::default(),
