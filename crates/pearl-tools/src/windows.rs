@@ -283,7 +283,16 @@ pub fn spawn_confined(
             CloseHandle(job);
             return Err(last_error());
         }
-        AssignProcessToJobObject(job, pi.hProcess);
+        // A command is inside the job or it is not confined to this machine's
+        // rules, and "takes the whole tree down" is a claim that rests on
+        // this one call: a failure here is a spawn that did not happen.
+        if AssignProcessToJobObject(job, pi.hProcess) == 0 {
+            let said = last_error();
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            CloseHandle(job);
+            return Err(said);
+        }
         CloseHandle(pi.hThread);
         Ok(WinChild {
             process: pi.hProcess,

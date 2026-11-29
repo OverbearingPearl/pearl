@@ -625,3 +625,49 @@ fn given_a_workspace_of_ten_thousand_files_when_a_command_runs_then_it_answers_i
         second.elapsed()
     );
 }
+
+/// "It takes the whole tree down" is one `AssignProcessToJobObject` call and
+/// a job whose last handle closes. A command that starts a program of its own
+/// has to die with it, or a task that walks away leaves a process behind.
+#[cfg(windows)]
+#[rstest]
+fn given_a_command_that_starts_a_program_of_its_own_when_it_ends_then_the_program_is_gone() {
+    let root = TempDir::new().unwrap();
+    let root_str = root.path().to_str().unwrap();
+    let script = root.path().join("start.cmd");
+    // `start /b` puts the ping beside the shell instead of under it, which is
+    // the shape that escapes a job only when the assignment failed.
+    std::fs::write(
+        &script,
+        "@echo off\r\nstart /b ping -n 120 127.0.0.1\r\necho started\r\n",
+    )
+    .unwrap();
+    let mut child = spawn(
+        "cmd",
+        &["/C".into(), script.to_string_lossy().into_owned()],
+        Policy::WorkspaceWrite,
+        root_str,
+        Sink::None,
+    )
+    .expect("spawn");
+    child.wait_code().expect("wait");
+
+    let running = || {
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq ping.exe", "/NH"])
+            .output()
+            .expect("tasklist");
+        String::from_utf8_lossy(&out.stdout).contains("ping.exe")
+    };
+    assert!(running(), "the story could not start a program of its own");
+    drop(child);
+    let mut gone = false;
+    for _ in 0..50 {
+        if !running() {
+            gone = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    assert!(gone, "a program the command started outlived the job");
+}
