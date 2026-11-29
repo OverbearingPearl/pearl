@@ -571,8 +571,16 @@ fn grant_path(
 /// `usr\\bin` beside it -- so those are named when they exist.
 fn program_dir(program: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    // `System32` is where a bare `cmd` lives, and it holds thousands of
+    // files: granting it one descriptor at a time cost 94 seconds of a first
+    // command. The container reads the system's own trees through the
+    // packages it carries, so nothing here needs that grant.
+    let system = std::env::var("SystemRoot").unwrap_or_default().to_lowercase();
     let mut push = |dir: String| {
-        if !dir.is_empty() && std::path::Path::new(&dir).is_dir() && !out.contains(&dir) {
+        if dir.is_empty() || dir.to_lowercase().starts_with(&system) {
+            return;
+        }
+        if std::path::Path::new(&dir).is_dir() && !out.contains(&dir) {
             out.push(dir);
         }
     };
