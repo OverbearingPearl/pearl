@@ -267,7 +267,8 @@ fn ground_words(root: &std::path::Path, policy: Policy) -> String {
          answer what should change there instead of trying to save it.\n\n\
          When reading would fill this window, hand the search to a child task with the \
          subagent tool: its reading stays out of this conversation and only what it \
-         found comes back. It cannot change the files.\
+         found comes back. What it changes lands in this tree as one undo when it \
+         settles; a file you changed meanwhile is refused rather than overwritten.\
          \n\n\
          The human's message is the whole task. Answer it, and stop. A message that \
          asks for no work -- a greeting, a question about this window -- is answered \

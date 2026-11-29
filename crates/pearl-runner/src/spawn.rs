@@ -3,14 +3,14 @@
 //! A subagent is a child task with its own log beside the parent's and
 //! its own copy of the workspace. The copy is what makes the children parallel:
 //! two children editing the same file cannot collide, because they are not
-//! editing the same file. Only the settled result flows back to the queue, so a
-//! subagent's context never pollutes the parent's.
+//! editing the same file. Its settled files land in the trunk as one op, and
+//! its conversation never pollutes the parent's.
 
 use std::path::PathBuf;
 
 use pearl_core::{Queue, TaskId};
 use pearl_log::Store;
-use pearl_tools::{Own, copy_workspace_except};
+use pearl_tools::{Baseline, Image, Own, copy_workspace_except};
 
 use crate::runner::RunnerError;
 
@@ -20,6 +20,10 @@ pub struct Spawned {
     pub child: TaskId,
     pub log: PathBuf,
     pub workspace: PathBuf,
+    /// The copy as it was handed to the child, by fingerprint. The landing
+    /// diffs against this to know what the child changed, and checks the trunk
+    /// against it to know whether someone else moved first.
+    pub base: Vec<(PathBuf, Image)>,
 }
 
 /// Creates child tasks under a parent, each with a derived log and a
@@ -77,10 +81,16 @@ impl SubagentPool {
                     .map_err(|e| RunnerError::Workspace(e.to_string()))?;
                 copy = Some(dest);
             }
+            let base = match &copy {
+                Some(dir) => Baseline::images_of(dir, &self.own)
+                    .map_err(|e| RunnerError::Workspace(e.to_string()))?,
+                None => Vec::new(),
+            };
             out.push(Spawned {
                 child,
                 log,
                 workspace: copy.unwrap_or_default(),
+                base,
             });
         }
         Ok(out)

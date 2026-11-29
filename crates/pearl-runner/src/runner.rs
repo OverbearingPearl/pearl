@@ -16,6 +16,7 @@ use pearl_provider::{
     ChatMessage, Completion, CompletionRequest, Provider, ProviderError, Role, ToolCall,
 };
 use pearl_tools::sandbox::Policy;
+use pearl_tools::{Baseline, Image};
 use serde_json::Value;
 use std::path::Path;
 use tokio::sync::watch;
@@ -254,7 +255,7 @@ impl<P: Provider + Sync> Runner<P> {
         ));
         specs.push(pearl_provider::ToolSpec::new(
             FANOUT,
-            "Send work to child tasks that run at the same time, each in its own copy of the workspace and its own log. Use it for a wide search or a lot of reading even when there is only one part: what the child reads stays out of this conversation, and only its conclusion comes back. A child reads and reports; it cannot change the files, and its edits never come back. Returns what each child found.",
+            "Send work to child tasks that run at the same time, each in its own copy of the workspace and its own log. Use it for a wide search or a lot of reading even when there is only one part: what the child reads stays out of this conversation, and only its conclusion comes back. What a child changes lands in your tree as one undo when it settles; a file you changed meanwhile is refused rather than overwritten. Returns what each child found.",
             serde_json::json!({"type":"object","properties":{"titles":{"type":"array","items":{"type":"string"}}},"required":["titles"]}),
         ));
         specs
@@ -973,10 +974,10 @@ impl<P: Provider + Sync> Runner<P> {
     /// all in flight while they are, and the human's focus never leaves the
     /// parent.
     pub async fn run_children(&mut self, spawned: &[Spawned]) -> Result<usize, RunnerError> {
-        // A child's copy never lands: its edits leave no trace in the tree
-        // the human keeps. A child that could write would report work that
-        // does not exist, and the parent would carry that report as evidence.
-        let policy = Policy::ReadOnly;
+        // A child has the hands its parent has, because its work lands: the
+        // copy keeps two children from colliding, and `land` puts what one of
+        // them changed into the trunk as one op (M125).
+        let policy = self.tools.as_ref().map(|t| t.policy()).unwrap_or(Policy::ReadOnly);
         let mut titles = Vec::with_capacity(spawned.len());
         for s in spawned {
             titles.push(
@@ -1036,6 +1037,17 @@ impl<P: Provider + Sync> Runner<P> {
         for (child, result) in outcomes {
             match result {
                 Ok(text) => {
+                    if let Some(s) = spawned.iter().find(|s| s.child == child) {
+                        match self.land(s) {
+                            Ok(Some(said)) => {
+                                let _ = self.queue.note(child, said);
+                            }
+                            Ok(None) => {}
+                            Err(why) => {
+                                let _ = self.queue.note(child, format!("not landed: {why}"));
+                            }
+                        }
+                    }
                     self.queue.complete(child, text)?;
                 }
                 Err(why) => {
@@ -1045,6 +1057,90 @@ impl<P: Provider + Sync> Runner<P> {
             settled += 1;
         }
         Ok(settled)
+    }
+
+    /// Put a child's files into the trunk as one op. What differs from the
+    /// copy the child was handed is what it changed, and a path the trunk has
+    /// moved on from since is refused whole rather than overwritten (ADR 48).
+    fn land(&self, spawned: &Spawned) -> Result<Option<String>, String> {
+        let Some(tools) = &self.tools else {
+            return Ok(None);
+        };
+        if spawned.workspace.as_os_str().is_empty() {
+            return Ok(None);
+        }
+        let title = self
+            .queue
+            .get(spawned.child)
+            .map(|n| n.title.clone())
+            .unwrap_or_default();
+        let now = Baseline::images_of(&spawned.workspace, tools.own()).map_err(|e| e.to_string())?;
+        let mut changed: Vec<(std::path::PathBuf, Option<Vec<u8>>)> = Vec::new();
+        for (rel, image) in &now {
+            let untouched = spawned
+                .base
+                .iter()
+                .any(|(had, old)| had == rel && old == image);
+            if !untouched {
+                let bytes =
+                    std::fs::read(spawned.workspace.join(rel)).map_err(|e| e.to_string())?;
+                changed.push((rel.clone(), Some(bytes)));
+            }
+        }
+        for (rel, _) in &spawned.base {
+            if !now.iter().any(|(has, _)| has == rel) {
+                changed.push((rel.clone(), None));
+            }
+        }
+        if changed.is_empty() {
+            return Ok(None);
+        }
+        let root = tools.root();
+        let mut files = Vec::with_capacity(changed.len());
+        for (rel, after) in &changed {
+            let path = root.join(rel);
+            let before = std::fs::read(&path).ok();
+            let expected: Option<&Image> = spawned
+                .base
+                .iter()
+                .find(|(had, _)| had == rel)
+                .map(|(_, image)| image);
+            let same = match (expected, &before) {
+                (Some(old), Some(bytes)) => old.matches(bytes),
+                (None, None) => true,
+                _ => false,
+            };
+            if !same {
+                return Err(format!(
+                    "{} changed in the trunk after that child started, so nothing landed",
+                    rel.display()
+                ));
+            }
+            files.push((path, before, after.clone()));
+        }
+        let landed = files.len();
+        for (path, _, after) in &files {
+            match after {
+                Some(bytes) => {
+                    if let Some(parent) = path.parent() {
+                        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+                }
+                None => {
+                    std::fs::remove_file(path).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        let ops = tools.ledger();
+        let op = ops.next_op();
+        ops.record_landing(
+            op,
+            spawned.child.to_string(),
+            format!("land {title}"),
+            files,
+        );
+        Ok(Some(format!("landed {landed} file(s) from {title}")))
     }
 
     /// Run one subagent to completion in its derived log, then settle it.

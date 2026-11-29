@@ -254,3 +254,124 @@ fn given_the_doors_offered_to_a_model_when_the_fanning_one_is_read_then_it_names
         "the door does not name the work it is for: {said}"
     );
 }
+
+/// The parent asks for one child; the child writes a file. What the trunk
+/// holds afterwards, and what one undo does to it, is the whole story.
+struct Painter {
+    calls: AtomicUsize,
+}
+
+impl Provider for Painter {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let is_child = request
+            .messages
+            .iter()
+            .any(|m| m.role == pearl_provider::Role::User && m.content == "paint");
+        if is_child {
+            let wrote = request
+                .messages
+                .iter()
+                .any(|m| m.role == pearl_provider::Role::Tool);
+            if wrote {
+                return Ok(Completion::text("PAINTED", "mock"));
+            }
+            return Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "w1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "write".into(),
+                        arguments: r#"{"path":"painted.txt","content":"child was here"}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            });
+        }
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        if n == 0 {
+            return Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "f1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "subagent".into(),
+                        arguments: r#"{"titles":["paint"]}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            });
+        }
+        Ok(Completion::text("PARENT-SAID", "mock"))
+    }
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_child_that_writes_a_file_when_it_settles_then_the_trunk_holds_it_and_one_undo_takes_it_back() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        Painter {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("ask for paint");
+    a.run().await.unwrap();
+
+    let painted = dir.path().join("painted.txt");
+    assert_eq!(
+        std::fs::read_to_string(&painted).unwrap_or_default(),
+        "child was here",
+        "the child's file never landed in the trunk"
+    );
+    assert_eq!(a.queue.get(parent).unwrap().state, NodeState::Done);
+
+    let said = a.revert_last().unwrap().expect("there was nothing to undo");
+    assert!(
+        said.contains("land paint"),
+        "the undo did not name the landing: {said}"
+    );
+    assert!(!painted.exists(), "one undo did not take the landing back");
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_child_that_changes_a_file_the_parent_changed_when_it_settles_then_nothing_lands() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("painted.txt"), "the parent's").unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        Painter {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("ask for paint");
+    let spawned = a.spawn(parent, &["paint"]).unwrap();
+    // The parent writes the file while the child works on its copy.
+    std::fs::write(dir.path().join("painted.txt"), "the parent's rewrite").unwrap();
+
+    a.run_children(&spawned).await.unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("painted.txt")).unwrap(),
+        "the parent's rewrite",
+        "the landing overwrote a file the parent had changed"
+    );
+}

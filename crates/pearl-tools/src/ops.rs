@@ -37,18 +37,40 @@ enum Entry {
         /// file either way, so nothing is saved by keeping a copy of it.
         after: Image,
     },
+    /// A child's work applied to the trunk as one op. Every path it changed is
+    /// kept together, so one undo puts all of them back and a file someone
+    /// wrote afterwards refuses the whole landing rather than half of it
+    /// (ADR 48: a landing is one op or it is not a landing).
+    Landing {
+        task: String,
+        label: String,
+        files: Vec<Landed>,
+    },
+}
+
+/// One file a landing changed: what it held before, and what the landing left.
+#[derive(Debug)]
+struct Landed {
+    path: PathBuf,
+    before: Kept,
+    /// `None` when the landing removed the file.
+    after: Option<Image>,
 }
 
 impl Entry {
     fn label(&self) -> &str {
         match self {
-            Entry::Shell { label, .. } | Entry::File { label, .. } => label,
+            Entry::Shell { label, .. }
+            | Entry::File { label, .. }
+            | Entry::Landing { label, .. } => label,
         }
     }
 
     fn task(&self) -> &str {
         match self {
-            Entry::Shell { task, .. } | Entry::File { task, .. } => task,
+            Entry::Shell { task, .. }
+            | Entry::File { task, .. }
+            | Entry::Landing { task, .. } => task,
         }
     }
 }
@@ -157,6 +179,36 @@ impl Ops {
         );
     }
 
+    /// Record a landing: the files a child's work left in the trunk, as one
+    /// op so one undo takes back all of them. Each file is
+    /// `(path, before, after)`; a `None` before is a file the landing created,
+    /// a `None` after one it removed.
+    pub fn record_landing(
+        &self,
+        op: u64,
+        task: impl Into<String>,
+        label: impl Into<String>,
+        files: Vec<(PathBuf, Option<Vec<u8>>, Option<Vec<u8>>)>,
+    ) {
+        let images = self.images();
+        let files = files
+            .into_iter()
+            .map(|(path, before, after)| Landed {
+                path,
+                before: Kept::save(images.as_deref(), before),
+                after: after.as_deref().map(Image::of),
+            })
+            .collect();
+        self.ledger().entries.insert(
+            op,
+            Entry::Landing {
+                task: task.into(),
+                label: label.into(),
+                files,
+            },
+        );
+    }
+
     /// The store the before-images wait in, opened on first use. A file tool
     /// keeps its snapshot in the same one, so the same bytes are one blob.
     pub fn images(&self) -> Option<Arc<Images>> {
@@ -207,6 +259,47 @@ impl Ops {
                 before.restore(&path, images.as_deref())?;
                 Ok(1)
             }
+            Some(Entry::Landing {
+                task,
+                label,
+                files,
+            }) => {
+                // All or nothing: check every file before restoring any, so a
+                // landing is taken back whole or not at all. The entry goes
+                // back when one of its files moved on, so a later undo still
+                // has something to work with.
+                let clash = files
+                    .iter()
+                    .find(|file| {
+                        let now = std::fs::read(&file.path).ok();
+                        match (&file.after, &now) {
+                            (Some(after), Some(bytes)) => !after.matches(bytes),
+                            (None, None) => false,
+                            _ => true,
+                        }
+                    })
+                    .map(|file| file.path.clone());
+                if let Some(path) = clash {
+                    self.ledger().entries.insert(
+                        op,
+                        Entry::Landing {
+                            task,
+                            label,
+                            files,
+                        },
+                    );
+                    return Err(std::io::Error::other(format!(
+                        "{} changed after that landing, so nothing was taken back",
+                        path.display()
+                    )));
+                }
+                let mut restored = 0;
+                for file in files {
+                    file.before.restore(&file.path, images.as_deref())?;
+                    restored += 1;
+                }
+                Ok(restored)
+            }
             None => Ok(0),
         }
     }
@@ -235,6 +328,12 @@ impl Ops {
                     commands += 1;
                     out.push_str(&format!("op {id}  {label}\n"));
                 }
+                Entry::Landing { label, files, .. } => {
+                    out.push_str(&format!(
+                        "op {id}  {label} ({} file(s))\n",
+                        files.len()
+                    ));
+                }
             }
         }
         if commands > 0 {
@@ -242,10 +341,14 @@ impl Ops {
                 "\n{commands} command(s) ran; a command may have written anywhere, and its op is undone as a whole tree\n",
             ));
         }
-        let files = ops
+        let files: usize = ops
             .iter()
-            .filter(|(_, e)| matches!(e, Entry::File { .. }))
-            .count();
+            .map(|(_, e)| match e {
+                Entry::File { .. } => 1,
+                Entry::Landing { files, .. } => files.len(),
+                Entry::Shell { .. } => 0,
+            })
+            .sum();
         out.push_str(&format!("\n{files} file(s), {commands} command(s)\n"));
         Some(out)
     }
@@ -270,10 +373,20 @@ impl Ops {
             if *id <= mine || own.iter().any(|task| task == entry.task()) {
                 continue;
             }
-            if let Entry::File { path, .. } = entry {
-                if !paths.contains(&path) {
-                    paths.push(path);
+            match entry {
+                Entry::File { path, .. } => {
+                    if !paths.contains(&path) {
+                        paths.push(path);
+                    }
                 }
+                Entry::Landing { files, .. } => {
+                    for file in files {
+                        if !paths.contains(&&file.path) {
+                            paths.push(&file.path);
+                        }
+                    }
+                }
+                Entry::Shell { .. } => {}
             }
         }
         if paths.is_empty() {

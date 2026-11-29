@@ -134,13 +134,13 @@ impl Provider for Writer {
 
 #[rstest]
 #[tokio::test]
-async fn given_a_child_that_tries_to_write_when_it_runs_then_the_write_is_refused_and_the_copy_stays_clean()
- {
+async fn given_a_read_only_launch_when_a_child_tries_to_write_then_the_copy_stays_clean()
+{
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();
     let store = Store::open(dir.path().join("parent.jsonl")).unwrap();
     let mut a = Runner::new(Queue::new(), Writer, store, "mock")
-        .with_tools(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+        .with_tools(dir.path(), pearl_tools::sandbox::Policy::ReadOnly);
     let (parent, _) = a.queue.append("the big task");
     a.queue.start(parent).unwrap();
     let spawned = a.spawn(parent, &["part A"]).unwrap();

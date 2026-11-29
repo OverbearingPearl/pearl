@@ -175,6 +175,21 @@ impl Baseline {
         Self::capture_with(root, own, Arc::new(Images::open()?), &Seen::new())
     }
 
+    /// The work files under `root`, by fingerprint. A spawn records this of the
+    /// copy it just made, so a landing can tell what a child changed and
+    /// whether the trunk still matches what the child started from.
+    pub fn images_of(root: impl AsRef<Path>, own: &Own) -> io::Result<Vec<(PathBuf, Image)>> {
+        let root = root.as_ref();
+        let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let mut images = Vec::new();
+        visit(&root, &root, own, &mut |rel, path, _| {
+            let bytes = fs::read(path)?;
+            images.push((rel, Image::of(&bytes)));
+            Ok(())
+        })?;
+        Ok(images)
+    }
+
     /// Capture into a store the caller already holds, so a run of ops keeps one
     /// copy of every unchanged file instead of one per op.
     pub(crate) fn capture_with(
