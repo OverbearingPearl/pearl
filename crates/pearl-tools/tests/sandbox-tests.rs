@@ -596,3 +596,21 @@ fn given_a_grant_the_machine_lost_when_a_command_runs_then_the_file_is_written_a
         "the grant was not written again after the machine lost it: {second}"
     );
 }
+
+#[cfg(windows)]
+#[rstest]
+fn probe_first_command_cost() {
+    for files in [0usize, 1000, 10000] {
+        let root = TempDir::new().unwrap();
+        for i in 0..files {
+            std::fs::write(root.path().join(format!("f{i}.txt")), "x").unwrap();
+        }
+        let root_str = root.path().to_str().unwrap();
+        let started = std::time::Instant::now();
+        run_shell("echo probe", Policy::WorkspaceWrite, root_str);
+        eprintln!("PEARL-COST files={files} first={:?}", started.elapsed());
+        let again = std::time::Instant::now();
+        run_shell("echo probe", Policy::WorkspaceWrite, root_str);
+        eprintln!("PEARL-COST files={files} second={:?}", again.elapsed());
+    }
+}
