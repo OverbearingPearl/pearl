@@ -209,7 +209,18 @@ pub fn spawn_confined(
                 let _ = granted_path(sid, &step.to_string_lossy(), false, false);
                 parent = step.parent();
             }
-            let _ = granted_path(sid, &dir, false, true);
+            // The leaf is granted file by file rather than through one
+            // inheriting ACE: a descriptor that has to reach the objects a
+            // directory already holds is propagated by the system, and a tree
+            // like Git's `ucrt64\bin` costs a minute of that. One descriptor
+            // per file costs a millisecond each and reaches exactly the
+            // libraries the loader opens beside the program.
+            let _ = granted_path(sid, &dir, false, false);
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let _ = granted_path(sid, &entry.path().to_string_lossy(), false, false);
+                }
+            }
             trace(&format!("program {dir}"), root_started);
         }
         trace("program reads", started);
