@@ -19,11 +19,9 @@ and the mechanisms.
 
 Five crates of this design are not directories here: `pearl-gwt` (which holds
 `pearl-gwt-macros` beside it), `pearl-text`, `pearl-vim` and `pearl-emacs` are
-git dependencies in four repositories of their own. `pearl-emacs` lives in
-`pearl-emacs-keys`, because the name it wanted was already a personal
-repository of the same owner. Each carries the suite in its own `ci/` subtree
-and the stories that prove it, so `config/ci.toml` here declares the layers of
-this repository's crates only.
+git dependencies in four repositories of their own, each carrying the suite in
+its own `ci/` subtree and the stories that prove it. `config/ci.toml` here
+declares the layers of this repository's crates only.
 
 ## Layers
 

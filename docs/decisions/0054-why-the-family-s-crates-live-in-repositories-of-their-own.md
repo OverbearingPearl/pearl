@@ -38,11 +38,12 @@ followed by a versions bump on four repositories.
 
 ## Decision
 
-The five crates live in four repositories: `pearl-gwt` (holding
-`pearl-gwt-macros` beside the runtime it feeds), `pearl-text`, `pearl-vim` and
-`pearl-emacs-keys` -- the last under that name because `pearl-emacs` was
-already a personal repository, while the crate keeps the name its imports
-expect. Each repository carries the suite as a `ci/` subtree, its own
+The five crates live in four repositories named after them: `pearl-gwt`
+(holding `pearl-gwt-macros` beside the runtime it feeds), `pearl-text`,
+`pearl-vim` and `pearl-emacs`. The personal configuration repository gave the
+name back: it is `pearl.emacs.d`, and it is checked out where a personal
+configuration belongs, at `~/.emacs.d`. Each repository carries the suite as a
+`ci/` subtree, its own
 `config/ci.toml`, `AGENTS.md`, `LICENSE` and a workspace manifest holding the
 metadata a published crate needs. This workspace depends on them by
 `git` and `version`, so the day they are published only the source changes.

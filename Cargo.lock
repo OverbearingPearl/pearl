@@ -1561,7 +1561,7 @@ dependencies = [
 [[package]]
 name = "pearl-emacs"
 version = "0.1.0"
-source = "git+https://github.com/OverbearingPearl/pearl-emacs-keys.git#b4f96580a8edbab30051df3803463ab088513821"
+source = "git+https://github.com/OverbearingPearl/pearl-emacs.git#beb6fd2612fbc3743d0f295b526f4783929fae3f"
 dependencies = [
  "pearl-text",
 ]
