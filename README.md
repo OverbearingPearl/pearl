@@ -57,6 +57,12 @@ systems, with nothing for you to install:
   touches another's. Subagents run at the same time, each in its own workspace
   copy, so one child's revert cannot reach another's tree (ADR 15).
 
+**Nothing is approved.** There is no diff to sign and no confirm step to
+dismiss: the work lands as it happens and `z` takes it back. Approval asks for
+attention at the moment it is cheapest to give and least useful; a revert asks
+for it only when something went wrong. The automatic check is the tests, what
+the human reads is the report, and the gate is the undo (ADR 48).
+
 The price is stated, not hidden: a shell op's revert is the whole tree,
 newest-first, and effects outside the workspace — a network call, a system
 setting — are confined, not rewound.

@@ -48,4 +48,5 @@
 | 0045 | [Why the cursor is underlined and not reversed](0045-why-the-cursor-is-underlined-and-not-reversed.md) |  |
 | 0046 | [Why a torn tail is put right at open](0046-why-a-torn-tail-is-put-right-at-open.md) |  |
 | 0047 | [Why a Windows grant names a program and not a tree](0047-why-a-windows-grant-names-a-program-and-not-a-tree.md) |  |
+| 0048 | [Why accepting work is an undo, not a review](0048-why-accepting-work-is-an-undo-not-a-review.md) |  |
 

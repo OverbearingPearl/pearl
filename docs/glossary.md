@@ -257,6 +257,14 @@ terminal that refuses gets the text in a file whose path the notice names.
 The number a shell op reports, naming its baseline. `revert_bash(op)` restores
 that op's before-image; each op's baseline is independent of every other's.
 
+### Landing
+
+The one op by which a lane's work reaches the trunk: a merge recorded with its
+base commit and the commits it brought, so one undo puts the trunk back as a
+whole. Not an approval -- a gate the human cannot perform is a reading they
+will not do -- and a landing that cannot be undone as one op is refused
+(ADR 48).
+
 ### Thinking
 
 What the model worked out before answering, when the endpoint sends it. Kept in
