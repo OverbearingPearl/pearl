@@ -167,9 +167,10 @@ human keeps one focus.
 
 ### Workspace copy
 
-The tree a child works in, made when it is spawned. Its writes and reverts are
-its own by construction, so two children editing the same file name never meet
-(ADR 15).
+The tree a child reads, made when it is spawned. It is read-only: a child
+reports what it found, it does not change the tree, because the copy never
+lands and a change that cannot be taken back is not a change pearl may report
+(ADR 15, ADR 48).
 
 ### Flow void
 

@@ -151,9 +151,11 @@ impl ToolRegistry {
         self.task = task.into();
     }
 
-    /// The tool specs offered to the model: read, edit, write, bash.
+    /// The tool specs offered to the model: read, search, and the writers
+    /// when the policy allows a write. A read-only launch is not offered a
+    /// tool that would only refuse it.
     pub fn specs(&self) -> Vec<ToolSpec> {
-        vec![
+        let mut specs = vec![
             ToolSpec::new(
                 "read",
                 "Read a text file relative to the workspace root, as numbered lines. Cheaper than a shell command, which pays for a workspace baseline. `offset` is the line to start at (1 by default) and `limit` how many lines to show (2000 at most); a cut says how many lines are left and the offset to continue from.",
@@ -164,27 +166,32 @@ impl ToolRegistry {
                 "Find lines containing text across the workspace, as path:line:text. Cheaper than a shell command, which pays for a workspace baseline. `text` is literal (a leading ^ means the line starts with it), `path` narrows the search to one directory or file, named relative to the workspace root, `ignore_case` folds case. Use this to find where something is, then read that range.",
                 json!({"type":"object","properties":{"text":{"type":"string"},"path":{"type":"string"},"ignore_case":{"type":"boolean"}},"required":["text"]}),
             ),
-            ToolSpec::new(
+        ];
+        if self.policy != Policy::ReadOnly {
+            specs.push(ToolSpec::new(
                 "edit",
                 "Replace a unique anchor text in a file named relative to the workspace root. Revertible from the log.",
                 json!({"type":"object","properties":{"path":{"type":"string"},"anchor":{"type":"string"},"replacement":{"type":"string"}},"required":["path","anchor","replacement"]}),
-            ),
-            ToolSpec::new(
+            ));
+            specs.push(ToolSpec::new(
                 "write",
                 "Write a whole file, creating or overwriting, at a path relative to the workspace root. Revertible from the log.",
                 json!({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}),
-            ),
-            ToolSpec::new(
-                "bash",
-                BASH_ABOUT,
-                json!({"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}),
-            ),
-            ToolSpec::new(
+            ));
+        }
+        specs.push(ToolSpec::new(
+            "bash",
+            BASH_ABOUT,
+            json!({"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}),
+        ));
+        if self.policy != Policy::ReadOnly {
+            specs.push(ToolSpec::new(
                 "revert_bash",
                 "Take a shell op back by its id, restoring the workspace to how it was before that op. The id is the [op N] in the op's own output.",
                 json!({"type":"object","properties":{"op":{"type":"integer"}},"required":["op"]}),
-            ),
-        ]
+            ));
+        }
+        specs
     }
 
     /// Call a tool by name with JSON arguments. An unknown tool or a failed

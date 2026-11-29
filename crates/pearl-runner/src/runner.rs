@@ -254,7 +254,7 @@ impl<P: Provider + Sync> Runner<P> {
         ));
         specs.push(pearl_provider::ToolSpec::new(
             FANOUT,
-            "Send work to child tasks that run at the same time, each in its own copy of the workspace and its own log. Use it for a wide search or a lot of reading even when there is only one part: what the child reads stays out of this conversation, and only its conclusion comes back. Returns what each child found.",
+            "Send work to child tasks that run at the same time, each in its own copy of the workspace and its own log. Use it for a wide search or a lot of reading even when there is only one part: what the child reads stays out of this conversation, and only its conclusion comes back. A child reads and reports; it cannot change the files, and its edits never come back. Returns what each child found.",
             serde_json::json!({"type":"object","properties":{"titles":{"type":"array","items":{"type":"string"}}},"required":["titles"]}),
         ));
         specs
@@ -973,11 +973,10 @@ impl<P: Provider + Sync> Runner<P> {
     /// all in flight while they are, and the human's focus never leaves the
     /// parent.
     pub async fn run_children(&mut self, spawned: &[Spawned]) -> Result<usize, RunnerError> {
-        let policy = self
-            .tools
-            .as_ref()
-            .map(|t| t.policy())
-            .unwrap_or(Policy::ReadOnly);
+        // A child's copy never lands: its edits leave no trace in the tree
+        // the human keeps. A child that could write would report work that
+        // does not exist, and the parent would carry that report as evidence.
+        let policy = Policy::ReadOnly;
         let mut titles = Vec::with_capacity(spawned.len());
         for s in spawned {
             titles.push(

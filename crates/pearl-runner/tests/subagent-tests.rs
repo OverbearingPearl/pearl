@@ -4,8 +4,8 @@
 
 use pearl_core::{NodeState, Queue};
 use pearl_log::Store;
-use pearl_provider::{Completion, CompletionRequest, Provider, ProviderError};
-use pearl_runner::Runner;
+use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
+use pearl_runner::{Runner, ToolRegistry};
 use rstest::rstest;
 use tempfile::TempDir;
 
@@ -101,4 +101,80 @@ async fn given_subagent_when_it_runs_then_its_log_is_separate_from_parent() {
     assert!(child_entries.iter().any(|e| e.content == "child answer"));
     let parent_entries = a.log().read().unwrap();
     assert!(!parent_entries.iter().any(|e| e.content == "child answer"));
+}
+
+/// First round: ask to write a file. Later: answer as if it had.
+struct Writer;
+
+impl Provider for Writer {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let tried = request
+            .messages
+            .iter()
+            .any(|m| m.role == pearl_provider::Role::Tool);
+        if !tried {
+            return Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "w1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "write".into(),
+                        arguments: r#"{"path":"out.txt","content":"child work"}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            });
+        }
+        Ok(Completion::text("wrote it", "mock"))
+    }
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_child_that_tries_to_write_when_it_runs_then_the_write_is_refused_and_the_copy_stays_clean()
+ {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();
+    let store = Store::open(dir.path().join("parent.jsonl")).unwrap();
+    let mut a = Runner::new(Queue::new(), Writer, store, "mock")
+        .with_tools(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("the big task");
+    a.queue.start(parent).unwrap();
+    let spawned = a.spawn(parent, &["part A"]).unwrap();
+    a.run_children(&spawned).await.unwrap();
+    let copy = spawned[0].workspace.clone();
+    assert!(
+        !copy.join("out.txt").exists(),
+        "a child wrote into a copy that never lands: {}",
+        copy.display()
+    );
+    let log = std::fs::read_to_string(&spawned[0].log).unwrap();
+    assert!(
+        log.contains("read-only"),
+        "the child was not refused; its log says:\n{log}"
+    );
+}
+
+#[rstest]
+fn given_a_read_only_workspace_when_its_tools_are_listed_then_no_writer_is_offered() {
+    let dir = TempDir::new().unwrap();
+    let tools = ToolRegistry::new(dir.path(), pearl_tools::sandbox::Policy::ReadOnly);
+    let names: Vec<String> = tools
+        .specs()
+        .iter()
+        .map(|s| s.function.name.clone())
+        .collect();
+    assert!(
+        !names
+            .iter()
+            .any(|n| n == "write" || n == "edit" || n == "revert_bash"),
+        "a read-only registry offers a writer it can only refuse: {names:?}"
+    );
+    assert!(
+        names.iter().any(|n| n == "read"),
+        "a read-only registry is still the reader: {names:?}"
+    );
 }

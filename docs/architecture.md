@@ -1189,10 +1189,12 @@ time (ADR 15), and what each one found returns as the tool result, so the parent
 reads its children's answers in the same round. A
 child settles as a queue event, and the parent finishes only when every child has
 settled — the nesting invariant. The human keeps one focus while the children
-run. Because each child writes into its own copy, one child's revert cannot
-reach another's tree, and no scheduling rule has to be trusted to keep them
-apart. What a child produces returns as text; merging its tree back into the
-parent's is a later promise.
+run. A child reads: its tools are read-only, because its copy never lands, and a
+child that could write would report work the tree does not hold. The copy is the
+child's own view — the place a later landing would come from — and one child's
+revert cannot reach another's tree. What a child produces returns as text;
+merging its tree back into the parent's is a later promise (M125 is the landing
+that would make the write mean something).
 
 ### Folding is a projection
 

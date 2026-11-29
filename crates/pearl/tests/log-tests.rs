@@ -265,6 +265,29 @@ fn given_a_new_conversation_when_the_ground_is_written_then_the_model_is_told_wh
 }
 
 #[rstest]
+fn given_a_new_conversation_when_the_ground_is_written_then_the_model_is_told_it_can_delegate() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("ground.jsonl");
+    let store = pearl::log(&path, false).unwrap();
+    let root = dir.path().join("work");
+    std::fs::create_dir_all(&root).unwrap();
+
+    pearl::ground(&store, &root, pearl::RUNNER_POLICY).unwrap();
+
+    let said = store
+        .read()
+        .unwrap()
+        .iter()
+        .find(|e| e.content.starts_with("You work inside"))
+        .map(|e| e.content.clone())
+        .expect("the conversation does not say where the work stands");
+    assert!(
+        said.contains("subagent"),
+        "the model is not told how to keep a wide search out of this conversation: {said}"
+    );
+}
+
+#[rstest]
 fn given_a_conversation_that_already_says_the_ground_when_it_is_written_again_then_nothing_is_added()
  {
     let dir = TempDir::new().unwrap();

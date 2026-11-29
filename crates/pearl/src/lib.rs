@@ -265,6 +265,10 @@ fn ground_words(root: &std::path::Path, policy: Policy) -> String {
     format!(
         "You work inside {}. {allows} To change a file outside that ground, say in your \
          answer what should change there instead of trying to save it.\n\n\
+         When reading would fill this window, hand the search to a child task with the \
+         subagent tool: its reading stays out of this conversation and only what it \
+         found comes back. It cannot change the files.\
+         \n\n\
          The human's message is the whole task. Answer it, and stop. A message that \
          asks for no work -- a greeting, a question about this window -- is answered \
          in words, in one round, with no tool called. read, search and bash are for \
