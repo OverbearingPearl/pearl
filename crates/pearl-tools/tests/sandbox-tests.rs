@@ -625,35 +625,3 @@ fn given_a_workspace_of_ten_thousand_files_when_a_command_runs_then_it_answers_i
         second.elapsed()
     );
 }
-
-#[cfg(windows)]
-#[rstest]
-fn probe_grandchild() {
-    let root = TempDir::new().unwrap();
-    let root_str = root.path().to_str().unwrap();
-    let out = root.path().join("out.txt");
-    let cmd = format!(
-        "start \"\" /b cmd /c \"echo began > {d}began.txt\" > {o} 2>&1 & start \"\" /b ping -n 2 127.0.0.1 > {o2} 2>&1",
-        d = root.path().display(),
-        o = out.display(),
-        o2 = root.path().join("ping.txt").display()
-    );
-    let mut child = spawn(
-        "cmd",
-        &["/C".into(), cmd],
-        Policy::WorkspaceWrite,
-        root_str,
-        Sink::None,
-    )
-    .expect("spawn");
-    let code = child.wait_code().expect("wait");
-    std::thread::sleep(std::time::Duration::from_secs(3));
-    let read =
-        |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap_or_else(|e| format!("<{e}>"));
-    panic!(
-        "code={code:?} began={} out={:?} ping={:?}",
-        root.path().join("began.txt").exists(),
-        read(out.clone()),
-        read(root.path().join("ping.txt"))
-    );
-}
