@@ -925,6 +925,7 @@ fn given_every_screen_when_it_is_drawn_then_no_cell_carries_a_colour_of_ours() {
     queue
         .notice(
             running,
+            2,
             "sandbox: a write was refused (Operation not permitted)",
         )
         .unwrap();

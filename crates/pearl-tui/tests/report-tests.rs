@@ -684,12 +684,16 @@ fn given_a_task_the_sandbox_refused_when_the_report_is_read_then_the_line_is_on_
     let (id, _) = queue.append("write the parser");
     queue.start(id).unwrap();
     queue
-        .notice(id, "sandbox: a write was refused; writes land under ~/proj")
+        .notice(
+            id,
+            2,
+            "sandbox: a write was refused; writes land under ~/proj",
+        )
         .unwrap();
     let screen = render_to_string(&queue, 100, 24);
     assert!(
-        screen.contains("sandbox: a write was refused"),
-        "the report kept the fact to itself:\n{screen}"
+        screen.contains("· round 2: sandbox: a write was refused"),
+        "the report kept the fact, or the round it happened in, to itself:\n{screen}"
     );
 }
 
@@ -699,12 +703,12 @@ fn given_a_task_whose_history_was_folded_when_the_report_is_read_then_it_says_so
     let (id, _) = queue.append("write the parser");
     queue.start(id).unwrap();
     queue
-        .notice(id, "history: folded 12 older entries to fit the window")
+        .notice(id, 3, "history: folded 12 older entries to fit the window")
         .unwrap();
     let screen = render_to_string(&queue, 100, 24);
     assert!(
-        screen.contains("history: folded 12 older entries"),
-        "the fold left no trace on the screen:\n{screen}"
+        screen.contains("· round 3: history: folded 12 older entries"),
+        "the fold left no trace, or no round, on the screen:\n{screen}"
     );
 }
 

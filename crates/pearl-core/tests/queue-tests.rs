@@ -410,17 +410,17 @@ fn given_running_task_when_taken_then_rejected(running: (Queue, pearl_core::Task
 }
 
 #[rstest]
-fn given_a_running_task_when_the_environment_says_what_it_did_then_the_line_survives_the_answer(
+fn given_a_running_task_when_the_environment_says_what_it_did_then_the_line_names_its_round_and_survives_the_answer(
     running: (Queue, pearl_core::TaskId),
 ) {
     let (q, id) = running;
-    q.notice(id, "sandbox: a write was refused").unwrap();
+    q.notice(id, 2, "sandbox: a write was refused").unwrap();
     q.complete(id, "the answer").unwrap();
     let n = q.get(id).unwrap();
     assert_eq!(
         n.notices,
-        vec![String::from("sandbox: a write was refused")],
-        "the report lost what happened to the task"
+        vec![String::from("round 2: sandbox: a write was refused")],
+        "the report lost what happened to the task, or when it happened"
     );
     assert_eq!(
         n.result.as_deref(),

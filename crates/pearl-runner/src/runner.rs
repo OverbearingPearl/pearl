@@ -406,7 +406,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// The summary is written back as a new entry that covers the range it
     /// replaced, so a resumed run shows the same view without paying for
     /// the same summary twice. The folded entries stay in the log.
-    async fn fold_if_needed(&mut self, id: TaskId) -> Result<bool, RunnerError> {
+    async fn fold_if_needed(&mut self, id: TaskId, round: usize) -> Result<bool, RunnerError> {
         let owners = self.queue.owners();
         let shown = self.store.read_view(self.topic.as_deref(), &owners)?;
         // Weighed as the request will carry it, not as the log holds it: the
@@ -427,13 +427,18 @@ impl<P: Provider + Sync> Runner<P> {
         if !self.over_threshold(&shown) {
             return Ok(false);
         }
-        self.fold(id, &shown).await
+        self.fold(id, &shown, round).await
     }
 
     /// Fold without asking whether the view is over the window. The endpoint
     /// has already answered that question, and it is the only reader that
     /// counts everything the request carries.
-    async fn fold(&mut self, id: TaskId, shown: &[Entry]) -> Result<bool, RunnerError> {
+    async fn fold(
+        &mut self,
+        id: TaskId,
+        shown: &[Entry],
+        round: usize,
+    ) -> Result<bool, RunnerError> {
         let before = self.read_view;
         // The fold is a page of prose written from a transcript, which is not
         // what the working model is priced for. The human names the cheap one.
@@ -463,6 +468,7 @@ impl<P: Provider + Sync> Runner<P> {
         let entries = covers.last.saturating_sub(covers.first) + 1;
         let _ = self.queue.notice(
             id,
+            round,
             format!(
                 "history: folded {entries} older entries, {} → {}, to fit the window",
                 Self::thousands_impl(before),
@@ -762,7 +768,7 @@ impl<P: Provider + Sync> Runner<P> {
             // that only happens at a task's start never helps the task that
             // fills it. The wire conversation is rebuilt from the view
             // because the one in memory holds calls the fold may have taken.
-            if self.fold_if_needed(id).await? {
+            if self.fold_if_needed(id, rounds).await? {
                 messages = self.messages()?;
             }
             // The older outputs are a line each. Four fifths of a long
@@ -781,6 +787,7 @@ impl<P: Provider + Sync> Runner<P> {
                 self.stubbed.set(folded);
                 let _ = self.queue.notice(
                     id,
+                    rounds,
                     format!(
                         "results: folded {folded} older tool outputs to a line each; \
                          the log keeps them whole"
@@ -862,7 +869,7 @@ impl<P: Provider + Sync> Runner<P> {
                     let learned = self.ceiling.map_or(sent, |seen| seen.min(sent));
                     let was = self.ceiling;
                     self.ceiling = Some(learned);
-                    if self.fold(id, &shown).await? {
+                    if self.fold(id, &shown, rounds).await? {
                         messages = self.messages()?;
                         let _ = self.queue.note(
                             id,
@@ -871,6 +878,7 @@ impl<P: Provider + Sync> Runner<P> {
                         if was != self.ceiling {
                             let _ = self.queue.notice(
                                 id,
+                                rounds,
                                 format!(
                                     "window: the endpoint would not take {} -- folding at {} from here",
                                     Self::thousands_impl(learned),
@@ -957,7 +965,7 @@ impl<P: Provider + Sync> Runner<P> {
                                 .note(id, act(&call.function.name, &args, Some(tools.root())));
                             let output = tools.call(&call.function.name, args).await;
                             if let Some(notice) = output.notice.clone() {
-                                let _ = self.queue.notice(id, notice);
+                                let _ = self.queue.notice(id, rounds, notice);
                             }
                             self.store
                                 .append_answered(call.id.clone(), output.content.clone())?;
@@ -1214,16 +1222,22 @@ impl<P: Provider + Sync> Runner<P> {
                 settled += 1;
                 continue;
             }
+            // A landing happens at the end of the child's last round. Naming
+            // that round is what places the line in the child's report, where
+            // the rounds above it already say what the landing concluded.
+            let round = self.queue.get(child).map_or(0, |n| n.bills.len());
             match result {
                 Ok(text) => {
                     if let Some(s) = spawn {
                         match self.land(s) {
                             Ok(Some(said)) => {
-                                let _ = self.queue.notice(child, said);
+                                let _ = self.queue.notice(child, round, said);
                             }
                             Ok(None) => {}
                             Err(why) => {
-                                let _ = self.queue.notice(child, format!("not landed: {why}"));
+                                let _ = self
+                                    .queue
+                                    .notice(child, round, format!("not landed: {why}"));
                             }
                         }
                     }
@@ -1483,6 +1497,9 @@ async fn run_child<P: Provider>(
                         serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
                     let _ = queue.note(id, act(&call.function.name, &args, Some(hands.root())));
                     let output = hands.call(&call.function.name, args).await;
+                    if let Some(notice) = output.notice.clone() {
+                        let _ = queue.notice(id, rounds, notice);
+                    }
                     store
                         .append_answered(call.id.clone(), output.content.clone())
                         .map_err(|e| e.to_string())?;

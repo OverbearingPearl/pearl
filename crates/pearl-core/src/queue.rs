@@ -406,8 +406,18 @@ impl Queue {
         }
     }
 
-    pub fn notice(&self, id: TaskId, text: impl Into<String>) -> Result<Vec<Event>> {
-        self.tree().notice(id, text)
+    /// Record what happened, in the round it happened in. A notice is read as
+    /// part of a sequence -- a fold, a refusal, a landing -- and the round is
+    /// what places it there; a line without one is a sentence cut out of the
+    /// report. `round` counts from one, and zero means the news is not about a
+    /// round at all.
+    pub fn notice(
+        &self,
+        id: TaskId,
+        round: usize,
+        text: impl Into<String>,
+    ) -> Result<Vec<Event>> {
+        self.tree().notice(id, round, text)
     }
 
     /// Keep what the model worked out before answering. Presentation, like a
@@ -1158,14 +1168,29 @@ impl Tree {
         Ok(vec![])
     }
 
-    fn notice(&mut self, id: TaskId, text: impl Into<String>) -> Result<Vec<Event>> {
+    fn notice(
+        &mut self,
+        id: TaskId,
+        round: usize,
+        text: impl Into<String>,
+    ) -> Result<Vec<Event>> {
         // A task that has already settled cannot learn anything new, and a line
         // under a finished answer would be a change to a record the human has
         // read. Everything else carries the news.
         if self.node(id)?.is_settled() {
             return Err(QueueError::Terminal(id));
         }
-        self.node_mut(id)?.notices.push(text.into());
+        // The round is part of the line, not of the drawing: the report prints
+        // the string it was given, and the log a human greps has to say when
+        // the thing happened too. A notice from before notices had rounds is
+        // still read as it was written.
+        let text = text.into();
+        let line = if round == 0 {
+            text
+        } else {
+            format!("round {round}: {text}")
+        };
+        self.node_mut(id)?.notices.push(line);
         Ok(vec![])
     }
 

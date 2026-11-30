@@ -408,9 +408,11 @@ during the wait, so the wait is not a blank.
 ### Notice
 
 A line on a task saying what the environment did to it, rather than what the
-model said: a write the sandbox refused, with the words the OS used and the
-ground writes may land on; or history folded into a summary, with how many older
-entries it stands in for and the size before and after (`26.4k -> 7.1k`). Notices are drawn above the answer and outlive it -- the
+model said, and the round it happened in (`round 3: results: folded 16 older
+tool outputs ...`): a write the sandbox refused, with the words the OS used and
+the ground writes may land on; or history folded into a summary, with how many
+older entries it stands in for and the size before and after (`26.4k ->
+7.1k`). Notices are drawn above the answer and outlive it -- the
 activity line is replaced when the task ends, a notice is not, because an answer
 shaped by one is not the whole record without it. The header's fold count is the
 log's figure; a notice is the task's.

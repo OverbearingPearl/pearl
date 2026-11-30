@@ -769,10 +769,11 @@ reading is the provider's own token count, not an estimate.
 
 The status row answers "how full", and the report answers "what happened to this
 task". So a fold also leaves a line on the task it folded for: `noted` sits
-above the answer with `history: folded 12 older entries, 26.4k -> 7.1k, to
-fit the window` -- once per fold, with the size before and after, because a
-count alone says how often the fold happened and never whether it was worth
-doing.
+above the answer with `round 3: history: folded 12 older entries, 26.4k ->
+7.1k, to fit the window` -- once per fold, with the round it happened in and
+the size before and after, because a count alone says how often the fold
+happened and never whether it was worth doing, and a line read under a dozen
+bills has to say which one it belongs to.
 The count in the header is the log's, and the line is the task's; a human
 reading a report after the work stopped can see why the answer quotes its last
 round and not its first. The line outlives the activity note, which the answer

@@ -260,6 +260,13 @@ async fn given_a_history_over_the_window_when_it_folds_then_the_task_carries_the
         notices.iter().any(|n| n.contains("folded")),
         "history folded and the task carried none of the news: {notices:?}"
     );
+    // A fold and the fold of older outputs happen in a round, and a notice
+    // read under the bills has to say which one or the reader cannot tell
+    // what the round was doing when the history changed under it.
+    assert!(
+        notices.iter().all(|n| n.starts_with("round ")),
+        "a notice arrived without the round it happened in: {notices:?}"
+    );
 }
 
 /// Seed a log whose bulk is shell output: a call, then a long answer to it.

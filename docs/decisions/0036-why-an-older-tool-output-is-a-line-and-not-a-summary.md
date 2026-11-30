@@ -64,10 +64,12 @@ the fold does not fire on a conversation that fits with room spare.
 
 ## Consequences
 
-The model is told, once per seam move, on the task's own row: `results: folded N
-older tool outputs to a line each; the log keeps them whole`. A fold that
-happens silently is indistinguishable from a model that forgot, and the human
-reading a report has to be able to tell which happened.
+The model is told, once per seam move, on the task's own row: `round 4:
+results: folded N older tool outputs to a line each; the log keeps them
+whole`. A fold that happens silently is indistinguishable from a model that
+forgot, and the human reading a report has to be able to tell which happened.
+The round is part of the line because the line is read under the bills it
+happened between, and a sentence without one cannot be placed.
 
 The projection is generic over the message shape (`output` and `text` closures)
 because `pearl-log` sits below `pearl-provider` and must not name a wire

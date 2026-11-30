@@ -138,4 +138,12 @@ async fn given_a_night_of_reading_one_file_when_the_report_is_read_then_the_olde
         report.contains("the log keeps them whole"),
         "the row never says what became of the older outputs:\n{report}"
     );
+    let notice = report
+        .lines()
+        .find(|line| line.contains("results: folded"))
+        .expect("the report has no line about the folded outputs");
+    assert!(
+        notice.trim_start().starts_with("· round "),
+        "the line says what happened but not which round it happened in:\n{report}"
+    );
 }
