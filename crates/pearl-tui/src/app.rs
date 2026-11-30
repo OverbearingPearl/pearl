@@ -976,6 +976,14 @@ impl App {
         match outcome {
             Ok(value) => {
                 self.notice = None;
+                // A verb that ends the row under the cursor -- `c cancel`, the
+                // last part of a topic, an answer that closes the whole line of
+                // work -- hands the cursor on in the same keystroke. The rule
+                // is the frame loop's `follow`, not a second one: a settle the
+                // human asked for is the same settle the runner makes, and
+                // leaving it to the next frame meant the page under the cursor
+                // described a task that had already been stopped.
+                self.follow();
                 Some(value)
             }
             Err(why) => {
@@ -1209,33 +1217,74 @@ impl App {
         self.settle_page();
     }
 
-    /// Where the cursor goes when the task under it settles. No keystroke: the
-    /// run ends on its own, and the report beside the cursor has to describe
-    /// the work that is now in front of the human.
+    /// Where the cursor goes when the task under it settles, and where it goes
+    /// when it is standing on no row at all.
+    ///
+    /// Two jobs, because a cursor with no row of the level under it is the same
+    /// failure as a cursor left on a row that is over: every key that names a
+    /// row answers "nothing is focused", and the screen has no lit line. Both
+    /// are settled here, once a frame, so no path that moves the cursor has to
+    /// remember to repair it.
     fn carry_cursor(&mut self) {
         let view = self.queue.view();
-        let Some(focus) = self.queue.focus() else {
-            return;
-        };
-        let Some(at) = view.iter().position(|n| n.id == focus) else {
-            return;
-        };
-        let settled = |state: pearl_core::NodeState| {
+        let settled = |state: NodeState| {
             matches!(
                 state,
-                pearl_core::NodeState::Done
-                    | pearl_core::NodeState::Failed
-                    | pearl_core::NodeState::Cancelled
+                NodeState::Done | NodeState::Failed | NodeState::Cancelled
             )
         };
-        let moved = match self.seen {
-            Some((id, was)) if id == focus && was != view[at].state && settled(view[at].state) => {
-                view[at..].iter().find(|n| !settled(n.state)).map(|n| n.id)
-            }
-            _ => None,
+        // A row that still has work in it, in the sense the cursor cares
+        // about: work not yet over, inside a place that holds some. An empty
+        // topic is a row that stands for nothing and will never settle on its
+        // own, so handing the cursor to it hands it to a row nothing will
+        // move again -- and the human has to walk off it by hand.
+        let alive = |n: &pearl_core::TaskNode| {
+            !settled(n.state) && !(n.form == Form::Topic && n.children.is_empty())
         };
-        if let Some(next) = moved {
-            let _ = self.queue.focus_on(next);
+        match self
+            .queue
+            .focus()
+            .and_then(|f| view.iter().position(|n| n.id == f))
+        {
+            Some(at) => {
+                // Only a change under the cursor moves it: a human who walked
+                // back to a finished task asked for that task, and a walk is
+                // not a queue move.
+                let changed = matches!(self.seen, Some((id, was)) if id == view[at].id && was != view[at].state);
+                if changed && settled(view[at].state) {
+                    // Down first, because work runs in the order the list
+                    // shows it. Below the row that just went is the work that
+                    // continues. Nothing below means either the answer that
+                    // was just written -- which is what there is to read, so
+                    // the cursor stays on it -- or a row that stopped without
+                    // one, a cancel, which leaves nothing to read and work
+                    // still waiting a screen up.
+                    let below = view[at + 1..].iter().find(|n| alive(n)).map(|n| n.id);
+                    let above = || view[..at].iter().rev().find(|n| alive(n)).map(|n| n.id);
+                    let next = below.or_else(|| {
+                        if view[at].state == NodeState::Done {
+                            None
+                        } else {
+                            above()
+                        }
+                    });
+                    if let Some(next) = next {
+                        let _ = self.queue.focus_on(next);
+                    }
+                }
+            }
+            // The cursor is on no row of this level: it stepped out of a topic
+            // and back onto a level that does not draw the row it stood on, or
+            // a row was taken while the level changed under it. Nothing on the
+            // screen can be acted on until it stands somewhere, so it takes
+            // the nearest row that still has work, else the first row there
+            // is. A level with no rows leaves it as it is: there is nothing to
+            // stand on, and the next key that adds a row puts the cursor on it.
+            None => {
+                if let Some(next) = view.iter().find(|n| alive(n)).or_else(|| view.first()) {
+                    let _ = self.queue.focus_on(next.id);
+                }
+            }
         }
         self.seen = self
             .queue
