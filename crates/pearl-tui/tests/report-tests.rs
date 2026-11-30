@@ -909,3 +909,57 @@ fn given_a_round_cut_short_when_it_is_drawn_then_the_cut_keeps_whole_words() {
         "the end of the command, which is what it did, was dropped: {row:?}"
     );
 }
+
+#[rstest]
+fn given_a_task_waiting_on_a_multiline_question_when_the_report_is_read_then_the_whole_question_is_there()
+{
+    // The row names the question in one line; the report is where the
+    // human reads it whole -- the options a question offers are the words
+    // the answer is chosen from, and a first line alone is a question
+    // half asked.
+    let queue = Queue::new();
+    let (id, _) = queue.append("pick the glyph");
+    queue.start(id).unwrap();
+    queue
+        .ask(
+            id,
+            "which glyph for the cursor?\n\n  1. a heavy chevron\n  2. a light triangle",
+        )
+        .unwrap();
+
+    let screen = render_to_string(&queue, 80, 24);
+
+    assert!(
+        screen.contains("which glyph for the cursor?"),
+        "the question was not on the screen:\n{screen}"
+    );
+    assert!(
+        screen.contains("a heavy chevron"),
+        "the question's second line was dropped:\n{screen}"
+    );
+    assert!(
+        screen.contains("a light triangle"),
+        "the question's options were dropped:\n{screen}"
+    );
+}
+
+#[rstest]
+fn given_a_task_waiting_on_a_question_when_the_report_is_read_then_the_question_sits_above_the_activity()
+{
+    let queue = Queue::new();
+    let (id, _) = queue.append("pick the glyph");
+    queue.start(id).unwrap();
+    queue.ask(id, "which one?").unwrap();
+
+    let screen = render_to_string(&queue, 80, 24);
+    let at = |words: &str| {
+        screen
+            .lines()
+            .position(|l| l.contains(words))
+            .expect("the words were not on the screen")
+    };
+    assert!(
+        at("which one?") < at("no report yet"),
+        "the question did not sit above the row's activity:\n{screen}"
+    );
+}

@@ -280,6 +280,7 @@ pub fn report_lines(app: &App, width: usize) -> std::sync::Arc<Vec<Line<'static>
             for notice in &n.notices {
                 digest = fold(digest, notice.as_bytes());
             }
+            digest = fold(digest, n.question.as_deref().unwrap_or("").as_bytes());
         }
         let laid = app.report.borrow();
         if let Some(laid) = laid.as_ref()
@@ -349,6 +350,23 @@ fn lay_out(
             lines.push(Line::default());
         }
     let mut answer_at = lines.len();
+    // A question standing is the news. The row names it in one line; the
+    // report carries it whole -- the options a question offers are the words
+    // the answer is chosen from, and a first line alone is a question half
+    // asked. It reads before the activity under it, because answering it is
+    // what the human is here to do.
+    if let Some(n) = node
+        && n.state == NodeState::AwaitingInput
+        && let Some(question) = n.question.as_deref()
+    {
+        lines.push(Line::styled(String::from("question"), dim));
+        lines.extend(
+            wrap(question, width)
+                .into_iter()
+                .map(|l| Line::from(l)),
+        );
+        lines.push(Line::default());
+    }
     if let (Some(t), true) = (&thought, app.show_thinking) {
         lines.push(Line::styled(String::from("thinking"), dim));
         // Thinking is drawn plainly: it is how the answer was reached, and the
