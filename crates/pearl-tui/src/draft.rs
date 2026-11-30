@@ -108,9 +108,13 @@ pub fn place(
     // first visible row, and the row is cut where the glass ends.
     let kept = fit::head(&lines[0], width.saturating_sub(label_width));
     lines[0] = format!("{label}{kept}");
-    if caret.0 == 0 {
-        caret.1 = (caret.1 + label_width).min(width.saturating_sub(1));
-    }
+    // Every visible row carries something the text does not know about: the
+    // label on the first, the hanging margin on the rest. A caret is placed in
+    // cells, so it pays for whichever of the two it sits behind -- and a caret
+    // on a line the human opened with `C-j`, or one the glass wrapped, is a
+    // cell further right than the row it is drawn on.
+    let shift = if caret.0 == 0 { label_width } else { 1 };
+    caret.1 = (caret.1 + shift).min(width.saturating_sub(1));
 
     if let Some(hint) = hint {
         let hint_width = UnicodeWidthStr::width(hint);

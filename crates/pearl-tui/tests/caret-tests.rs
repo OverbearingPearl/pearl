@@ -89,3 +89,26 @@ fn given_the_surface_is_not_typing_when_the_cursor_is_parked_then_it_is_hidden_a
         "the cursor is not parked at the left of the last row"
     );
 }
+
+#[test]
+fn given_a_draft_with_a_break_in_it_when_it_is_drawn_then_the_caret_is_after_the_second_line() {
+    // A draft is a buffer, not a line (ADR 26): `C-j` puts a break in the
+    // middle of what is being typed. The rows after the first are drawn with a
+    // one-cell hanging margin and the text does not know about it, so a caret
+    // counted in the text's own cells lands one column left of the typing --
+    // which is where the terminal, the selection and the input method all point
+    // to at once.
+    let mut app = App::new(Queue::new());
+    app.handle_key(key(KeyCode::Char('a')));
+    app.paste("one\ntwo");
+
+    let drawn = screen(&app, 60, 14);
+    let bottom = drawn.lines().last().expect("a bottom row").to_string();
+    let (at, row) = caret(&app, 60, 14).expect("a caret while typing");
+    assert_eq!(row, 13, "the caret is not on the prompt's row:\n{drawn}");
+    let end = bottom.find("two").expect("the second line is drawn") + "two".len();
+    assert_eq!(
+        at as usize, end,
+        "the caret is not where the second line ends: {bottom:?}"
+    );
+}
