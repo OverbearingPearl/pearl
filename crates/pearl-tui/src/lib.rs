@@ -8,6 +8,7 @@
 
 mod app;
 pub mod clipboard;
+pub mod completion;
 pub mod draft;
 mod fit;
 mod marks;

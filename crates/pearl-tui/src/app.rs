@@ -696,6 +696,9 @@ pub struct App {
     /// Why the last key did nothing. A refused key that says nothing leaves the
     /// human guessing whether the tool is broken or they are.
     pub notice: Option<String>,
+    /// The paths `Tab` has offered for the word under the caret. Alive only
+    /// while the same word is being pressed on: any other key closes it.
+    pub completion: Option<crate::completion::Completion>,
     /// The address pearl itself sends to. A row may name it, and the list
     /// shows it as the launch endpoint rather than twice.
     pub launch: String,
@@ -835,6 +838,7 @@ impl App {
             hand: None,
             aside: None,
             notice: None,
+            completion: None,
             launch: String::new(),
             settings: Settings::new("deepseek-chat"),
             provider: None,
@@ -1863,12 +1867,17 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let key = as_key(key, ctrl, alt);
-        // `Tab` is the surface's own: it takes the keys away from the draft
-        // without touching the words, so it is answered before any editor.
+        // `Tab` is the surface's own, and it answers before any editor. A word
+        // that names paths is completed; a word that does not is the draft
+        // saying nothing, and then `Tab` keeps its older meaning -- the keys go
+        // to the work without touching the words.
         if key.code == Code::Tab {
-            self.blur_draft();
+            if !self.complete_path() {
+                self.blur_draft();
+            }
             return;
         }
+        self.completion = None;
         let style = self.settings.keys();
         let map = self.draft_map();
         let Mode::Input(input) = &mut self.mode else {
@@ -1887,6 +1896,36 @@ impl App {
             Outcome::Host(Command::Leave) => self.blur_draft(),
             _ => {}
         }
+    }
+
+    /// `Tab`: the word under the caret, offered as the paths that start with
+    /// it. Pressed again on the same word it walks the list; any other edit
+    /// closes it, so a stale list cannot outlive the word it was read from.
+    fn complete_path(&mut self) -> bool {
+        let Mode::Input(input) = &mut self.mode else {
+            return false;
+        };
+        let walking = self
+            .completion
+            .as_ref()
+            .is_some_and(|open| open.fits(&input.draft));
+        if walking {
+            if let Some(open) = &mut self.completion {
+                open.cycle(&mut input.draft);
+                self.notice = Some(open.said());
+            }
+            return true;
+        }
+        let text = input.draft.text();
+        let caret = input.draft.caret();
+        let Some(mut open) = crate::completion::Completion::offer(&text, caret, &self.workspace)
+        else {
+            return false;
+        };
+        open.cycle(&mut input.draft);
+        self.notice = Some(open.said());
+        self.completion = Some(open);
+        true
     }
 
     /// Whether the draft is being written in vim's Normal mode.
@@ -1994,6 +2033,7 @@ impl App {
         if let Mode::Input(input) = &mut self.mode {
             input.focused = false;
             self.notice = None;
+            self.completion = None;
         }
     }
 
@@ -2524,6 +2564,7 @@ impl App {
     }
 
     fn commit_input(&mut self) {
+        self.completion = None;
         let Mode::Input(input) = std::mem::replace(&mut self.mode, Mode::Normal) else {
             return;
         };

@@ -9,7 +9,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use pearl_core::Queue;
-use pearl_tui::{App, caret, cell_style, screen};
+use pearl_tui::{App, Mode, caret, cell_style, screen};
 use rstest::rstest;
 
 fn key(code: KeyCode) -> KeyEvent {
@@ -643,4 +643,72 @@ fn given_emacs_keys_when_a_capital_is_asked_for_then_the_screen_shows_the_word_t
         "the screen did not show the word turned: {}",
         screen(&app, 60, 14)
     );
+}
+
+/// A directory with one path in it, under the machine's own scratch space.
+fn room_with(names: &[&str]) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "pearl-completion-{}-{}",
+        std::process::id(),
+        names.len()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    for name in names {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+    }
+    dir
+}
+
+/// Completion is the surface's: the draft is a buffer of words, and the tree a
+/// word can name is the host's knowledge. The person sees which path was put
+/// there and which word it replaced.
+#[rstest]
+fn given_a_draft_when_tab_is_pressed_after_a_prefix_then_the_screen_offers_the_path() {
+    let dir = room_with(&["crates/main.rs"]);
+    let mut app = App::new(Queue::new());
+    app.workspace = dir.clone();
+    app.handle_key(key(KeyCode::Char('a')));
+    app.paste("look at crates/ma");
+
+    app.handle_key(key(KeyCode::Tab));
+
+    assert_eq!(
+        text(&app),
+        "look at crates/main.rs",
+        "the word under the caret was not completed: {}",
+        screen(&app, 60, 14)
+    );
+    let shown = screen(&app, 60, 14);
+    assert!(
+        shown.contains("path 1 of 1: crates/main.rs"),
+        "the screen did not say what it offered: {shown}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A list read from a word belongs to that word. The next key that is not a
+/// further press types over the candidate, and the list that was read from
+/// what is no longer there must not answer for it.
+#[rstest]
+fn given_a_completion_that_is_open_when_a_letter_arrives_then_the_list_closes_and_the_word_is_kept() {
+    let dir = room_with(&["crates/main.rs", "crates/map.rs"]);
+    let mut app = App::new(Queue::new());
+    app.workspace = dir.clone();
+    app.handle_key(key(KeyCode::Char('a')));
+    app.paste("crates/ma");
+    app.handle_key(key(KeyCode::Tab));
+    assert_eq!(text(&app), "crates/main.rs", "the first press offered nothing");
+
+    app.handle_key(key(KeyCode::Char('x')));
+    app.handle_key(key(KeyCode::Tab));
+
+    assert_eq!(
+        text(&app),
+        "crates/main.rsx",
+        "a stale list answered for a word it was not read from: {}",
+        screen(&app, 60, 14)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
