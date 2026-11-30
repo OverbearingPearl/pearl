@@ -197,9 +197,11 @@ async fn given_a_command_that_starts_with_the_workspace_when_the_row_names_it_th
 
 #[rstest]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn given_a_long_command_when_the_row_names_it_then_both_ends_of_it_survive() {
+async fn given_a_long_command_when_the_row_names_it_then_the_whole_of_it_survives() {
     // A cut that keeps only the head of a command keeps the program and loses
-    // what it was told to do. The end is where the work is named.
+    // what it was told to do, and a cut at a fixed length loses it on a wide
+    // pane where there was room. The line is the loop's to write; the pane,
+    // which knows its width, is the only thing that may shorten it.
     let dir = TempDir::new().unwrap();
     let queue = Queue::new();
     let command = format!(
@@ -222,16 +224,9 @@ async fn given_a_long_command_when_the_row_names_it_then_both_ends_of_it_survive
         .get(id)
         .and_then(|node| node.bills.first().map(|bill| bill.note.clone()))
         .unwrap_or_default();
-    assert!(
-        note.starts_with("bash cargo test"),
-        "the row lost the program it ran: {note}"
-    );
-    assert!(
-        note.contains("goes_on_and_on"),
-        "the row lost the end of the command, which is what it did: {note}"
-    );
-    assert!(
-        note.chars().count() <= "bash ".len() + 60,
-        "the note is longer than a row was ever going to show: {note}"
+    assert_eq!(
+        note,
+        format!("bash {command}"),
+        "the row lost part of the command it ran: {note}"
     );
 }

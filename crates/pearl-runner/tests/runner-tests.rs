@@ -236,6 +236,31 @@ async fn given_a_turn_with_two_calls_when_it_is_costed_then_the_note_says_what_e
     );
 }
 
+#[tokio::test]
+async fn given_a_command_longer_than_a_glance_when_it_is_billed_then_the_line_keeps_the_whole_of_it()
+{
+    let dir = TempDir::new().unwrap();
+    const SAID: &str = "echo alpha bravo charlie delta echo foxtrot golf hotel india juliet";
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let provider = ToolThenFinal {
+        calls: AtomicUsize::new(0),
+        tool: "bash",
+        args: r#"{"command":"echo alpha bravo charlie delta echo foxtrot golf hotel india juliet"}"#,
+    };
+    let mut a = Runner::new(Queue::new(), provider, store, "mock")
+        .with_tools(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+    let (id, _) = a.queue.append("say the words");
+    a.run().await.unwrap();
+    // The bill is fitted to the pane by the surface, which knows its width;
+    // the note itself is not cut by the loop, because the loop would have to
+    // guess that width and a guess is what dropped the command the round ran.
+    assert_eq!(
+        a.queue.get(id).unwrap().bills[0].note,
+        format!("bash {SAID}"),
+        "the round's line lost the command it ran"
+    );
+}
+
 /// A command the platform's own shell cannot read. `)` is nothing to `cmd`,
 /// and a bare `if` is nothing to `sh`: the story is about the complaint, so it
 /// asks each shell for one in its own language.

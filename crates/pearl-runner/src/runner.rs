@@ -1518,10 +1518,11 @@ async fn run_child<P: Provider>(
 /// Map log entries onto the wire conversation.
 /// Name the act in the words the human would use: the tool and the thing it
 /// touches. An argument that is not a path or a command is left out rather than
-/// guessed at, so the line stays short enough to read at a glance.
-/// What a round was doing, in the width a bill line has. One call says what it
-/// touched; a round of several says its shape, because six `read` lines are
-/// not what the reader of a bill is asking for.
+/// guessed at; what it did is kept whole, and the pane, which knows its width,
+/// is what shortens the line to fit.
+/// What a round was doing, in the words a bill line carries. One call says
+/// what it touched; a round of several says its shape, because six `read`
+/// lines are not what the reader of a bill is asking for.
 fn work(completion: &Completion, root: Option<&Path>) -> String {
     if !completion.wants_tools() {
         return String::from("answer");
@@ -1572,8 +1573,13 @@ fn act(tool: &str, args: &Value, root: Option<&Path>) -> String {
                 (Some(from), None) if key == "path" => format!(":{from}-"),
                 _ => String::new(),
             };
-            return format!("{tool} {}{range}", elided(&named, 60));
+            return format!("{tool} {}{range}", named);
         }
+    }
+    // A fan-out names its width: one round that sends four children out is
+    // four tasks and four bills, and `subagent` alone reads like one.
+    if let Some(titles) = args.get("titles").and_then(Value::as_array) {
+        return format!("{tool} +{}", titles.len());
     }
     tool.to_string()
 }
@@ -1648,21 +1654,6 @@ fn from_root(path: &str, root: Option<&Path>) -> String {
         }
     }
     path.to_string()
-}
-
-/// Both ends of what a command names. A cut that keeps only the head keeps the
-/// `cd` and loses the work, which is the half of the line the reader wanted.
-fn elided(text: &str, room: usize) -> String {
-    let count = text.chars().count();
-    if count <= room {
-        return text.to_string();
-    }
-    let head = room.saturating_sub(1) / 2;
-    let tail = room.saturating_sub(1) - head;
-    let mut out: String = text.chars().take(head).collect();
-    out.push('\u{2026}');
-    out.extend(text.chars().skip(count - tail));
-    out
 }
 
 /// The last name of a path, for a note that has no room for the whole of it.

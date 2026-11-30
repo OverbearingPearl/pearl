@@ -122,6 +122,32 @@ async fn given_a_task_that_asks_for_children_when_it_runs_then_the_children_sett
 
 #[rstest]
 #[tokio::test]
+async fn given_a_round_that_fans_out_into_two_children_when_it_is_billed_then_the_line_names_two()
+{
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        Fan {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("split the work");
+    a.run().await.unwrap();
+
+    let node = a.queue.get(parent).unwrap();
+    assert_eq!(
+        node.bills[0].note, "subagent +2",
+        "the bill names the tool but not how many tasks it sent out"
+    );
+}
+
+#[rstest]
+#[tokio::test]
 async fn given_children_that_answered_when_the_parent_continues_then_it_sees_their_answers() {
     let dir = TempDir::new().unwrap();
     let store = Store::open(dir.path().join("s.jsonl")).unwrap();
