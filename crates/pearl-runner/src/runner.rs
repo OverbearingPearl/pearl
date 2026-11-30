@@ -182,6 +182,13 @@ pub struct Runner<P: Provider> {
     /// is only known once the endpoint has billed the first request after
     /// it, so the fold leaves this flag and the bill settles the debt.
     fold_owed: bool,
+    /// The share of each row's last request the endpoint served from cache,
+    /// in percent. A row whose cache held and then collapses has had its
+    /// prefix rewritten or let go, and the bill shows it before any eye does.
+    cache_seen: std::collections::HashMap<TaskId, u8>,
+    /// The rows that have been told their cache collapsed. Once per row: the
+    /// fact is the same fact every round after it, and the report is read.
+    cache_told: std::collections::HashMap<TaskId, ()>,
 }
 
 /// How many of the newest tool outputs a request carries whole. They are the
@@ -214,6 +221,8 @@ impl<P: Provider + Sync> Runner<P> {
             stubbed: std::cell::Cell::new(0),
             spend_told: std::collections::HashMap::new(),
             fold_owed: false,
+            cache_seen: std::collections::HashMap::new(),
+            cache_told: std::collections::HashMap::new(),
             meter: Meter::new(),
         }
     }
@@ -637,6 +646,7 @@ impl<P: Provider + Sync> Runner<P> {
         self.gauge.charge(cost);
         self.tell_the_spend(id);
         self.tell_the_rewrite(id, cost);
+        self.tell_the_cache(id, added.is_some(), billed, cost.cached.min(billed));
         // The same basis the view is weighed on, calls included: a meter
         // calibrated on the prose alone would learn a weight inflated by
         // everything it could not see, and then count the calls twice.
@@ -717,6 +727,52 @@ impl<P: Provider + Sync> Runner<P> {
                 "fold: the rewrite was billed {} full price -- a wider window \
                  carries the same history at cache price",
                 pearl_core::tokens(full),
+            ),
+        );
+    }
+
+    /// Tell the human when a row's cache let go.
+    ///
+    /// A conversation that grows round by round rides the endpoint's cache:
+    /// only the new tail is billed fresh, and the bills show it -- the share
+    /// served from cache sits near the top. A round whose share falls off a
+    /// cliff, on a conversation that only grew, means the prefix was
+    /// rewritten or the endpoint's cache let it go -- a pause long enough to
+    /// outlive the cache, a knob changed mid-row, a cache evicted under
+    /// load. The bill already carries the price; what it does not carry is
+    /// the fall, which is the part a person can act on. Said once per row,
+    /// and never on a round that had no cache to lose: a task's first
+    /// request and the first after a fold are billed whole by design.
+    fn tell_the_cache(&mut self, id: TaskId, grew: bool, up: u32, cached: u32) {
+        // A cliff, not a wobble: a row riding its cache loses a few points
+        // to the tail's growth, and a row that never had cache sits at nought
+        // without owing anyone an explanation.
+        const HELD_AT: u8 = 70;
+        const FELL_TO: u8 = 50;
+        let pct = if up == 0 {
+            100
+        } else {
+            (u64::from(cached) * 100 / u64::from(up)) as u8
+        };
+        let was = self.cache_seen.insert(id, pct);
+        if !grew || up == 0 {
+            return;
+        }
+        let Some(prev) = was else {
+            return;
+        };
+        if prev <= HELD_AT || pct >= FELL_TO || self.cache_told.contains_key(&id) {
+            return;
+        }
+        self.cache_told.insert(id, ());
+        let rounds = self.queue.get(id).map(|n| n.cost.rounds).unwrap_or(0);
+        let _ = self.queue.notice(
+            id,
+            rounds as usize,
+            format!(
+                "cache: {pct}% of {} was served from cache -- the rest was full \
+                 price; the prefix was rewritten or the endpoint's cache let it go",
+                pearl_core::tokens(up),
             ),
         );
     }

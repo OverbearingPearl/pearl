@@ -802,6 +802,25 @@ to act on is the window the human set, and the remedy named is the key that
 adds a row beside the one in hand: a row that spent a window was most likely
 several rows' worth of work standing in one place.
 
+Two prices arrive without the row asking for them, and the row names both. A
+fold rewrites the head of the conversation, and a cache is a promise about
+prefixes: the first request after a fold is billed the whole conversation at
+full price, so next to the fold's own notice the row carries `fold: the rewrite
+was billed 92.1k full price -- a wider window carries the same history at cache
+price`, in the endpoint's own numbers rather than the meter's estimate -- the
+fold's notice says the sizes it reclaimed, and this says what the reclaiming
+cost, which is the number a wider-window decision needs. And a row that rode
+its cache for rounds and then sees the share served from cache fall off a
+cliff, on a conversation that only grew, carries `cache: 10% of 5.0k was served
+from cache -- the rest was full price; the prefix was rewritten or the
+endpoint's cache let it go`: a pause long enough to outlive the cache, a knob
+changed mid-row, a cache evicted under load. The bill always carried the
+price; what it never carried was the fall, which is the part a person can act
+on. Neither notice fires on a round that had no cache to lose -- a task's
+first request and the first after a fold are billed whole by design, and a
+notice that names a designed cost twice is a notice that teaches the human to
+stop reading notices.
+
 ### A finished row is a line
 
 The window fold fires when the window is nearly full, which is late: a row's

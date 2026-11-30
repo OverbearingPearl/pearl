@@ -13,7 +13,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use pearl_core::{Queue, Settings};
+use pearl_core::{NodeState, Queue, Settings};
 use pearl_log::Store;
 use pearl_provider::{Completion, CompletionRequest, Provider, ProviderError, Usage};
 use pearl_runner::{Policy, Runner};
@@ -166,5 +166,144 @@ async fn given_a_task_whose_queue_changes_as_it_runs_when_a_request_is_read_then
     assert!(
         deepest > 6,
         "the digest sits at the end of the work rather than before it"
+    );
+}
+
+/// The rows as text, the way the pane would read them.
+macro_rules! rows_text {
+    ($rows:expr) => {
+        $rows
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<String>>()
+            .join("\n")
+    };
+}
+
+/// A provider that reads a file one round at a time, answers when the plan
+/// runs out, and bills each round from a plan of `(up, cached)`: a row
+/// riding its cache until a round where it does not.
+struct Trend {
+    plan: Mutex<Vec<(u32, u32)>>,
+}
+
+impl Provider for Trend {
+    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let next = {
+            let mut plan = self.plan.lock().unwrap();
+            if plan.is_empty() {
+                None
+            } else {
+                Some(plan.remove(0))
+            }
+        };
+        let (up, cached) = next.unwrap_or((600, 600));
+        let tool_calls = if next.is_some() {
+            vec![pearl_provider::ToolCall {
+                id: "c".into(),
+                kind: "function".into(),
+                function: pearl_provider::Function {
+                    name: "read".into(),
+                    arguments: r#"{"path":"a.txt"}"#.into(),
+                },
+            }]
+        } else {
+            vec![]
+        };
+        Ok(Completion {
+            content: if next.is_some() {
+                String::new()
+            } else {
+                "answered".into()
+            },
+            reasoning: None,
+            model: "mock".into(),
+            tool_calls,
+            usage: Usage {
+                prompt_tokens: up,
+                completion_tokens: 20,
+                cached_tokens: cached,
+            },
+        })
+    }
+}
+
+// The byte stories above prove the prefix stays put; this one proves that
+// when the cache falls anyway -- a pause past the cache's life, a knob
+// changed mid-row, a cache evicted under load -- the bill shows the fall and
+// the row says so, because 26 rounds on the log these were measured from
+// paid 462k tokens at full price that no line ever explained.
+#[rstest]
+#[tokio::test]
+async fn given_a_row_whose_cache_fell_mid_task_when_the_report_is_read_then_the_screen_carries_the_fall()
+ {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let queue = Queue::new();
+    let plan = vec![(600, 600), (600, 600), (5_000, 500)];
+    let mut runner = Runner::new(
+        queue.clone(),
+        Trend {
+            plan: Mutex::new(plan),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (id, _) = queue.append("read it while the cache holds");
+    runner.run().await.unwrap();
+    assert_eq!(runner.queue.get(id).unwrap().state, NodeState::Done);
+
+    let app = pearl_tui::App::new(queue);
+    let report = rows_text!(pearl_tui::report_lines(&app, 100));
+    let line = report
+        .lines()
+        .find(|line| line.contains("cache:"))
+        .expect("the report never says the cache let go:\n{report}");
+    assert!(
+        line.contains("the rest was full price"),
+        "the screen says a share but not what it cost:\n{report}"
+    );
+    assert!(
+        report.contains("the endpoint's cache let it go"),
+        "the screen names a fall but not what could have caused it:\n{report}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_whose_cache_held_when_the_report_is_read_then_no_cache_line_stands()
+ {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let queue = Queue::new();
+    let plan = vec![(600, 600), (600, 600)];
+    let mut runner = Runner::new(
+        queue.clone(),
+        Trend {
+            plan: Mutex::new(plan),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (id, _) = queue.append("read it while the cache holds");
+    runner.run().await.unwrap();
+    assert_eq!(runner.queue.get(id).unwrap().state, NodeState::Done);
+
+    let app = pearl_tui::App::new(queue);
+    let report = rows_text!(pearl_tui::report_lines(&app, 100));
+    assert!(
+        !report.contains("cache:"),
+        "a row whose cache held was told it fell:\n{report}"
     );
 }

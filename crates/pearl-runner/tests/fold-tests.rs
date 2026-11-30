@@ -580,6 +580,12 @@ async fn given_a_task_that_folds_its_own_rounds_when_the_next_request_is_billed_
         said.contains("a wider window carries the same history at cache price"),
         "the notice names a cost but not the shape that avoids it: {said:?}"
     );
+    // The round after a fold is billed whole by design: that is the rewrite
+    // speaking, not a cache that let go, and one fall has one name.
+    assert!(
+        notices.iter().all(|n| !n.contains("cache:")),
+        "a fold's rewrite was also called a collapse: {notices:?}"
+    );
 }
 
 #[rstest]
