@@ -2040,3 +2040,44 @@ fn given_a_task_still_running_when_the_report_is_read_then_the_window_follows_th
     let at = report_offset(&app, 12, lines.len());
     assert_eq!(at, lines.len() - 12, "the window left the newest line");
 }
+
+/// A correction the runner has not read yet has to be visible, and the reading
+/// that says how long the task took has to keep the end of the row: a human
+/// who steers a running task and sees nothing changed has no way to tell a
+/// kept sentence from a lost one, and says it again.
+#[rstest]
+fn given_a_correction_not_yet_read_when_the_list_is_drawn_then_the_row_counts_it() {
+    let app = App::new(Queue::new());
+    let (id, _) = app.queue.append("read the files");
+    app.queue.start(id).unwrap();
+    app.queue.set_worked(id, std::time::Duration::from_secs(72));
+    app.queue.steer(id, "use serde instead").unwrap();
+
+    let drawn = screen(&app, 120, 16);
+    let row = drawn
+        .lines()
+        .find(|l| l.contains("read the files"))
+        .unwrap();
+
+    assert!(
+        row.contains("1 to read"),
+        "the row hides the correction: {row}"
+    );
+    assert!(
+        row.trim_end().ends_with("1m12s"),
+        "the time left the end of the row: {row}"
+    );
+
+    // Read at the boundary: the count goes, because it was the only proof the
+    // words arrived.
+    app.queue.drain_steering(id).unwrap();
+    let after = screen(&app, 120, 16);
+    let row = after
+        .lines()
+        .find(|l| l.contains("read the files"))
+        .unwrap();
+    assert!(
+        !row.contains("to read"),
+        "the count outlived the drain: {row}"
+    );
+}

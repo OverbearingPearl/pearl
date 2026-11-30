@@ -598,6 +598,15 @@ code it is, with `mermaid` named above it. A mark without its partner is printed
 as the character it is; guessing at what the model meant is how a report starts
 saying things the answer did not.
 
+**Words that have not been read yet are a reading too.** A row that carries a
+correction the runner has not drained says `1 to read` -- before the clock, so
+the time keeps the end of the row -- and the count goes when the boundary
+drains it. A correction taken but not yet read looks exactly like no correction
+at all on a row that says nothing, and the human's next move is to say it
+again, or to believe the direction has changed when it has not. The count is
+also the only proof the words arrived at all, since the model's own answer is
+the last and slowest evidence.
+
 A task's row is the one place where the order is not left to right. The bill and
 the child count are readings and get their columns first; the title is what has
 a rest, so it yields and says that it did. The readings stand in a column at the

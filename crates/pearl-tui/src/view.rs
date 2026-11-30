@@ -538,6 +538,15 @@ fn row_text(
     } else if !node.children.is_empty() {
         tail.push_str(&format!("  [{}]", node.children.len()));
     }
+    // What the human has said and the task has not read yet. A correction that
+    // was taken but not yet read looks exactly like no correction at all on a
+    // row that says nothing, and the human says it again -- or worse, believes
+    // the direction has changed when it has not. The count disappears when the
+    // runner drains it at a round boundary, so it is also the only proof that
+    // the words arrived at all.
+    if !node.steering.is_empty() {
+        tail.push_str(&format!("  {} to read", node.steering.len()));
+    }
     // The last reading on a row is how long it took. While the task is
     // at work that same reading counts up in the same place, so nothing
     // new appears on the row and nothing has to be learned twice.
