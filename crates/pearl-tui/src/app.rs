@@ -1875,7 +1875,7 @@ impl App {
             Outcome::Host(Command::Submit) => self.commit_input(),
             Outcome::Host(Command::Cancel) => self.put_down(),
             Outcome::Host(Command::Leave) => self.blur_draft(),
-            Outcome::Host(_) | Outcome::Handled | Outcome::Ignored => {}
+            _ => {}
         }
     }
 
@@ -3516,7 +3516,10 @@ fn speak(key: &Key) -> String {
         Code::Enter => String::from("⏎"),
         Code::Tab => String::from("Tab"),
         Code::Escape => String::from("␛"),
-        Code::Other => String::from("?"),
+        // A key `pearl-text` has not named yet: it draws as the same question
+        // mark `Code::Other` does, because a binding it cannot spell is a
+        // binding the help screen cannot promise either.
+        _ => String::from("?"),
     });
     said
 }
@@ -3544,10 +3547,15 @@ fn as_key(key: KeyEvent, ctrl: bool, alt: bool) -> Key {
     // own entry.
     let shift =
         !matches!(key.code, KeyCode::Char(_)) && key.modifiers.contains(KeyModifiers::SHIFT);
-    Key {
-        code,
-        shift,
-        ctrl,
-        alt,
+    let mut key = Key::new(code);
+    if shift {
+        key = key.shift();
     }
+    if ctrl {
+        key = key.ctrl();
+    }
+    if alt {
+        key = key.alt();
+    }
+    key
 }
