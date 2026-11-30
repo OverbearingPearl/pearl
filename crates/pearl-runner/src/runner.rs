@@ -47,6 +47,20 @@ fn out_of_rounds(rounds: usize) -> String {
     )
 }
 
+/// What a child's row says when the human took it away mid-flight. The parent
+/// reports it in the same words, and a rebuild of the report reads it back.
+const TAKEN_AWAY: &str = "stopped: the human took this task away";
+
+/// Whether nothing more should be spent on a row. A queued row is not started
+/// yet and a running one is in hand; anything else has been settled by the
+/// human's press or by the loop itself, and a round spent on it buys nothing.
+fn stopped(queue: &Queue, id: TaskId) -> bool {
+    !matches!(
+        queue.get(id).map(|node| node.state),
+        Some(NodeState::Running)
+    )
+}
+
 /// How long `serve` sleeps before looking at the queue again. Short enough
 /// that a task placed by the surface starts before a human notices the wait.
 const IDLE_POLL: std::time::Duration = std::time::Duration::from_millis(20);
@@ -308,9 +322,15 @@ impl<P: Provider + Sync> Runner<P> {
             .map(|s| {
                 let node = self.queue.get(s.child);
                 let title = node.as_ref().map(|n| n.title.clone()).unwrap_or_default();
+                // A child taken away alone -- the human drilled into the
+                // fan-out and stopped one of them -- has no result and no
+                // error, because a cancelled row refuses both. The parent
+                // still hears that it stopped, rather than that it said
+                // nothing, which is not the same claim.
                 let said = node
-                    .and_then(|n| n.result.or(n.error))
-                    .unwrap_or_else(|| String::from("(nothing said)"));
+                    .as_ref()
+                    .and_then(|n| n.result.clone().or_else(|| n.error.clone()))
+                    .unwrap_or_else(|| String::from("(cancelled before it answered)"));
                 format!("- {title}: {said}")
             })
             .collect::<Vec<_>>()
@@ -1169,6 +1189,19 @@ impl<P: Provider + Sync> Runner<P> {
         let mut settled = 0;
         for (child, result) in outcomes {
             let spawn = spawned.iter().find(|s| s.child == child);
+            // The human's cancel walks the tree, so a child can be settled by
+            // the press before its last round is read back here. There is no
+            // row left to report to, and work nobody asked for any more does
+            // not land in the trunk -- and its copy goes the way a landed one
+            // goes, because a whole workspace per child is not free. What it
+            // wrote is still in its own log, which is where the row is read.
+            if stopped(&self.queue, child) {
+                if let Some(s) = spawn {
+                    Self::unmake(&s.workspace);
+                }
+                settled += 1;
+                continue;
+            }
             match result {
                 Ok(text) => {
                     if let Some(s) = spawn {
@@ -1444,6 +1477,20 @@ async fn run_child<P: Provider>(
     // round added rather than the whole conversation it re-read.
     let mut read: Option<u32> = None;
     loop {
+        // A child whose row has been taken away is a child nobody is going to
+        // read. The parent's cancel walks the tree, so the row is already
+        // settled by the time the next round comes round -- and without this
+        // it kept asking the model, and paying for it, until its rounds ran
+        // out, which made a cancelled fan-out the most expensive kind there
+        // was. The rounds it did are in its own log, which is where the row is
+        // read from, so the log also says why they stop.
+        if stopped(&queue, id) {
+            let _ = store.append(
+                EntryRole::User,
+                "[the human took this task away: the rounds above are work in progress, not an answer]",
+            );
+            return Err(TAKEN_AWAY.into());
+        }
         rounds += 1;
         if rounds > settings.rounds() {
             // A child has no row for the human to press: its parent reports

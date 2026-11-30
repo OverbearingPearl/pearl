@@ -5,7 +5,7 @@
 //! These stories are about the reach -- the model asks for children and gets
 //! their answers back in the same round.
 
-use pearl_core::{NodeState, Queue, Settings};
+use pearl_core::{NodeState, Queue, Settings, TaskId};
 use pearl_log::Store;
 use pearl_provider::{
     Completion, CompletionRequest, Function, Provider, ProviderError, Role, ToolCall, Usage,
@@ -14,6 +14,7 @@ use pearl_runner::Runner;
 use pearl_tools::sandbox::Policy;
 use rstest::rstest;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use tempfile::TempDir;
 
 /// First round: ask for two children. Later: answer, naming what came back.
@@ -555,5 +556,96 @@ async fn given_a_child_that_landed_when_it_settles_then_its_copy_is_thrown_away(
         std::fs::read_to_string(dir.join("part.txt")).unwrap(),
         "a part",
         "the copy was thrown away before its work landed in the trunk"
+    );
+}
+
+/// Asks for a tool, and — the first time it is asked — takes the whole
+/// fan-out away, which is a human pressing the key while the children run.
+struct CancelledMidFlight {
+    calls: Arc<AtomicUsize>,
+    queue: Queue,
+    parent: Arc<OnceLock<TaskId>>,
+}
+
+impl Provider for CancelledMidFlight {
+    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if let Some(parent) = self.parent.get() {
+            // The press lands while the round is in flight; the tree walks
+            // itself, so every child is settled before the next one starts.
+            self.queue.cancel(*parent).unwrap();
+        }
+        Ok(Completion {
+            content: String::new(),
+            reasoning: None,
+            model: "mock".into(),
+            tool_calls: vec![ToolCall {
+                id: "1".into(),
+                kind: "function".into(),
+                function: Function {
+                    name: "read".into(),
+                    arguments: r#"{"path":"seed.txt"}"#.into(),
+                },
+            }],
+            usage: Usage::default(),
+        })
+    }
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_fan_out_taken_away_mid_round_when_its_child_would_ask_again_then_it_asks_no_more()
+{
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let queue = Queue::new();
+    let parent = Arc::new(OnceLock::new());
+    let mut a = Runner::new(
+        queue.clone(),
+        CancelledMidFlight {
+            calls: calls.clone(),
+            queue: queue.clone(),
+            parent: parent.clone(),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::ReadOnly);
+    let (root, _) = a.queue.append("split the work");
+    a.queue.start(root).unwrap();
+    parent.set(root).unwrap();
+    let spawned = a.spawn(root, &["work that will not finish"]).unwrap();
+
+    // A fan-out called off is not a failure of the fan-out: the rows already
+    // say what happened, so the round it was called from carries on.
+    let settled = a.run_children(&spawned).await.unwrap();
+    assert_eq!(settled, 1, "the child never came back");
+
+    // One request and no more. Without the check the child asked, and paid,
+    // until its round budget ran out: the most expensive thing a cancel could
+    // be pressed on.
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "a child taken away kept asking the model"
+    );
+    let child = a.queue.get(spawned[0].child).unwrap();
+    assert_eq!(child.state, NodeState::Cancelled, "the row was reopened");
+    // The rounds it did are kept in its own log, and the log says why they
+    // stop: a row that ends on a tool call with no word after it reads as work
+    // still going on.
+    let own = std::fs::read_to_string(&spawned[0].log).unwrap();
+    assert!(
+        own.contains("took this task away"),
+        "the child's log does not say it was called off: {own}"
+    );
+    // A cancelled child's work does not land, and its copy -- the whole tree --
+    // is not left behind for a task nobody wants any more.
+    assert!(
+        !spawned[0].workspace.exists(),
+        "the copy of a cancelled child was left on the machine"
     );
 }
