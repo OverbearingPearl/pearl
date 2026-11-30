@@ -29,3 +29,8 @@ dist/
 pearl-log.jsonl
 pearl-log.lock
 .pearl-out-*
+
+# A child task's own log, in the shelf `spawn` puts it in: a run, like the
+# log above, and not source. The shelf is ignored rather than the files in it
+# so a fan-out in this directory never shows up as untracked work.
+children/
