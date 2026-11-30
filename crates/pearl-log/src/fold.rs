@@ -173,9 +173,58 @@ pub fn folds<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Vec<(u64, Cove
 /// A summary counts only for records written before it: the fold was taken
 /// over what existed then, and folds after it may cover a wider stretch.
 pub fn covered(seq: u64, folds: &[(u64, Coverage)]) -> bool {
+    // A summary covers what came before it, so `at > seq` is implied by
+    // `seq <= last < at` and the test is the range alone.
     folds
         .iter()
-        .any(|(at, c)| *at > seq && c.first <= seq && seq <= c.last)
+        .any(|(_, c)| c.first <= seq && seq <= c.last)
+}
+
+/// The ranges a view's summaries stand in for, asked once per entry.
+///
+/// Asking `covered` per entry is a scan of every fold for every line, which is
+/// the one cost in a read that grows with both numbers at once: a night of
+/// work folds a hundred times, and the log it folded is tens of thousands of
+/// lines. Built once, the same question is a binary search.
+#[derive(Debug, Default, Clone)]
+pub struct Covered {
+    /// Sorted by `first`, disjoint, and merged where they touch.
+    ranges: Vec<(u64, u64)>,
+}
+
+impl Covered {
+    /// Build from the folds a skim found, in any order.
+    pub fn of(folds: &[(u64, Coverage)]) -> Self {
+        let mut ranges: Vec<(u64, u64)> = folds.iter().map(|(_, c)| (c.first, c.last)).collect();
+        ranges.sort_unstable();
+        let mut merged: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
+        for (first, last) in ranges {
+            match merged.last_mut() {
+                // Overlapping or touching: one range covers both.
+                Some(open) if first <= open.1.saturating_add(1) => {
+                    open.1 = open.1.max(last);
+                }
+                _ => merged.push((first, last)),
+            }
+        }
+        Self { ranges: merged }
+    }
+
+    /// Whether a summary already stands in for this record.
+    pub fn holds(&self, seq: u64) -> bool {
+        // The last range that starts at or before `seq`, if any, decides it.
+        let at = self.ranges.partition_point(|(first, _)| *first <= seq);
+        at > 0 && seq <= self.ranges[at - 1].1
+    }
+
+    /// How many ranges there are, after merging.
+    pub fn len(&self) -> usize {
+        self.ranges.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ranges.is_empty()
+    }
 }
 
 /// The roles no view carries: the human's list and the keys they pressed are
@@ -192,9 +241,10 @@ fn view_of(entries: &[Entry]) -> Vec<Entry> {
         .filter(|entry| !NOT_MESSAGES.contains(&entry.role))
         .collect();
     let folds = folds(kept.iter().copied());
+    let gone = Covered::of(&folds);
     let mut shown: Vec<Entry> = kept
         .iter()
-        .filter(|e| !covered(e.seq, &folds))
+        .filter(|e| !gone.holds(e.seq))
         .map(|e| (*e).clone())
         .collect();
     // A summary stands where the range it covers stood, not where it was

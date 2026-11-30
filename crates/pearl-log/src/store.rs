@@ -222,7 +222,7 @@ impl Store {
         }
         Self::repair_tail(&path)?;
         let next_seq = if path.exists() {
-            Self::count(&path)?
+            Self::last_seq(&path)?
         } else {
             0
         };
@@ -440,21 +440,58 @@ impl Store {
     /// An open only needs the next sequence number. Reading every record to
     /// count them made opening a night's log cost the whole log, and a torn
     /// last line is still refused here: the line is parsed, just not kept.
-    fn count(path: &Path) -> Result<u64> {
-        let file = File::open(path)?;
-        let mut n = 0;
-        for (i, line) in BufReader::new(file).lines().enumerate() {
-            let line = line?;
-            if line.trim().is_empty() {
-                continue;
-            }
-            let _: Spoken = serde_json::from_str(&line).map_err(|e| StoreError::Malformed {
-                line: i + 1,
-                message: e.to_string(),
-            })?;
-            n += 1;
+    /// The next sequence number: one past the last record's.
+    ///
+    /// A sequence is dense and append-only, so the count and the next number
+    /// are the same thing, and finding it needs the last record and nothing
+    /// else. Reading the whole file to learn that was the one cost a launch
+    /// paid in proportion to its own history: every process start and every
+    /// child handed a copy paid for a parse of every line ever written, to
+    /// look at one number.
+    ///
+    /// What is given up: a torn line in the middle of the log is no longer
+    /// refused at open. It is refused by the first read, which is the next
+    /// thing every caller does and the same `Malformed` with the same line
+    /// number -- the read that builds a request parses every line anyway, so
+    /// nothing is hidden, it is only found one call later. The *tail* is still
+    /// checked here, because it is the line this launch is about to append
+    /// after and `repair_tail` has just been through it.
+    fn last_seq(path: &Path) -> Result<u64> {
+        let mut file = File::open(path)?;
+        let len = file.metadata()?.len();
+        if len == 0 {
+            return Ok(0);
         }
-        Ok(n)
+        // Read back in windows until a whole line is in hand: a record can be
+        // longer than any fixed window (a folded night is one record), so this
+        // grows rather than assuming a size.
+        let mut want = 4096u64;
+        loop {
+            let take = want.min(len);
+            file.seek(std::io::SeekFrom::Start(len - take))?;
+            let mut buf = Vec::with_capacity(take as usize);
+            file.read_to_end(&mut buf)?;
+            // A window that starts mid-line has a partial first line; the last
+            // one is whole as long as the file ends with a newline, which is
+            // what `repair_tail` leaves behind.
+            let mut lines: Vec<&[u8]> = buf.split(|b| *b == b'\n').collect();
+            lines.retain(|l| !l.iter().all(u8::is_ascii_whitespace));
+            if let Some(last) = lines.last() {
+                let last = *last;
+                // A window that cut the last line in half shows up as a line
+                // that does not parse: widen and try again.
+                if let Ok(skim) = serde_json::from_slice::<Skim>(last) {
+                    return Ok(skim.seq + 1);
+                }
+            }
+            if take == len {
+                return Err(StoreError::Malformed {
+                    line: 0,
+                    message: "the last record cannot be read".into(),
+                });
+            }
+            want = (want * 4).min(len);
+        }
     }
 
     /// Read the log as a view of one topic, holding only what the view shows.
@@ -488,6 +525,7 @@ impl Store {
             return Ok(vec![]);
         }
         let (start, folds) = Self::skim(path, topic, owners)?;
+        let gone = crate::fold::Covered::of(&folds);
         let mut file = File::open(path)?;
         if start > 0 {
             file.seek(std::io::SeekFrom::Start(start))?;
@@ -517,7 +555,7 @@ impl Store {
                 topic,
                 owners,
             );
-            if !keeps || crate::fold::covered(skimp.seq, &folds) {
+            if !keeps || gone.holds(skimp.seq) {
                 continue;
             }
             let entry: Entry = serde_json::from_slice(&line).map_err(malformed)?;

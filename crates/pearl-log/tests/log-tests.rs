@@ -146,3 +146,76 @@ fn given_a_record_whose_newline_was_lost_when_the_log_is_opened_then_it_is_kept(
     store.append(Role::User, "after the kill").unwrap();
     assert_eq!(store.read().unwrap().len(), 3);
 }
+
+#[rstest]
+fn given_a_log_whose_last_record_is_torn_when_it_is_opened_then_it_is_refused(
+    dir: TempDir,
+) {
+    let path = dir.path().join("l.jsonl");
+    {
+        let mut store = Store::open(&path).unwrap();
+        store.append(Role::User, "one").unwrap();
+        store.append(Role::User, "two").unwrap();
+    }
+    // Not the half-written newline `repair_tail` puts right (ADR 46): a whole
+    // line that is not a record. It is the line this launch would append
+    // after, so opening reads it and refuses it.
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str("{\"seq\":9,\"role\":\n");
+    std::fs::write(&path, text).unwrap();
+    assert!(matches!(
+        Store::open(&path),
+        Err(pearl_log::StoreError::Malformed { .. })
+    ));
+}
+
+#[rstest]
+fn given_a_log_whose_middle_is_unreadable_when_it_is_opened_then_the_read_refuses_it(
+    dir: TempDir,
+) {
+    let path = dir.path().join("l.jsonl");
+    {
+        let mut store = Store::open(&path).unwrap();
+        store.append(Role::User, "one").unwrap();
+        store.append(Role::User, "two").unwrap();
+        store.append(Role::User, "three").unwrap();
+    }
+    // Opening reads the last record, because a sequence is append-only and the
+    // next number is one past it. What that does not buy is a check of every
+    // line ever written: a launch that has to re-read its whole history to
+    // start is a launch that costs its own log. The read finds it instead --
+    // the same error, the same line number, one call later.
+    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    lines[1] = "{\"seq\":1,\"role\":".into();
+    std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+
+    let store = Store::open(&path).expect("the tail is whole, so opening is fine");
+    let owners = std::collections::HashMap::new();
+    assert!(matches!(
+        store.read_view(None, &owners),
+        Err(pearl_log::StoreError::Malformed { line: 2, .. })
+    ));
+}
+
+#[rstest]
+fn given_a_log_of_any_length_when_it_is_reopened_then_the_next_append_continues_the_sequence(
+    dir: TempDir,
+) {
+    let path = dir.path().join("l.jsonl");
+    // A record longer than the window the tail is read in, so that finding the
+    // last number means widening rather than assuming a line fits.
+    let long = "a very long record. ".repeat(2_000);
+    let last = {
+        let mut store = Store::open(&path).unwrap();
+        for i in 0..10 {
+            store.append(Role::User, format!("{i} {long}")).unwrap();
+        }
+        store.append(Role::User, "the last one").unwrap()
+    };
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(store.append(Role::Assistant, "after").unwrap(), last + 1);
+}

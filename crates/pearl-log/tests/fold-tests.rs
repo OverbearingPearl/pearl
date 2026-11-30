@@ -1,8 +1,8 @@
 //! Stories for fold: a view over the log, priced in tokens.
 
 use pearl_log::{
-    Budget, Coverage, Entry, FoldSummary, Meter, Role, closing, estimate_text, project, split,
-    view, view_in, view_in_owned,
+    Budget, Coverage, Covered, Entry, FoldSummary, Meter, Role, closing, estimate_text, project,
+    split, view, view_in, view_in_owned,
 };
 use rstest::rstest;
 
@@ -421,4 +421,35 @@ fn given_a_row_that_was_stopped_when_it_is_closed_then_the_note_is_kept_and_the_
     // a stopped row that kept its rounds would be the most expensive kind,
     // because it was stopped precisely when there was most to read.
     assert_eq!(closing.covers, Coverage { first: 2, last: 3 });
+}
+
+// --- the ranges a view asks about, asked once -------------------------------
+
+#[rstest]
+fn given_ranges_that_touch_when_they_are_put_together_then_one_question_answers_both() {
+    let held = Covered::of(&[
+        (10, Coverage { first: 2, last: 6 }),
+        (14, Coverage { first: 7, last: 9 }),
+        (20, Coverage { first: 15, last: 18 }),
+    ]);
+    // Two summaries that meet cover one stretch: `2..=9`, and `15..=18`.
+    assert_eq!(held.len(), 2);
+    for seq in 2..=9 {
+        assert!(held.holds(seq), "{seq} is inside the first stretch");
+    }
+    assert!(!held.holds(10), "a summary is not covered by itself");
+    for seq in 15..=18 {
+        assert!(held.holds(seq), "{seq} is inside the second stretch");
+    }
+    for seq in [0, 1, 11, 14, 19, 20] {
+        assert!(!held.holds(seq), "{seq} is not inside either stretch");
+    }
+}
+
+#[rstest]
+fn given_no_folds_when_the_ranges_are_put_together_then_nothing_is_covered() {
+    let held = Covered::of(&[]);
+    assert!(held.is_empty());
+    assert!(!held.holds(0));
+    assert!(!held.holds(41));
 }
