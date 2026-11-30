@@ -71,6 +71,41 @@ fn a_child_out_of_rounds(rounds: usize) -> String {
     )
 }
 
+/// Whether a tool call only looked: a read or a search by name, or a shell
+/// command whose words only read the workspace. A run of such rounds is a
+/// survey, and every round of it re-sends the whole conversation to read
+/// with -- the one kind of round a child's narrower window does cheaper.
+fn a_look(name: &str, args: &str) -> bool {
+    match name {
+        "read" | "search" => true,
+        "bash" => serde_json::from_str::<Value>(args)
+            .ok()
+            .and_then(|v| {
+                v.get("command")
+                    .and_then(Value::as_str)
+                    .map(only_reads)
+            })
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
+/// Whether a shell command only reads. The reading words are a whitelist,
+/// and the writing ones are named outright: a command that redirects or
+/// edits in place is work, however innocuous its first word.
+fn only_reads(command: &str) -> bool {
+    let c = command.trim_start();
+    if c.contains('>') || c.contains("sed -i") || c.contains(" tee ") {
+        return false;
+    }
+    const READS: &[&str] = &[
+        "grep", "rg", "cat", "ls", "find", "head", "tail", "wc", "awk", "sed", "diff", "echo",
+        "sort", "uniq", "pwd", "which", "file", "stat", "env", "git log", "git show",
+        "git diff", "git status", "git branch",
+    ];
+    READS.iter().any(|w| c.starts_with(w))
+}
+
 /// How a child's run ended. Spending its rounds is not a failure: the rounds
 /// it did are in its log and its writes are in its copy, and the row can buy
 /// it another stretch.
@@ -959,6 +994,11 @@ impl<P: Provider + Sync> Runner<P> {
         // them is a task reading instead of working, and the loop says so in
         // the round's own answer rather than letting it stay silent.
         let mut single_calls = 0usize;
+        // How many rounds in a row have only looked. Every one of them
+        // re-sent the whole conversation to read with; a run of them is a
+        // survey, and a survey is the one thing a child's narrower window
+        // does cheaper.
+        let mut looking = 0usize;
         // A read the model already made: the arguments, how many tool answers
         // the conversation held when it was answered, the round, and the text.
         // The count is what makes the answer findable again after a fold: the
@@ -1267,6 +1307,14 @@ impl<P: Provider + Sync> Runner<P> {
                         // round-trip in slower clothes.
                         let single_call = asked.len() == 1;
                         single_calls = if single_call { single_calls + 1 } else { 0 };
+                        looking = if !asked.is_empty()
+                            && asked.iter().all(|(at, _)| {
+                                let call = &completion.tool_calls[*at];
+                                a_look(&call.function.name, &call.function.arguments)                            }) {
+                            looking + 1
+                        } else {
+                            0
+                        };
                         let readings = asked.len() > 1
                             && asked.iter().all(|(at, _)| {
                                 matches!(
@@ -1336,7 +1384,17 @@ impl<P: Provider + Sync> Runner<P> {
                             // tool, and a replay must not inherit it.
                             self.store.append_answered(call.id.clone(), output.content.clone())?;
                             let mut said = output.content;
-                            if single_calls >= 3 {
+                            if looking >= 4 {
+                                // One remark, not two: a run of looks is
+                                // made of single calls, and the round count
+                                // that names the run names the shape of it.
+                                said.push_str(&format!(
+                                    "\n[the loop: {looking} rounds in a row have only looked; \
+                                     the readings you still need belong in one message, and a \
+                                     survey this long belongs to a child (spawn) -- its answer \
+                                     comes back a paragraph, not a window]"
+                                ));
+                            } else if single_calls >= 3 {
                                 said.push_str(&format!(
                                     "\n[the loop: {single_calls} rounds in a row have each \
                                      asked for one call; the calls you already know you \

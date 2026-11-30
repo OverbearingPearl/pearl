@@ -282,3 +282,123 @@ async fn given_a_row_the_human_gave_another_stretch_when_the_older_outputs_refol
         folds[0]
     );
 }
+
+#[rstest]
+#[tokio::test]
+async fn given_four_rounds_in_a_row_that_only_looked_when_the_next_is_asked_then_the_loop_says_to_batch_or_spawn()
+{
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("bash", r#"{"command":"grep -n alpha a.txt"}"#)],
+        vec![("bash", r#"{"command":"grep -n alpha b.txt"}"#)],
+        vec![("bash", r#"{"command":"grep -n alpha c.txt"}"#)],
+        vec![("bash", r#"{"command":"grep -n alpha d.txt"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("survey the files");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    let last = answers(&asked[4]).pop().expect("a tool answer");
+    assert!(
+        last.contains("4 rounds in a row have only looked"),
+        "a run of looks went unremarked: {last}"
+    );
+    assert!(
+        last.contains("child (spawn)"),
+        "the remark does not name the way out: {last}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_round_that_worked_when_the_run_of_looks_broke_then_the_count_starts_over() {
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("bash", r#"{"command":"grep -n alpha a.txt"}"#)],
+        vec![("bash", r#"{"command":"grep -n alpha b.txt"}"#)],
+        vec![("bash", r#"{"command":"echo wrote >> a.txt"}"#)],
+        vec![("bash", r#"{"command":"grep -n alpha c.txt"}"#)],
+        vec![("bash", r#"{"command":"grep -n alpha d.txt"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("look, write, look");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    for (n, round) in asked.iter().enumerate().skip(1) {
+        for answer in answers(round) {
+            assert!(
+                !answer.contains("only looked"),
+                "round {n} was told of a run the write had broken: {answer}"
+            );
+        }
+    }
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_run_of_looks_when_the_loop_remarks_it_then_the_one_call_remark_is_not_repeated()
+{
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("read", r#"{"path":"a.txt"}"#)],
+        vec![("read", r#"{"path":"b.txt"}"#)],
+        vec![("read", r#"{"path":"c.txt"}"#)],
+        vec![("read", r#"{"path":"d.txt"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("read four files one at a time");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    let last = answers(&asked[4]).pop().expect("a tool answer");
+    assert!(last.contains("only looked"), "the run went unremarked: {last}");
+    assert!(
+        !last.contains("each asked for one call"),
+        "two remarks said the same thing twice: {last}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_rounds_that_batched_their_reads_when_they_still_only_look_then_the_loop_says_so()
+{
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![
+            ("read", r#"{"path":"a.txt"}"#),
+            ("read", r#"{"path":"b.txt"}"#),
+        ],
+        vec![
+            ("read", r#"{"path":"c.txt"}"#),
+            ("read", r#"{"path":"d.txt"}"#),
+        ],
+        vec![
+            ("read", r#"{"path":"a.txt"}"#),
+            ("read", r#"{"path":"b.txt"}"#),
+        ],
+        vec![
+            ("read", r#"{"path":"c.txt"}"#),
+            ("read", r#"{"path":"d.txt"}"#),
+        ],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("read in pairs");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    let last = answers(&asked[4]).pop().expect("a tool answer");
+    assert!(
+        last.contains("4 rounds in a row have only looked"),
+        "batching the looking is still looking: {last}"
+    );
+}
