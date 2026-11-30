@@ -6,6 +6,7 @@
 //! their answers back in the same round.
 
 use pearl_core::{NodeState, Queue, Settings, TaskId};
+use pearl_gwt::gwt;
 use pearl_log::Store;
 use pearl_provider::{
     Completion, CompletionRequest, Function, Provider, ProviderError, Role, ToolCall, Usage,
@@ -227,7 +228,21 @@ async fn given_a_fan_out_when_it_settles_then_the_workspace_is_as_the_human_left
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(logs.len(), 2, "one log per child, and no more: {logs:?}");
+    // A child's log and its before-image: the image is what a child stopped
+    // before its rounds ran out is landed against when the human gives it
+    // another stretch, so it belongs to the record, not to the human's
+    // directory.
+    assert_eq!(
+        logs.len(),
+        4,
+        "one log and its before-image per child, and no more: {logs:?}"
+    );
+    for name in &logs {
+        assert!(
+            name.ends_with(".jsonl") || name.ends_with(".base.json"),
+            "the shelf holds something that is neither a log nor a before-image: {name}"
+        );
+    }
 }
 
 /// Records what each request carried, and answers plainly.
@@ -678,4 +693,143 @@ async fn given_a_fan_out_taken_away_mid_round_when_its_child_would_ask_again_the
         !spawned[0].workspace.exists(),
         "the copy of a cancelled child was left on the machine"
     );
+}
+
+/// A child that keeps reading until it has been given enough rounds to be
+/// sure, and a parent that asks for it once and then answers. The child's
+/// rounds are counted from outside, so the story can say how many each stretch
+/// bought.
+struct Tiring {
+    child_rounds: Arc<AtomicUsize>,
+    answer_at: usize,
+}
+
+impl Provider for Tiring {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let is_child = request.messages.iter().any(|m| {
+            m.role == pearl_provider::Role::User && m.content.trim() == "look at the tree"
+        });
+        if !is_child {
+            let asked = request.messages.iter().any(|m| {
+                m.role == pearl_provider::Role::Tool && m.content.contains("look at the tree")
+            });
+            if !asked {
+                return Ok(Completion {
+                    content: String::new(),
+                    reasoning: None,
+                    model: "mock".into(),
+                    tool_calls: vec![ToolCall {
+                        id: "f1".into(),
+                        kind: "function".into(),
+                        function: Function {
+                            name: "subagent".into(),
+                            arguments: r#"{"titles":["look at the tree"]}"#.into(),
+                        },
+                    }],
+                    usage: Default::default(),
+                });
+            }
+            return Ok(Completion::text("PARENT-DONE", "mock"));
+        }
+        let n = self.child_rounds.fetch_add(1, Ordering::SeqCst);
+        if n < self.answer_at {
+            return Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "bash".into(),
+                        arguments: r#"{"command":"echo step >> work.txt"}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            });
+        }
+        Ok(Completion::text("CHILD-DONE", "mock"))
+    }
+}
+
+gwt! {
+    #[tokio::test]
+    async
+    given "a child that spent its rounds without answering"
+    when "the human gives it another stretch"
+    then "it goes on in its own log and copy and lands what it wrote" {
+        let room = story.dir().to_path_buf();
+        let queue = Queue::new();
+        let rounds = Settings::new("mock").rounds();
+        let seen = Arc::new(AtomicUsize::new(0));
+        let mut runner = Runner::new(
+            queue.clone(),
+            Tiring {
+                child_rounds: seen.clone(),
+                answer_at: rounds + 2,
+            },
+            Store::open(room.join("s.jsonl")).unwrap(),
+            "mock",
+        )
+        .with_settings(Settings::new("mock"))
+        .with_tools(&room, Policy::WorkspaceWrite);
+        let (parent, _) = queue.append("split the work");
+        runner.run().await.unwrap();
+
+        // The child stopped with its work in hand rather than dying: the row
+        // says what happened and the key that goes on, and the copy holding
+        // what it wrote is still there to go on with.
+        let child = queue.get(parent).unwrap().children[0];
+        let stopped = queue.get(child).unwrap();
+        assert_eq!(stopped.state, NodeState::Paused, "the child died: {:?}", stopped.error);
+        assert!(stopped.error.is_none(), "a spent budget was reported as a failure");
+        let said = stopped.activity.clone().unwrap_or_default();
+        assert!(
+            said.contains(&rounds.to_string()) && said.contains("space"),
+            "the row does not say what happened or how to go on: {said:?}"
+        );
+        assert_eq!(seen.load(Ordering::SeqCst), rounds, "the bound was not the human's");
+        let copy = room.parent().unwrap().join(".pearl-children").join(child.to_string());
+        assert!(
+            copy.join("work.txt").exists(),
+            "the stopped child's copy was thrown away"
+        );
+
+        // The key: space on a paused row, which is what the surface sends for
+        // it.
+        queue.run(child).unwrap();
+        runner.run().await.unwrap();
+
+        // The same log carried on -- its title was not asked again -- and the
+        // second stretch read the first as work in progress.
+        let shelf = room.join("children");
+        let mut own = Store::open(shelf.join(format!("parent-{child}.jsonl"))).unwrap();
+        own.in_task(Some(child.to_string()));
+        let shown = own.read_view(None, &Default::default()).unwrap();
+        let asked = shown
+            .iter()
+            .filter(|m| m.role == pearl_log::Role::User && m.content.trim() == "look at the tree")
+            .count();
+        assert_eq!(asked, 1, "the second stretch started the child again");
+        assert!(
+            shown.iter().any(|m| m.content.contains("going on")),
+            "the log does not say which stretch this is"
+        );
+
+        // It answered, and what it wrote landed in the trunk: the rounds of the
+        // first stretch were work, not a copy of a copy.
+        let done = queue.get(child).unwrap();
+        assert_eq!(done.state, NodeState::Done, "going on did not settle it: {:?}", done.error);
+        assert_eq!(done.result.as_deref(), Some("CHILD-DONE"));
+        assert_eq!(
+            seen.load(Ordering::SeqCst),
+            rounds + 3,
+            "going on did not buy another stretch of the same length"
+        );
+        assert!(
+            room.join("work.txt").exists(),
+            "what the child wrote never landed in the trunk"
+        );
+        assert!(!copy.exists(), "a landed child's copy was left on the machine");
+    }
 }

@@ -37,6 +37,19 @@ impl Image {
         }
     }
 
+    /// The two numbers this image is, so it can be written down and read
+    /// back by something that keeps it for later.
+    pub fn parts(&self) -> (u128, u64) {
+        (self.id, self.len)
+    }
+
+    /// An image from the two numbers it was written down as. Only the writer
+    /// of those bytes can say they are still the same file, so this is for
+    /// the record of a before-image and not for checking one.
+    pub fn from_parts(id: u128, len: u64) -> Self {
+        Self { id, len }
+    }
+
     /// Whether `bytes` are exactly what this image names.
     pub fn matches(&self, bytes: &[u8]) -> bool {
         bytes.len() as u64 == self.len && fingerprint(bytes) == self.id

@@ -1282,6 +1282,15 @@ last lines into the child's report. The copy is the child's own view and one
 child's revert cannot reach another's tree. What a child found still
 returns as text; what it changed does not need to be retyped.
 
+A child is a row, so a child that spends its rounds stops in `Paused` like any
+other, with its copy and its log kept and `␣` buying another stretch
+(`crates/pearl-runner/src/runner.rs`). The before-image the copy was taken from
+is written beside the child's log as `parent-<child>.base.json`, because the
+landing is a diff against the tree the child was given (ADR 49) and a resumed
+child may be resumed by a later launch (ADR 61). A resumed child appends one
+line saying this is a later stretch rather than its ground sentence and title
+again, so the rounds stay one conversation with a seam.
+
 ### Folding is a projection
 
 The log is the full append-only record. `view(entries)` hides what a later

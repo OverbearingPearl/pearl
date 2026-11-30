@@ -6,7 +6,7 @@
 //! editing the same file. Its settled files land in the trunk as one op, and
 //! its conversation never pollutes the parent's.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use pearl_core::{Queue, TaskId};
 use pearl_log::Store;
@@ -16,6 +16,59 @@ use crate::runner::RunnerError;
 
 /// The directory, beside the parent log, that holds the children's logs.
 pub const CHILD_LOGS: &str = "children";
+
+/// The directory, beside the trunk, that holds one copy of it per child.
+pub const CHILD_COPY: &str = ".pearl-children";
+
+/// The log a child's rounds are written to, under a directory beside the
+/// parent's log.
+pub fn child_log(dir: &Path, child: TaskId) -> PathBuf {
+    dir.join(CHILD_LOGS)
+        .join(format!("parent-{child}.jsonl"))
+}
+
+/// The copy of the trunk a child works in. Beside the trunk and never inside
+/// it: a copy within the source would copy itself, and the parent's baseline
+/// would snapshot the children's work as if it were the human's.
+pub fn child_copy(root: &Path, child: TaskId) -> PathBuf {
+    root.parent()
+        .unwrap_or(root)
+        .join(CHILD_COPY)
+        .join(child.to_string())
+}
+
+/// Where a child's before-image is written down, beside its log.
+fn base_path(log: &Path) -> PathBuf {
+    log.with_extension("base.json")
+}
+
+/// Keep the before-image the child was handed.
+///
+/// The landing diffs the copy against the bytes the child started from, so
+/// that record has to outlive the process that made it: a child that stops for
+/// want of rounds goes on later, in a run that never saw the copy being made,
+/// and without this its second stretch would diff against the trunk as it
+/// stands and call every earlier write its own.
+fn write_base(log: &Path, base: &[(PathBuf, Image)]) -> std::io::Result<()> {
+    let named: Vec<(String, (u128, u64))> = base
+        .iter()
+        .map(|(path, image)| (path.display().to_string(), image.parts()))
+        .collect();
+    std::fs::write(base_path(log), serde_json::to_vec(&named)?)
+}
+
+/// The before-image a child was handed, as it was written when the child was
+/// spawned. `None` when the record is not there.
+pub fn read_base(log: &Path) -> Option<Vec<(PathBuf, Image)>> {
+    let bytes = std::fs::read(base_path(log)).ok()?;
+    let named: Vec<(String, (u128, u64))> = serde_json::from_slice(&bytes).ok()?;
+    Some(
+        named
+            .into_iter()
+            .map(|(path, (id, len))| (PathBuf::from(path), Image::from_parts(id, len)))
+            .collect(),
+    )
+}
 
 /// A spawned child, the derived run it works in, and the copy it works on.
 #[derive(Debug, Clone)]
@@ -76,7 +129,7 @@ impl SubagentPool {
             // stops sharing a directory with the work.
             let shelf = self.dir.join(CHILD_LOGS);
             std::fs::create_dir_all(&shelf).map_err(|e| RunnerError::Workspace(e.to_string()))?;
-            let log = shelf.join(format!("parent-{child}.jsonl"));
+            let log = child_log(&self.dir, child);
             Store::open(&log)?;
             // The child's log sits beside the parent's log, which is usually
             // inside the parent's workspace: name it before any baseline is
@@ -84,20 +137,21 @@ impl SubagentPool {
             self.own.add(&log);
             self.own.add(log.with_extension("lock"));
             let mut copy: Option<PathBuf> = None;
-            // Beside the workspace, never inside it: a copy within the source
-            // would copy itself, and the parent's baseline would snapshot the
-            // children's work as if it were the human's.
             let mut base = Vec::new();
             if let Some(src) = workspace {
-                let beside = src.parent().unwrap_or(src);
-                let dest = beside.join(".pearl-children").join(child.to_string());
                 // Copied and hashed in one pass: the bytes are in hand either
                 // way, and the child's before-image is the only other thing it
                 // needs from the human's tree.
+                let dest = child_copy(src, child);
                 base = copy_workspace_hashed(src, &dest, &self.own)
                     .map_err(|e| RunnerError::Workspace(e.to_string()))?;
                 copy = Some(dest);
             }
+            // A child that spends its rounds stops with this copy in hand, and
+            // the stretch that goes on has to land against the bytes this one
+            // started from, not against the trunk as it stands.
+            write_base(&log, &base).map_err(|e| RunnerError::Workspace(e.to_string()))?;
+            self.own.add(base_path(&log));
             out.push(Spawned {
                 child,
                 log,

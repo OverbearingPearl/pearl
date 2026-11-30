@@ -179,16 +179,20 @@ human tends one focus while execution runs in parallel (ADR 11).
 ### Subagent
 
 A derived log spawned under a queue node (`parent-{child}.jsonl`), running
-its own loop inside its own copy of the workspace (`children/<child>/`) and
-settling as a queue event. The parent finishes only when every child settles; the
-human keeps one focus.
+its own loop inside its own copy of the workspace (`.pearl-children/<child>/`)
+and settling as a queue event. The parent finishes only when every child settles;
+the human keeps one focus. A child that spends its rounds stops in `Paused` with
+its copy kept, exactly as a task's row does, and `␣` gives it the next stretch in
+that same log and copy (ADR 61).
 
 ### Workspace copy
 
 The tree a child works in, made when it is spawned. Its files are the child's
 own while it runs, so two children cannot collide; when it settles, the files it
 changed land in the trunk as one op, and a file the trunk changed meanwhile
-refuses the landing rather than being overwritten (ADR 15, ADR 48, ADR 49).
+refuses the landing rather than being overwritten (ADR 15, ADR 48, ADR 49). The
+image the landing is a diff against is written beside the child's log, so the
+copy can be landed after the launch that made it is gone (ADR 61).
 
 ### Flow void
 

@@ -6,10 +6,10 @@
 //! every result, so a file edit is revertible from the log. The model is
 //! chosen per request; the queue is the subject the loop serves.
 
-use crate::spawn::{Spawned, SubagentPool};
+use crate::spawn::{Spawned, SubagentPool, child_copy, child_log, read_base};
 use crate::summary::ModelSummary;
 use crate::tools::ToolRegistry;
-use pearl_core::{Event, Gauge, NodeState, Queue, Scheduler, Settings, TaskId};
+use pearl_core::{Event, Form, Gauge, NodeState, Queue, Scheduler, Settings, TaskId};
 use pearl_log::{Budget, Entry, Meter, Role as EntryRole, Store, StoreError};
 use pearl_provider::wire::{Width, refusal_width};
 use pearl_provider::{
@@ -45,6 +45,24 @@ fn out_of_rounds(rounds: usize) -> String {
     format!(
         "stopped after {rounds} rounds of tools without an answer -- space gives it another {rounds}"
     )
+}
+
+/// What a child's row says when its rounds run out. The same key goes on:
+/// unlike a row of the human's, a child has a copy of the trunk and a log of
+/// its own still standing, and the key picks both up rather than starting it
+/// again.
+fn a_child_out_of_rounds(rounds: usize) -> String {
+    format!(
+        "paused after {rounds} rounds of tools without an answer -- space gives it another {rounds}"
+    )
+}
+
+/// How a child's run ended. Spending its rounds is not a failure: the rounds
+/// it did are in its log and its writes are in its copy, and the row can buy
+/// it another stretch.
+enum Ending {
+    Answered(String),
+    OutOfRounds,
 }
 
 /// What a child's row says when the human took it away mid-flight. The parent
@@ -275,8 +293,19 @@ impl<P: Provider + Sync> Runner<P> {
             .iter()
             .filter_map(|c| self.queue.get(*c))
             .filter_map(|c| {
-                let said = c.result.or(c.error)?;
-                Some(format!("{}: {said}", c.title))
+                if let Some(said) = c.result.clone().or_else(|| c.error.clone()) {
+                    return Some(format!("{}: {said}", c.title));
+                }
+                // A child that stopped for want of rounds has answered
+                // nothing and failed nothing. Saying so is not the same as
+                // saying nothing: the parent decides with it or without it,
+                // and silence read as success is a decision made by accident.
+                (c.state == NodeState::Paused).then(|| {
+                    format!(
+                        "{}: paused without an answer -- the human can go on from its row",
+                        c.title
+                    )
+                })
             })
             .collect()
     }
@@ -342,7 +371,19 @@ impl<P: Provider + Sync> Runner<P> {
                 // nothing, which is not the same claim.
                 let said = node
                     .as_ref()
-                    .and_then(|n| n.result.clone().or_else(|| n.error.clone()))
+                    .and_then(|n| {
+                        n.result.clone().or_else(|| n.error.clone()).or_else(|| {
+                            // A child that stopped for want of rounds is
+                            // neither answered nor failed. The parent hears
+                            // which, because the two are different work for
+                            // it to do next.
+                            (n.state == NodeState::Paused).then(|| {
+                                String::from(
+                                    "paused without an answer -- the human can go on from its row",
+                                )
+                            })
+                        })
+                    })
                     .unwrap_or_else(|| String::from("(cancelled before it answered)"));
                 format!("- {title}: {said}")
             })
@@ -614,6 +655,20 @@ impl<P: Provider + Sync> Runner<P> {
         let Some(id) = self.queue.next_queued() else {
             return Ok(None);
         };
+        // A child back in line is not a task of the human's: it goes on in
+        // its own log and its own copy, with the rounds it already did, and
+        // not in this conversation. Dispatch would give it this store and
+        // these hands, which is a different task wearing its title. A part of
+        // a topic has a parent too, and it is an ordinary task.
+        if self
+            .queue
+            .get(id)
+            .and_then(|n| n.parent)
+            .and_then(|parent| self.queue.get(parent))
+            .is_some_and(|parent| parent.form != Form::Topic)
+        {
+            return self.resume_child(id).await;
+        }
         let ran = self.step_task(id).await;
         // Every exit lands here, so a round is written whatever ended the
         // task: an answer, a refusal, a cancel, or the round limit.
@@ -1285,7 +1340,6 @@ impl<P: Provider + Sync> Runner<P> {
         // A child has the hands its parent has, because its work lands: the
         // copy keeps two children from colliding, and `land` puts what one of
         // them changed into the trunk as one op (M125).
-        let policy = self.tools.as_ref().map(|t| t.policy()).unwrap_or(Policy::ReadOnly);
         let mut titles = Vec::with_capacity(spawned.len());
         for s in spawned {
             titles.push(
@@ -1301,33 +1355,19 @@ impl<P: Provider + Sync> Runner<P> {
         let settings = &self.settings;
         let queue = &self.queue;
         let gauge = &self.gauge;
-        let own = self
-            .tools
-            .as_ref()
-            .map(|t| t.own().clone())
-            .unwrap_or_default();
+        let hands = self.tools.as_ref();
         let runs = spawned.iter().zip(titles).map(|(s, title)| {
-            let own = own.clone();
             async move {
                 let settled = match Store::open(&s.log) {
                     Ok(store) => {
-                        let tools = if s.workspace.as_os_str().is_empty() {
-                            None
-                        } else {
-                            let mut tools = ToolRegistry::new(&s.workspace, policy)
-                                .with_limit(settings.timeout());
-                            // A child's command is the human's to take away
-                            // too: cancelling the fan-out settles this child's
-                            // row, and a command it was in the middle of has
-                            // to stop with it, not run on for the bound.
-                            tools.for_row(queue.clone(), s.child);
-                            tools.own().add(&s.log);
-                            tools.own().add(s.log.with_extension("lock"));
-                            for path in own.paths() {
-                                tools.own().add(path);
-                            }
-                            Some(tools)
-                        };
+                        let tools = child_tools(
+                            hands,
+                            settings,
+                            queue,
+                            &s.workspace,
+                            &s.log,
+                            s.child,
+                        );
                         run_child(
                             provider,
                             settings,
@@ -1349,66 +1389,135 @@ impl<P: Provider + Sync> Runner<P> {
 
         let mut settled = 0;
         for (child, result) in outcomes {
-            let spawn = spawned.iter().find(|s| s.child == child);
-            // The human's cancel walks the tree, so a child can be settled by
-            // the press before its last round is read back here. There is no
-            // row left to report to, and work nobody asked for any more does
-            // not land in the trunk -- and its copy goes the way a landed one
-            // goes, because a whole workspace per child is not free. What it
-            // wrote is still in its own log, which is where the row is read.
-            if stopped(&self.queue, child) {
-                if let Some(s) = spawn {
-                    Self::unmake(&s.workspace);
-                }
-                settled += 1;
+            let Some(spawn) = spawned.iter().find(|s| s.child == child) else {
                 continue;
-            }
-            // A landing happens at the end of the child's last round. Naming
-            // that round is what places the line in the child's report, where
-            // the rounds above it already say what the landing concluded.
-            let round = self.queue.get(child).map_or(0, |n| n.bills.len());
-            match result {
-                Ok(text) => {
-                    if let Some(s) = spawn {
-                        match self.land(s) {
-                            Ok(Some(said)) => {
-                                let _ = self.queue.notice(child, round, said);
-                            }
-                            Ok(None) => {}
-                            Err(why) => {
-                                let _ = self
-                                    .queue
-                                    .notice(child, round, format!("not landed: {why}"));
-                            }
-                        }
-                    }
-                    self.queue.complete(child, text)?;
-                    // Its work has landed in the trunk, so the copy is a second
-                    // workspace that belongs to nobody. A copy left behind is
-                    // not free: it is the whole tree, one per child, for as
-                    // long as the machine keeps it.
-                    if let Some(s) = spawn {
-                        Self::unmake(&s.workspace);
-                    }
-                }
-                Err(why) => {
-                    let kept = spawn
-                        .filter(|s| !s.workspace.as_os_str().is_empty())
-                        .map(|s| s.workspace.display().to_string());
-                    // A child that failed has not landed, so what it wrote is
-                    // still only in its copy -- and that copy is the only
-                    // record of the attempt. It is named and kept, and the
-                    // human throws it away when they are done with it.
-                    let said = match kept {
-                        Some(dir) => format!("{why} (its work is in {dir})"),
-                        None => why,
-                    };
-                    self.queue.fail(child, said)?;
-                }
-            }
+            };
+            self.settle_child(spawn, result)?;
             settled += 1;
         }
         Ok(settled)
+    }
+
+    /// Put a child's ending on its row: what it answered and what that lands
+    /// in the trunk, that it stopped for want of rounds and may go on, or why
+    /// it failed with its copy kept as the only record of the attempt.
+    fn settle_child(
+        &mut self,
+        spawn: &Spawned,
+        ended: Result<Ending, String>,
+    ) -> Result<(), RunnerError> {
+        let child = spawn.child;
+        // The human's cancel walks the tree, so a child can be settled by the
+        // press before its last round is read back here. There is no row left
+        // to report to, and work nobody asked for any more does not land in
+        // the trunk -- and its copy goes the way a landed one goes, because a
+        // whole workspace per child is not free. What it wrote is still in its
+        // own log, which is where the row is read.
+        if stopped(&self.queue, child) {
+            Self::unmake(&spawn.workspace);
+            return Ok(());
+        }
+        // A landing happens at the end of the child's last round. Naming that
+        // round is what places the line in the child's report, where the
+        // rounds above it already say what the landing concluded.
+        let round = self.queue.get(child).map_or(0, |n| n.bills.len());
+        match ended {
+            Ok(Ending::Answered(text)) => {
+                match self.land(spawn) {
+                    Ok(Some(said)) => {
+                        let _ = self.queue.notice(child, round, said);
+                    }
+                    Ok(None) => {}
+                    Err(why) => {
+                        let _ = self
+                            .queue
+                            .notice(child, round, format!("not landed: {why}"));
+                    }
+                }
+                self.queue.complete(child, text)?;
+                // Its work has landed in the trunk, so the copy is a second
+                // workspace that belongs to nobody. A copy left behind is not
+                // free: it is the whole tree, one per child, for as long as
+                // the machine keeps it.
+                Self::unmake(&spawn.workspace);
+            }
+            Ok(Ending::OutOfRounds) => {
+                // The copy is the only place its writes are, and the log the
+                // only place its rounds are. Both stay, because the key that
+                // goes on is a key that goes on from here.
+                let rounds = self.settings.rounds();
+                self.queue.note(child, a_child_out_of_rounds(rounds))?;
+                self.queue.hold(child, "")?;
+            }
+            Err(why) => {
+                // A child that failed has not landed, so what it wrote is
+                // still only in its copy -- and that copy is the only record
+                // of the attempt. It is named and kept, and the human throws
+                // it away when they are done with it.
+                let kept = (!spawn.workspace.as_os_str().is_empty())
+                    .then(|| spawn.workspace.display().to_string());
+                let said = match kept {
+                    Some(dir) => format!("{why} (its work is in {dir})"),
+                    None => why,
+                };
+                self.queue.fail(child, said)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Go on with a child the human gave another stretch.
+    ///
+    /// A child that spent its rounds stopped with its work in hand: a log of
+    /// every round and a copy holding what it wrote. Both are still there, and
+    /// the key that goes on with a row goes on with this one -- the same log,
+    /// the same copy, and the same before-image, so the second stretch reads
+    /// the first as work in progress and what it writes lands as its own.
+    async fn resume_child(&mut self, id: TaskId) -> Result<Option<TaskId>, RunnerError> {
+        let title = self
+            .queue
+            .get(id)
+            .map(|n| n.title.clone())
+            .unwrap_or_default();
+        let log = child_log(&self.store.dir(), id);
+        let base = read_base(&log).unwrap_or_default();
+        let workspace = self
+            .tools
+            .as_ref()
+            .map(|tools| child_copy(tools.root(), id))
+            .filter(|copy| copy.is_dir())
+            .unwrap_or_default();
+        self.queue.start(id)?;
+        let store = Store::open(&log)?;
+        let tools = child_tools(
+            self.tools.as_ref(),
+            &self.settings,
+            &self.queue,
+            &workspace,
+            &log,
+            id,
+        );
+        let ended = run_child(
+            &self.provider,
+            &self.settings,
+            title,
+            store,
+            tools,
+            self.queue.clone(),
+            id,
+            self.gauge.clone(),
+        )
+        .await;
+        self.settle_child(
+            &Spawned {
+                child: id,
+                log,
+                workspace,
+                base,
+            },
+            ended,
+        )?;
+        Ok(Some(id))
     }
 
     /// Throw a child's copy away, and the shelf it stood on if it is the last.
@@ -1541,25 +1650,46 @@ async fn run_child<P: Provider>(
     queue: Queue,
     id: TaskId,
     gauge: pearl_core::Gauge,
-) -> Result<String, String> {
+) -> Result<Ending, String> {
     // A child's entries belong to the child, so its own log says whose they
     // are: that is how the report is read back for that row.
     store.in_task(Some(id.to_string()));
-    // A child is a task, and was born without the words a task is born with:
-    // neither the rule about putting the reads in one message nor the one about
-    // answering and stopping ever reached it, so the tasks that re-read the
-    // most were the ones nobody had told.
-    if let Some(hands) = &tools {
+    // A child going on is not a child being born. Its log already holds the
+    // words it was given and every round it spent, and the round that stopped
+    // it is the work this stretch starts from: appending the ground and the
+    // title again would ask a fresh question and throw that away -- and the
+    // copy would still hold the writes nobody could name.
+    let already = store
+        .read_view(None, &Default::default())
+        .map_err(|e| e.to_string())?;
+    if already.is_empty() {
+        // A child is a task, and was born without the words a task is born
+        // with: neither the rule about putting the reads in one message nor the
+        // one about answering and stopping ever reached it, so the tasks that
+        // re-read the most were the ones nobody had told.
+        if let Some(hands) = &tools {
+            store
+                .append(
+                    EntryRole::System,
+                    crate::ground::child_words(hands.root(), hands.policy()),
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        store
+            .append(EntryRole::User, title)
+            .map_err(|e| e.to_string())?;
+    } else {
         store
             .append(
-                EntryRole::System,
-                crate::ground::child_words(hands.root(), hands.policy()),
+                EntryRole::User,
+                format!(
+                    "[going on: the human gave this task another {} rounds; the rounds \
+                     above are work in progress, not an answer]",
+                    settings.rounds()
+                ),
             )
             .map_err(|e| e.to_string())?;
     }
-    store
-        .append(EntryRole::User, title)
-        .map_err(|e| e.to_string())?;
     let messages = store
         .read_view(None, &Default::default())
         .map_err(|e| e.to_string())?;
@@ -1589,9 +1719,10 @@ async fn run_child<P: Provider>(
         }
         rounds += 1;
         if rounds > settings.rounds() {
-            // A child has no row for the human to press: its parent reports
-            // why it stopped, in the same words.
-            return Err(out_of_rounds(settings.rounds()));
+            // The work so far is in this log and in the copy it wrote to.
+            // Stopping is not failing: the row says so and space buys another
+            // stretch of the same length, from here.
+            return Ok(Ending::OutOfRounds);
         }
         // A child's conversation is its work, and its older outputs are worth
         // as little to it as they are to the parent: the same line as the
@@ -1703,8 +1834,37 @@ async fn run_child<P: Provider>(
         store
             .append(EntryRole::Assistant, completion.content.clone())
             .map_err(|e| e.to_string())?;
-        return Ok(completion.content);
+        return Ok(Ending::Answered(completion.content));
     }
+}
+
+/// The hands a child works with: its own copy, its own log kept out of its own
+/// reads, and whatever the parent counts as pearl's own state. A child's
+/// command is the human's to take away too: cancelling the fan-out settles
+/// this child's row, and a command it was in the middle of has to stop with
+/// it, not run on for the bound.
+fn child_tools(
+    parent: Option<&ToolRegistry>,
+    settings: &Settings,
+    queue: &Queue,
+    workspace: &Path,
+    log: &Path,
+    child: TaskId,
+) -> Option<ToolRegistry> {
+    if workspace.as_os_str().is_empty() {
+        return None;
+    }
+    let policy = parent.map(|t| t.policy()).unwrap_or(Policy::ReadOnly);
+    let mut tools = ToolRegistry::new(workspace, policy).with_limit(settings.timeout());
+    tools.for_row(queue.clone(), child);
+    tools.own().add(log);
+    tools.own().add(log.with_extension("lock"));
+    if let Some(parent) = parent {
+        for path in parent.own().paths() {
+            tools.own().add(path);
+        }
+    }
+    Some(tools)
 }
 
 /// Map log entries onto the wire conversation.

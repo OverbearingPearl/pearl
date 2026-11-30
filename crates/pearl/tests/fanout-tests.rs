@@ -151,3 +151,142 @@ async fn given_a_wide_search_sent_to_a_child_when_the_parent_asks_again_then_its
         "the parent carries {parent} characters against the child's {child}"
     );
 }
+
+/// A child that reads until it has spent its rounds, then answers on the next
+/// stretch. The parent asks for it once and answers what came back.
+struct Tired {
+    seen: AtomicUsize,
+    answer_at: usize,
+}
+
+impl Provider for Tired {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let is_child = request.messages.iter().any(|m| {
+            m.role == pearl_provider::Role::User && m.content.trim() == "look at the tree"
+        });
+        if !is_child {
+            let heard = request
+                .messages
+                .iter()
+                .any(|m| m.content.contains("look at the tree"));
+            if heard {
+                return Ok(Completion::text("PARENT-DONE", "mock"));
+            }
+            return Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![pearl_provider::ToolCall {
+                    id: "f1".into(),
+                    kind: "function".into(),
+                    function: pearl_provider::Function {
+                        name: "subagent".into(),
+                        arguments: r#"{"titles":["look at the tree"]}"#.into(),
+                    },
+                }],
+                usage: Usage::default(),
+            });
+        }
+        if self.seen.fetch_add(1, Ordering::SeqCst) < self.answer_at {
+            return Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![pearl_provider::ToolCall {
+                    id: "1".into(),
+                    kind: "function".into(),
+                    function: pearl_provider::Function {
+                        name: "bash".into(),
+                        arguments: r#"{"command":"echo step >> work.txt"}"#.into(),
+                    },
+                }],
+                usage: Usage::default(),
+            });
+        }
+        Ok(Completion::text("CHILD-DONE", "mock"))
+    }
+}
+
+/// Waits for a row to be in a state, because the runner is a loop rather than
+/// a call the surface waits on.
+async fn until(queue: &Queue, id: pearl_core::TaskId, want: pearl_core::NodeState) {
+    for _ in 0..2_000 {
+        if queue.get(id).map(|n| n.state) == Some(want) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let found = queue.get(id).map(|n| n.state);
+    panic!("row never reached {want:?}: found {found:?}");
+}
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_a_child_stopped_before_its_answer_when_space_is_pressed_on_its_row_then_the_screen_shows_its_answer()
+ {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use pearl_tui::App;
+
+    let dir = TempDir::new().unwrap();
+    let queue = Queue::new();
+    let mut app = App::new(queue.clone());
+    let mut runner = Runner::new(
+        queue.clone(),
+        Tired {
+            seen: AtomicUsize::new(0),
+            answer_at: Settings::new("mock").rounds() + 1,
+        },
+        Store::open(dir.path().join("log.jsonl")).unwrap(),
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (_stop, stop_rx) = tokio::sync::watch::channel(false);
+    let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
+
+    // What the person does: press append, type the request, confirm.
+    app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+    for c in "split the work".chars() {
+        app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let parent = queue.view().first().expect("nothing was placed").id;
+    assert_eq!(queue.get(parent).unwrap().title, "split the work");
+    let child = {
+        let mut found = None;
+        for _ in 0..2_000 {
+            if let Some(first) = queue.get(parent).and_then(|n| n.children.first().copied()) {
+                found = Some(first);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        found.expect("the parent never asked for a child")
+    };
+
+    // The row says where it stopped and how to go on; the person reads that
+    // before pressing anything.
+    until(&queue, child, pearl_core::NodeState::Paused).await;
+    queue.focus_on(child).unwrap();
+    let stopped = pearl_tui::render_to_string(&queue, 100, 30);
+    assert!(
+        stopped.contains("another"),
+        "the row does not say what space would do:\n{stopped}"
+    );
+
+    // The key: space on the stopped row.
+    app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+    until(&queue, child, pearl_core::NodeState::Done).await;
+
+    // The whole promise: the child answered, and the person can read it.
+    let screen = pearl_tui::render_to_string(&queue, 100, 30);
+    assert!(
+        screen.contains("CHILD-DONE"),
+        "the child's answer never reached the eye:\n{screen}"
+    );
+    assert!(
+        dir.path().join("work.txt").exists(),
+        "what the child wrote in its first stretch never landed"
+    );
+    drop(serving);
+}

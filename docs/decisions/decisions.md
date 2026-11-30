@@ -59,4 +59,5 @@
 | 0058 | [Why the loop may add a round mark to a tool answer](0058-why-the-loop-may-add-a-round-mark-to-a-tool-answer.md) |  |
 | 0059 | [Default scope honors gitignore](0059-default-scope-honors-gitignore.md) |  |
 | 0060 | [Why a request stops at the row in hand](0060-why-a-request-stops-at-the-row-in-hand.md) |  |
+| 0061 | [Why a paused child keeps its copy and its before-image](0061-why-a-paused-child-keeps-its-copy-and-its-before-image.md) |  |
 

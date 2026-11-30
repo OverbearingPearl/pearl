@@ -1533,6 +1533,7 @@ dependencies = [
  "clap",
  "crossterm",
  "pearl-core",
+ "pearl-gwt",
  "pearl-log",
  "pearl-provider",
  "pearl-runner",
@@ -1615,6 +1616,7 @@ version = "0.1.0"
 dependencies = [
  "futures",
  "pearl-core",
+ "pearl-gwt",
  "pearl-log",
  "pearl-provider",
  "pearl-tools",
