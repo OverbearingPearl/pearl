@@ -601,3 +601,29 @@ fn given_emacs_keys_when_a_macro_is_recorded_and_played_then_the_screen_shows_th
         screen(&app, 60, 14)
     );
 }
+
+#[rstest]
+fn given_emacs_keys_when_a_second_kill_is_popped_then_the_screen_shows_the_older_one() {
+    let mut app = App::new(Queue::new());
+    app.settings.apply("keys emacs").unwrap();
+    app.handle_key(key(KeyCode::Char('a')));
+    app.paste("one\ntwo");
+    // C-k kills "two" from the second line, C-p moves up, C-k kills "one".
+    // C-y puts the newest kill back and M-y walks to the one before it.
+    for key in [
+        with(KeyCode::Char('a'), KeyModifiers::CONTROL),
+        with(KeyCode::Char('k'), KeyModifiers::CONTROL),
+        with(KeyCode::Char('p'), KeyModifiers::CONTROL),
+        with(KeyCode::Char('k'), KeyModifiers::CONTROL),
+        with(KeyCode::Char('y'), KeyModifiers::CONTROL),
+        with(KeyCode::Char('y'), KeyModifiers::ALT),
+    ] {
+        app.handle_key(key);
+    }
+    assert_eq!(
+        text(&app),
+        "two\n",
+        "the screen did not put the older kill in place: {}",
+        screen(&app, 60, 14)
+    );
+}
