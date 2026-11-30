@@ -627,3 +627,20 @@ fn given_emacs_keys_when_a_second_kill_is_popped_then_the_screen_shows_the_older
         screen(&app, 60, 14)
     );
 }
+
+#[rstest]
+fn given_emacs_keys_when_a_capital_is_asked_for_then_the_screen_shows_the_word_turned() {
+    let mut app = App::new(Queue::new());
+    app.settings.apply("keys emacs").unwrap();
+    app.handle_key(key(KeyCode::Char('a')));
+    app.paste("one two");
+    // C-a goes to the line's start, M-c capitalises the word there.
+    app.handle_key(with(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    app.handle_key(with(KeyCode::Char('c'), KeyModifiers::ALT));
+    assert_eq!(
+        text(&app),
+        "One two",
+        "the screen did not show the word turned: {}",
+        screen(&app, 60, 14)
+    );
+}
