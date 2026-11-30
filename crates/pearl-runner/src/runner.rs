@@ -226,7 +226,7 @@ impl<P: Provider + Sync> Runner<P> {
 
     /// Give the model hands: a workspace and a sandbox policy for its tools.
     pub fn with_tools(mut self, root: impl AsRef<std::path::Path>, policy: Policy) -> Self {
-        let tools = ToolRegistry::new(root, policy);
+        let tools = ToolRegistry::new(root, policy).with_limit(self.settings.timeout());
         // The log is a file in the workspace more often than not, and it grows
         // while a command runs. Naming it here is what keeps an undo of that
         // command from rewriting the conversation that recorded it.
@@ -937,6 +937,12 @@ impl<P: Provider + Sync> Runner<P> {
                     if let Some(tools) = &mut self.tools {
                         let tools_began = std::time::Instant::now();
                         tools.for_task(id.to_string());
+                        // A shell command cannot be walked away from between
+                        // calls, so the wait asks the row itself whether the
+                        // human still wants it. This is the arming for that
+                        // question, and the reason a cancel reaches inside a
+                        // command rather than waiting for the round to end.
+                        tools.for_row(self.queue.clone(), id);
                         for call in &completion.tool_calls {
                             if call.function.name == FANOUT {
                                 continue;
@@ -1159,7 +1165,13 @@ impl<P: Provider + Sync> Runner<P> {
                         let tools = if s.workspace.as_os_str().is_empty() {
                             None
                         } else {
-                            let tools = ToolRegistry::new(&s.workspace, policy);
+                            let mut tools = ToolRegistry::new(&s.workspace, policy)
+                                .with_limit(settings.timeout());
+                            // A child's command is the human's to take away
+                            // too: cancelling the fan-out settles this child's
+                            // row, and a command it was in the middle of has
+                            // to stop with it, not run on for the bound.
+                            tools.for_row(queue.clone(), s.child);
                             tools.own().add(&s.log);
                             tools.own().add(s.log.with_extension("lock"));
                             for path in own.paths() {

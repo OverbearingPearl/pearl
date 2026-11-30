@@ -5,12 +5,30 @@
 //! policy (so bash is confined). The loop calls `call` with a tool name
 //! and JSON arguments; the result is text the model reads on the next round.
 
+use pearl_core::{NodeState, Queue, TaskId};
 use pearl_provider::ToolSpec;
-use pearl_tools::sandbox::{self, Policy};
+use pearl_tools::sandbox::{self, ConfinedChild, Policy};
 use pearl_tools::{
     EditTool, Ops, Own, ReadTool, SearchTool, Tool, ToolOutput, Workspace, WriteTool,
 };
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+/// Why a wait on a command ended. A command the wait killed is not the same
+/// news as one that ended, and the model reads a different sentence for each.
+///
+/// `still_running` is there because a kill can be refused -- a restricted
+/// machine refuses the signal itself -- and a run that says it stopped a
+/// command that is still going is telling the model something untrue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    /// It ended, with this code where the OS reports one.
+    Code(Option<i32>),
+    /// It ran past the time the human allowed, and was told to stop.
+    OutOfTime { still_running: bool },
+    /// The human took the row away, and it was told to stop.
+    Stopped { still_running: bool },
+}
 
 /// The tools one runner may call, bound to a workspace and a policy.
 pub struct ToolRegistry {
@@ -27,6 +45,13 @@ pub struct ToolRegistry {
     /// A baseline leaves these alone, so an undo of a command cannot rewind
     /// the conversation that recorded it.
     own: Own,
+    /// The row whose calls these are, when a row is running them. A shell
+    /// command is the one thing in a round that cannot be walked away from
+    /// between calls, so the wait asks the row whether it is still wanted.
+    row: Option<(Queue, TaskId)>,
+    /// The longest a command may run, from the human's settings. `None` is a
+    /// launch that asked for no bound.
+    limit: Option<Duration>,
 }
 
 impl ToolRegistry {
@@ -44,6 +69,35 @@ impl ToolRegistry {
             ops,
             task: String::new(),
             own: Own::new(),
+            row: None,
+            limit: None,
+        }
+    }
+
+    /// The longest a shell command may run. A bound is not this tool's
+    /// opinion about a build: it is the human's setting, read here because
+    /// the wait is where a command that never ends has to be given up on.
+    pub fn with_limit(mut self, limit: Option<Duration>) -> Self {
+        self.limit = limit;
+        self
+    }
+
+    /// Name the row whose calls these are, so a shell command running inside
+    /// it can be taken away the same way a round can: by the human pressing
+    /// on the row.
+    pub fn for_row(&mut self, queue: Queue, id: TaskId) {
+        self.row = Some((queue, id));
+    }
+
+    /// Whether the row these calls belong to is still the human's. True when
+    /// the registry belongs to no row at all, which is every caller that is
+    /// not the runner -- there is nothing there for a key to press.
+    fn still_wanted(&self) -> bool {
+        match &self.row {
+            Some((queue, id)) => queue.with_task(*id, |node| {
+                matches!(node.map(|n| n.state), Some(NodeState::Running))
+            }),
+            None => true,
         }
     }
 
@@ -426,8 +480,9 @@ impl ToolRegistry {
             Ok(c) => c,
             Err(e) => return ToolOutput::err(format!("could not spawn: {e}")),
         };
-        match child.wait_code() {
-            Ok(code) => {
+        let ended = self.weigh(&mut child).await;
+        match ended {
+            Ok(Ending::Code(code)) => {
                 let code = code.unwrap_or(0);
                 // A program the loader ended leaves an empty capture and a
                 // number nobody can read. The number stays -- it is the
@@ -442,7 +497,81 @@ impl ToolRegistry {
                     notice: None,
                 }
             }
+            // A command that ran past its bound is a fact about the command,
+            // not a fault of the run: the words say what the bound was, so the
+            // model can ask for less work rather than ask again.
+            Ok(Ending::OutOfTime { still_running }) => {
+                let bound = match self.limit {
+                    Some(limit) => format!("{}s", limit.as_secs()),
+                    None => String::from("its bound"),
+                };
+                ToolOutput::err(format!(
+                    "stopped: the command ran past {bound}{}",
+                    if still_running {
+                        ", and this machine refused to stop it -- it is still running"
+                    } else {
+                        ""
+                    }
+                ))
+            }
+            Ok(Ending::Stopped { .. }) => {
+                ToolOutput::err(String::from("stopped: the human took this task away"))
+            }
             Err(e) => ToolOutput::err(format!("wait failed: {e}")),
+        }
+    }
+
+    /// Wait for the command, asking as it goes whether it is still wanted and
+    /// whether it has run past its bound.
+    ///
+    /// The wait used to be `Child::wait`: a blocking syscall inside an async
+    /// function, so a command that never ended stopped the run and no key
+    /// could take it back. Asking instead of blocking is what makes both
+    /// questions possible -- and the nap grows from a millisecond to
+    /// twenty-five, so a command that answers at once costs one ask and a slow
+    /// one costs forty asks a second rather than a thousand.
+    async fn weigh(&self, child: &mut ConfinedChild) -> std::io::Result<Ending> {
+        let began = Instant::now();
+        let mut nap = Duration::from_millis(1);
+        loop {
+            if let Some(code) = child.poll_code()? {
+                return Ok(Ending::Code(code));
+            }
+            let asked = !self.still_wanted();
+            let over = self.limit.is_some_and(|limit| began.elapsed() >= limit);
+            if !asked && !over {
+                tokio::time::sleep(nap).await;
+                nap = (nap * 2).min(Duration::from_millis(25));
+                continue;
+            }
+            // A kill is asked for, then the exit is waited for -- but only for
+            // a moment. A refused signal must not turn a bound into a hang,
+            // which is the very thing the bound was added to stop.
+            let _ = child.kill();
+            let give_up = Instant::now();
+            while give_up.elapsed() < Duration::from_secs(2) {
+                if child.poll_code()?.is_some() {
+                    return Ok(if asked {
+                        Ending::Stopped {
+                            still_running: false,
+                        }
+                    } else {
+                        Ending::OutOfTime {
+                            still_running: false,
+                        }
+                    });
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            return Ok(if asked {
+                Ending::Stopped {
+                    still_running: true,
+                }
+            } else {
+                Ending::OutOfTime {
+                    still_running: true,
+                }
+            });
         }
     }
 }

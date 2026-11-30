@@ -71,6 +71,19 @@ impl ConfinedChild {
         }
     }
 
+    /// The exit code if the program has ended, and `None` while it runs.
+    ///
+    /// Asking is what makes a wait interruptible: the only other way to know
+    /// is to block until the program decides, which a program that never
+    /// decides never does.
+    pub fn poll_code(&mut self) -> io::Result<Option<Option<i32>>> {
+        match self {
+            Self::Std(c) => c.try_wait().map(|ended| ended.map(|s| s.code())),
+            #[cfg(target_os = "windows")]
+            Self::Win(c) => c.exit_code().map(|code| code.map(|c| Some(c as i32))),
+        }
+    }
+
     /// Wait for exit and return the exit code, where the OS reports one.
     pub fn wait_code(&mut self) -> io::Result<Option<i32>> {
         match self {

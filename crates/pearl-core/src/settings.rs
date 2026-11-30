@@ -110,6 +110,10 @@ struct Knobs {
     /// Pearl does not guess a suite from the files it finds: a guess that runs
     /// the wrong command is worse than none, and the answer is one config line.
     tests: Option<String>,
+    /// How many seconds one shell command may run before it is stopped. Zero
+    /// means no bound, which is what a launch that never says otherwise wants
+    /// from a `cargo build` it started on purpose.
+    timeout: u64,
 }
 
 /// How the human moves. A style owns motion; the product's actions keep their
@@ -173,6 +177,7 @@ impl Settings {
                 fold_model: None,
                 refused: BTreeMap::new(),
                 tests: None,
+                timeout: 600,
             })),
         }
     }
@@ -266,6 +271,19 @@ impl Settings {
 
     pub fn trigger(&self) -> f64 {
         self.knobs().trigger
+    }
+
+    /// How long one shell command may run before it is stopped, or `None`
+    /// when the human asked for no bound.
+    ///
+    /// A command is the one thing in a round that the run cannot walk away
+    /// from: the wait on it used to be a syscall with no bound, so a `cargo
+    /// test` blocked on a lock held the whole run, and the human's cancel was
+    /// only read between rounds. Ten minutes is longer than the slowest build
+    /// this has been used on and shorter than an hour of nothing.
+    pub fn timeout(&self) -> Option<std::time::Duration> {
+        let secs = self.knobs().timeout;
+        (secs > 0).then(|| std::time::Duration::from_secs(secs))
     }
 
     /// How many rounds of tools one stretch of a row is worth.
@@ -431,6 +449,20 @@ impl Settings {
                 k.rounds = n;
                 Ok(format!("rounds {n} to a stretch"))
             }
+            "timeout" => {
+                let n: u64 = value
+                    .parse()
+                    .map_err(|_| "timeout is a number of seconds")?;
+                if n > 86_400 {
+                    return Err(String::from("timeout is at most a day"));
+                }
+                k.timeout = n;
+                Ok(if n == 0 {
+                    String::from("timeout off: a command runs until it ends")
+                } else {
+                    format!("timeout {n}s to a command")
+                })
+            }
             "trigger" => {
                 let f: f64 = value
                     .parse()
@@ -445,7 +477,7 @@ impl Settings {
                 ))
             }
             other => Err(format!(
-                "no setting called {other}: models, add, remove, edit, choose, model, effort, refused, window, trigger, rounds, fold"
+                "no setting called {other}: models, add, remove, edit, choose, model, effort, refused, window, trigger, rounds, timeout, fold"
             )),
         }
     }
