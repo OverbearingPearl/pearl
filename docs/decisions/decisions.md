@@ -53,4 +53,5 @@
 | 0052 | [Why the usage report asks the terminal nothing](0052-why-the-usage-report-asks-the-terminal-nothing.md) |  |
 | 0053 | [Why a story is written with a macro](0053-why-a-story-is-written-with-a-macro.md) |  |
 | 0054 | [Why the family's crates live in repositories of their own](0054-why-the-family-s-crates-live-in-repositories-of-their-own.md) |  |
+| 0055 | [Why a run may bind a loopback port](0055-why-a-run-may-bind-a-loopback-port.md) |  |
 
