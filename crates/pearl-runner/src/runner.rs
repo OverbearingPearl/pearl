@@ -1127,10 +1127,14 @@ impl<P: Provider + Sync> Runner<P> {
     /// put it. A task taken away, finished or failed while the question stands
     /// ends the wait -- a question nobody can answer is not a reason to hang.
     async fn wait_for_human(&mut self, id: TaskId, question: &str) -> String {
+        // The line is written while the row is still running: a note is only
+        // kept on a running row, and asking first put the row in the state
+        // that refused it -- so the one line that said the loop was waiting on
+        // a human was the one line that never landed.
+        let _ = self.queue.note(id, "waiting for you");
         if let Err(e) = self.queue.ask(id, question) {
             return format!("ask: {e}");
         }
-        let _ = self.queue.note(id, "waiting for you");
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             if self.halted(id) {
@@ -1170,11 +1174,18 @@ impl<P: Provider + Sync> Runner<P> {
     }
 
     /// Whether the human has taken this task away from the runner.
+    ///
+    /// Waiting on an answer is the runner's own work, not the human's: the row
+    /// it asked the question on is the row it is holding. Read as a cancel,
+    /// the wait ended on its first poll -- a fifth of a second, less time than
+    /// it takes to read a question -- and the answer that came later arrived
+    /// at a row no loop was standing on. The human answered, the row said it
+    /// was running, and the round never moved again.
     fn halted(&self, id: TaskId) -> bool {
-        self.queue
-            .get(id)
-            .map(|node| node.state != NodeState::Running)
-            .unwrap_or(true)
+        !matches!(
+            self.queue.get(id).map(|node| node.state),
+            Some(NodeState::Running | NodeState::AwaitingInput)
+        )
     }
 
     /// A side question: ask the model against the log as read-only
