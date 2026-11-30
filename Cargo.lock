@@ -1630,7 +1630,7 @@ dependencies = [
 [[package]]
 name = "pearl-text"
 version = "0.1.0"
-source = "git+https://github.com/OverbearingPearl/pearl-text.git#9123e544432526bb2058f99d26ea4a8fb68cf13d"
+source = "git+https://github.com/OverbearingPearl/pearl-text.git#10edd54e78e62c0ae41e0d581c665e8be8bb42e4"
 
 [[package]]
 name = "pearl-tools"

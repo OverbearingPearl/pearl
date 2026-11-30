@@ -577,6 +577,13 @@ pub enum Mode {
 pub struct Input {
     pub kind: InputKind,
     pub draft: Buffer,
+    /// The words the draft's last kill took out, waiting for `C-y`.
+    ///
+    /// It belongs to the draft rather than to the keystroke: a kill and the
+    /// yank that puts it back are two keypresses, and the string has to
+    /// outlive the first. `pearl_text::plain_handle` is given it, and the
+    /// editors keep their own.
+    pub killed: String,
     /// Whether the caret is in the draft. A draft that loses the caret keeps
     /// its words and its rows: `Tab` takes the keys to the work and brings
     /// them back without asking the human to write it twice.
@@ -588,6 +595,7 @@ impl Input {
         Self {
             kind,
             draft: Buffer::new(text),
+            killed: String::new(),
             focused: true,
         }
     }
@@ -1867,7 +1875,9 @@ impl App {
             return;
         };
         let outcome = match style {
-            Keys::Plain => pearl_text::plain_handle(key, &mut input.draft, &map),
+            Keys::Plain => {
+                pearl_text::plain_handle(key, &mut input.draft, &map, &mut input.killed)
+            }
             Keys::Emacs => self.emacs.handle(key, &mut input.draft, &map),
             Keys::Vim => self.vim.handle(key, &mut input.draft, &map),
         };
