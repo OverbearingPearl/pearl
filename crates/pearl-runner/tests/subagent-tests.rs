@@ -2,10 +2,10 @@
 //! back as queue events while the human keeps one focus. Each story fails
 //! without the fan-out it names.
 
-use pearl_core::{NodeState, Queue, Settings};
+use pearl_core::{Gauge, NodeState, Queue, Settings};
 use pearl_log::Store;
 use pearl_provider::{
-    Completion, CompletionRequest, Function, Provider, ProviderError, Role, ToolCall,
+    Completion, CompletionRequest, Function, Provider, ProviderError, Role, ToolCall, Usage,
 };
 use pearl_tools::sandbox::Policy;
 use pearl_runner::{Runner, ToolRegistry};
@@ -137,6 +137,61 @@ async fn given_a_child_when_it_answers_then_its_own_log_carries_what_the_round_c
             .any(|e| e.role == pearl_log::Role::Bill && e.task.as_deref()
                 == Some(spawned[0].child.to_string().as_str())),
         "the child's bill was written into the parent's log"
+    );
+}
+
+/// Every round is billed the same way: what the endpoint served from cache is
+/// part of the bill. A child's prompt is charged at the same price as its
+/// parent's, so the saving has to reach the child's row and the directory's
+/// reading, not stop at the gauge's memory.
+struct Serving;
+
+impl Provider for Serving {
+    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        Ok(Completion {
+            content: "part done".into(),
+            reasoning: None,
+            model: "mock".into(),
+            tool_calls: vec![],
+            usage: Usage {
+                prompt_tokens: 1000,
+                completion_tokens: 5,
+                cached_tokens: 900,
+            },
+        })
+    }
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_child_round_the_endpoint_served_from_cache_when_it_is_billed_then_the_row_keeps_the_saving(
+) {
+    let dir = TempDir::new().unwrap();
+    let gauge = Gauge::new();
+    let store = Store::open(dir.path().join("parent.jsonl")).unwrap();
+    let mut a = Runner::new(Queue::new(), Serving, store, "mock").with_gauge(gauge.clone());
+    let (parent, _) = a.queue.append("the big task");
+    a.queue.start(parent).unwrap();
+    let spawned = a.spawn(parent, &["part A"]).unwrap();
+    a.run_children(&spawned).await.unwrap();
+
+    let cost = a.queue.get(spawned[0].child).unwrap().cost;
+    assert_eq!(
+        cost.cached,
+        900,
+        "the child's row says its whole prompt was new, so the fan-out \
+         reads as the most expensive thing in the window: {}",
+        cost.describe()
+    );
+    assert!(
+        cost.describe().contains("↑100+900"),
+        "the row does not carry the split it was billed on: {}",
+        cost.describe()
+    );
+    assert!(
+        gauge.cost().describe().contains("↑100+900"),
+        "the directory's bill counts the child's prompt as all new: {}",
+        gauge.cost().describe()
     );
 }
 

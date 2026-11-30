@@ -1218,11 +1218,13 @@ impl<P: Provider + Sync> Runner<P> {
         let began = std::time::Instant::now();
         let completion = self.provider.complete(request).await?;
         // A side question enters no task and no log, but it is still billed.
-        self.gauge.charge(pearl_core::Cost::round(
+        let mut cost = pearl_core::Cost::round(
             completion.usage.prompt_tokens,
             completion.usage.completion_tokens,
             began.elapsed().as_millis() as u64,
-        ));
+        );
+        cost.cached = completion.usage.cached_tokens;
+        self.gauge.charge(cost);
         Ok(completion.content)
     }
 
@@ -1635,11 +1637,16 @@ async fn run_child<P: Provider>(
             .complete(request)
             .await
             .map_err(|e| e.to_string())?;
-        let cost = pearl_core::Cost::round(
+        let mut cost = pearl_core::Cost::round(
             completion.usage.prompt_tokens,
             completion.usage.completion_tokens,
             began.elapsed().as_millis() as u64,
         );
+        // What the endpoint served from its cache is half of what the round
+        // cost. A child's row is read in the same window as its parent's, and
+        // a bill that forgets the saving makes the fan-out the expensive part
+        // of the night when it was the cheap one.
+        cost.cached = completion.usage.cached_tokens;
         let added = read.map(|was| completion.usage.prompt_tokens.saturating_sub(was));
         read = Some(completion.usage.prompt_tokens);
         let root = tools.as_ref().map(|tools| tools.root().to_path_buf());
