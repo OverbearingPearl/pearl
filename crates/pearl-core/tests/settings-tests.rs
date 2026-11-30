@@ -419,3 +419,25 @@ fn given_a_ceiling_in_force_when_the_window_line_is_read_then_the_reply_names_th
         "the reply must not promise a fold point the ceiling overrules: {said}"
     );
 }
+
+#[rstest]
+fn given_a_budget_named_when_the_config_is_saved_then_it_comes_back() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("config");
+    let s = Settings::new("deepseek-chat");
+    s.apply("budget 600000").unwrap();
+    s.save(&path).unwrap();
+
+    let back = Settings::new("deepseek-chat");
+    back.load(&path).unwrap();
+    assert_eq!(back.budget(), 600_000);
+    assert_eq!(Settings::new("deepseek-chat").budget(), 0, "the default is off");
+}
+
+#[rstest]
+fn given_a_budget_named_off_when_it_is_named_then_the_stretch_runs_to_its_rounds() {
+    let s = Settings::new("deepseek-chat");
+    s.apply("budget 600000").unwrap();
+    s.apply("budget 0").unwrap();
+    assert_eq!(s.budget(), 0, "`0` turned the budget off");
+}

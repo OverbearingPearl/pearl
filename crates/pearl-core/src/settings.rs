@@ -97,6 +97,12 @@ struct Knobs {
     /// the only thing between a task and a full window; folding bounds the
     /// prompt now, so this is about the human's patience and the bill.
     rounds: usize,
+    /// The most upstream tokens one stretch may bill before it stops and
+    /// asks for another. Rounds bound the model's patience; this bounds the
+    /// bill -- a round re-sends the conversation, so a row of many small
+    /// rounds can spend a window of tokens inside its round count. Zero is
+    /// off, which is what a human who never asked for a wall wants.
+    budget: u32,
     keys: Keys,
     /// A dialect the human stated, overriding the house's. None means read it
     /// off the endpoint, which is right until the endpoint proves otherwise.
@@ -180,6 +186,7 @@ impl Settings {
                 trigger: 0.375,
                 ceiling: None,
                 rounds: 64,
+                budget: 0,
                 keys: Keys::Plain,
                 dialect: None,
                 launch_house: String::from("deepseek"),
@@ -298,6 +305,11 @@ impl Settings {
     /// How many rounds of tools one stretch of a row is worth.
     pub fn rounds(&self) -> usize {
         self.knobs().rounds
+    }
+
+    /// The most upstream tokens one stretch may bill, or `0` for no bound.
+    pub fn budget(&self) -> u32 {
+        self.knobs().budget
     }
 
     /// The prompt size at which the oldest messages fold into a summary: the
@@ -464,6 +476,18 @@ impl Settings {
                 k.rounds = n;
                 Ok(format!("rounds {n} to a stretch"))
             }
+            "budget" => {
+                let n: u32 = value.parse().map_err(|_| "budget is a number of tokens")?;
+                if n > 100_000_000 {
+                    return Err(String::from("budget is at most 100M tokens"));
+                }
+                k.budget = n;
+                Ok(if n == 0 {
+                    String::from("budget off: a stretch runs to its rounds")
+                } else {
+                    format!("budget {}, one stretch's bill", crate::tokens(n))
+                })
+            }
             "timeout" => {
                 let n: u64 = value
                     .parse()
@@ -506,7 +530,7 @@ impl Settings {
                 Ok(format!("ceiling {n}, folds at {}", Self::fold_point_of(&k)))
             }
             other => Err(format!(
-                "no setting called {other}: models, add, remove, edit, choose, model, effort, refused, window, trigger, ceiling, rounds, timeout, fold"
+                "no setting called {other}: models, add, remove, edit, choose, model, effort, refused, window, trigger, ceiling, rounds, budget, timeout, fold"
             )),
         }
     }
@@ -838,6 +862,9 @@ impl Settings {
             lines.push(format!("ceiling {c}"));
         }
         lines.push(format!("rounds {}", k.rounds));
+        if k.budget > 0 {
+            lines.push(format!("budget {}", k.budget));
+        }
         lines.push(format!("keys {}", k.keys.as_str()));
         if let Some(m) = &k.fold_model {
             lines.push(format!("fold {m}"));

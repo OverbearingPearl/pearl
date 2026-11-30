@@ -47,6 +47,20 @@ fn out_of_rounds(rounds: usize) -> String {
     )
 }
 
+/// What a row is told when its stretch's bill reaches its budget. The same
+/// shape as out_of_rounds: what happened, what it cost, and the key that
+/// goes on. The bill is the stretch's own -- a row the human resumed was
+/// born billed, and the rounds before the hold are not this stretch's debt.
+fn out_of_budget(rounds: usize, paid: u32, budget: u32) -> String {
+    format!(
+        "stopped after {rounds} rounds having billed {} up, at the stretch's budget of {} -- \
+         space gives it another {}",
+        pearl_core::tokens(paid),
+        pearl_core::tokens(budget),
+        pearl_core::tokens(budget),
+    )
+}
+
 /// What a child's row says when its rounds run out. The same key goes on:
 /// unlike a row of the human's, a child has a copy of the trunk and a log of
 /// its own still standing, and the key picks both up rather than starting it
@@ -937,6 +951,10 @@ impl<P: Provider + Sync> Runner<P> {
         let specs = self.all_specs();
 
         let mut rounds = 0;
+        // The stretch's bill starts from what the row had paid when it began:
+        // a row the human resumed was born billed, and the rounds before the
+        // hold are not this stretch's debt.
+        let spend_at = self.queue.get(id).map(|n| n.cost.up).unwrap_or(0);
         // How many rounds in a row have asked for exactly one read. A run of
         // them is a task reading instead of working, and the loop says so in
         // the round's own answer rather than letting it stay silent.
@@ -978,6 +996,24 @@ impl<P: Provider + Sync> Runner<P> {
                 self.queue.note(id, out_of_rounds(self.settings.rounds()))?;
                 self.queue.hold(id, "")?;
                 return Ok(Some(id));
+            }
+            let budget = self.settings.budget();
+            if budget > 0 {
+                // The bill, not the clock: a round re-sends the conversation,
+                // so a row of small rounds can spend a window of tokens
+                // inside its round count. The bill read here is the one the
+                // last round's answer earned -- the round in flight has not
+                // been asked for yet.
+                let paid = self
+                    .queue
+                    .get(id)
+                    .map(|n| n.cost.up.saturating_sub(spend_at))
+                    .unwrap_or(0);
+                if paid >= budget {
+                    self.queue.note(id, out_of_budget(rounds, paid, budget))?;
+                    self.queue.hold(id, "")?;
+                    return Ok(Some(id));
+                }
             }
             // What the human said while the last round was running lands here,
             // at the boundary between rounds and never mid-token: the round is
