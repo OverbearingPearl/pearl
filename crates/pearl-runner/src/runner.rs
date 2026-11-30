@@ -177,6 +177,11 @@ pub struct Runner<P: Provider> {
     /// a fact about the row's spend, said once per window rather than once
     /// per round, so a long row carries the fact without burying its report.
     spend_told: std::collections::HashMap<TaskId, u32>,
+    /// Whether a fold is waiting for the bill that prices its rewrite. The
+    /// fold's own notice speaks in the meter's estimate; the rewrite's cost
+    /// is only known once the endpoint has billed the first request after
+    /// it, so the fold leaves this flag and the bill settles the debt.
+    fold_owed: bool,
 }
 
 /// How many of the newest tool outputs a request carries whole. They are the
@@ -208,6 +213,7 @@ impl<P: Provider + Sync> Runner<P> {
             ceiling: None,
             stubbed: std::cell::Cell::new(0),
             spend_told: std::collections::HashMap::new(),
+            fold_owed: false,
             meter: Meter::new(),
         }
     }
@@ -521,6 +527,7 @@ impl<P: Provider + Sync> Runner<P> {
         // The next request reads the folded conversation from its start, so
         // none of it was billed to this task before the fold took it away.
         self.read = None;
+        self.fold_owed = true;
         let after = self.meter.total(
             self.view_for_task()?
                 .iter()
@@ -629,6 +636,7 @@ impl<P: Provider + Sync> Runner<P> {
         self.queue.charge(id, bill);
         self.gauge.charge(cost);
         self.tell_the_spend(id);
+        self.tell_the_rewrite(id, cost);
         // The same basis the view is weighed on, calls included: a meter
         // calibrated on the prose alone would learn a weight inflated by
         // everything it could not see, and then count the calls twice.
@@ -680,6 +688,35 @@ impl<P: Provider + Sync> Runner<P> {
                 pearl_core::tokens(node.cost.up),
                 windows,
                 if windows == 1 { "" } else { "s" },
+            ),
+        );
+    }
+
+    /// Tell the human what the endpoint billed for a fold's rewrite.
+    ///
+    /// A fold rewrites the head of the conversation, and the endpoint's cache
+    /// is a promise about prefixes: nothing after a rewritten head can hit,
+    /// so the first request after a fold is billed the whole conversation at
+    /// full price. The fold's own notice speaks in the meter's estimate; this
+    /// speaks in the provider's own bill -- the number a human needs to judge
+    /// whether a wider window, which carries the same history at cache price,
+    /// would have been the cheaper shape.
+    fn tell_the_rewrite(&mut self, id: TaskId, round: pearl_core::Cost) {
+        if !std::mem::take(&mut self.fold_owed) {
+            return;
+        }
+        let full = round.up.saturating_sub(round.cached.min(round.up));
+        if full == 0 {
+            return;
+        }
+        let rounds = self.queue.get(id).map(|n| n.cost.rounds).unwrap_or(0);
+        let _ = self.queue.notice(
+            id,
+            rounds as usize,
+            format!(
+                "fold: the rewrite was billed {} full price -- a wider window \
+                 carries the same history at cache price",
+                pearl_core::tokens(full),
             ),
         );
     }

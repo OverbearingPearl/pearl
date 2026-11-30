@@ -542,3 +542,65 @@ async fn given_a_cheaper_model_named_for_the_fold_when_the_history_folds_then_th
         "the work followed the fold to the cheap model: {asked:?}"
     );
 }
+
+// A fold rewrites the head of the conversation, and the endpoint's cache is a
+// promise about prefixes: the first request after a fold is billed the whole
+// conversation at full price. On the log this was read from, two folds cost
+// 92k and 156k full price -- a tenth of all the full-price spend, for six
+// folds -- and no line ever said so.
+#[rstest]
+#[tokio::test]
+async fn given_a_task_that_folds_its_own_rounds_when_the_next_request_is_billed_then_the_row_says_what_the_rewrite_cost()
+ {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let provider = Rounder {
+        requested: Mutex::new(Vec::new()),
+        left: Mutex::new(8),
+    };
+    let mut runner = Runner::new(Queue::new(), provider, store, "mock")
+        .with_fold(tight())
+        .with_settings(small_window())
+        .with_tools(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+    let (id, _) = runner.queue.append("one long task");
+
+    runner.run().await.unwrap();
+
+    assert!(runner.provider().folds() >= 1, "the task never folded");
+    let notices = runner.queue.get(id).unwrap().notices;
+    let said = notices
+        .iter()
+        .find(|n| n.contains("fold: the rewrite was billed"))
+        .expect("a fold was billed and the row said nothing of it");
+    assert!(
+        said.contains("4.0k full price"),
+        "the notice does not say the price in the provider's own bill: {said:?}"
+    );
+    assert!(
+        said.contains("a wider window carries the same history at cache price"),
+        "the notice names a cost but not the shape that avoids it: {said:?}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_task_that_never_folded_when_it_settles_then_no_rewrite_price_is_named()
+ {
+    let dir = TempDir::new().unwrap();
+    let store = seed(&dir, 1);
+    let mut runner = Runner::new(Queue::new(), Recorder::new(), store, "mock")
+        .with_fold(tight())
+        .with_settings(small_window());
+    let (id, _) = runner.queue.append("a small task");
+
+    runner.run().await.unwrap();
+
+    assert_eq!(runner.provider().folds(), 0);
+    let notices = runner.queue.get(id).unwrap().notices;
+    assert!(
+        notices
+            .iter()
+            .all(|n| !n.contains("fold: the rewrite was billed")),
+        "a task that never folded was billed for a rewrite: {notices:?}"
+    );
+}
