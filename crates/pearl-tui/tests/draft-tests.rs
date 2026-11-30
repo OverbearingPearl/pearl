@@ -543,3 +543,35 @@ fn given_vim_keys_when_two_lines_are_marked_then_the_screen_names_both_and_d_tak
         "the marked lines were not taken whole"
     );
 }
+
+#[test]
+fn given_vim_keys_when_a_line_is_copied_and_put_back_then_the_screen_shows_it_twice() {
+    let mut app = App::new(Queue::new());
+    app.settings.apply("keys vim").unwrap();
+    app.handle_key(key(KeyCode::Char('a')));
+    typing(&mut app, "one");
+    // The caret at the end of the line is where a line put back inside the
+    // line would show: the words would join instead of opening a line.
+    app.handle_key(key(KeyCode::Esc));
+    app.handle_key(key(KeyCode::Char('$')));
+    app.handle_key(key(KeyCode::Char('y')));
+    app.handle_key(key(KeyCode::Char('y')));
+    let before = one_lines(&app);
+    assert_eq!(before, 1, "the draft did not start with one line");
+
+    app.handle_key(key(KeyCode::Char('p')));
+    assert_eq!(
+        one_lines(&app),
+        2,
+        "the copied line was not drawn on a line of its own:\n{}",
+        screen(&app, 60, 14)
+    );
+}
+
+/// How many rows of the draft say `one`.
+fn one_lines(app: &App) -> usize {
+    screen(app, 60, 14)
+        .lines()
+        .filter(|line| line.contains("one"))
+        .count()
+}
