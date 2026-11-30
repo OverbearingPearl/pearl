@@ -1626,10 +1626,25 @@ impl Tree {
     }
 
     fn unnarrow(&mut self) {
+        let left = self.scope;
         self.scope = match self.scope {
             Some(id) => self.nodes.get(&id).and_then(|n| n.parent),
             None => None,
         };
+        // The row the human stepped out of is a row of the level they stepped
+        // out onto, so it is where the cursor belongs when it is standing
+        // nowhere. Stepping into a topic with nothing in it left the cursor on
+        // no row at all -- there was no part to stand on -- and stepping back
+        // out kept it that way: the level was drawn, no row was lit, and every
+        // key answered "nothing is focused". A focus inside the topic was a
+        // row already, and the level above draws it stepped in, so it stays
+        // where the human put it.
+        let stands = self
+            .focus
+            .is_some_and(|f| self.view().iter().any(|n| n.id == f));
+        if !stands {
+            self.focus = left.filter(|id| self.nodes.contains_key(id));
+        }
     }
 
     /// Which topic each task sits under, by id: the nearest ancestor that is

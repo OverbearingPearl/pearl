@@ -1166,6 +1166,46 @@ fn given_a_topic_dropped_while_the_human_is_inside_its_part_then_the_list_goes_b
 }
 
 #[rstest]
+fn given_a_topic_with_no_parts_entered_and_left_again_then_the_cursor_stands_on_the_topic() {
+    let q = Queue::new();
+    let (topic, _) = q.topic("parser").unwrap();
+    q.append("read the notes");
+    q.narrow(topic).unwrap();
+    assert_eq!(
+        q.focus(),
+        None,
+        "a topic with nothing in it has no part to stand on"
+    );
+
+    q.unnarrow();
+
+    assert_eq!(q.scope(), None);
+    assert_eq!(
+        q.focus(),
+        Some(topic),
+        "the level above draws the topic, and the cursor was left on no row at all"
+    );
+}
+
+#[rstest]
+fn given_a_part_being_read_when_the_human_steps_back_out_then_the_cursor_stays_on_the_part() {
+    let q = Queue::new();
+    let (topic, _) = q.topic("parser").unwrap();
+    let (lexer, _) = q.add_child(topic, "write the lexer").unwrap();
+    q.add_child(topic, "write the errors").unwrap();
+    q.narrow(topic).unwrap();
+    q.focus_on(lexer).unwrap();
+
+    q.unnarrow();
+
+    assert_eq!(
+        q.focus(),
+        Some(lexer),
+        "the part is drawn stepped in on the level above, so it is still a row"
+    );
+}
+
+#[rstest]
 fn given_a_part_in_the_hand_when_its_topic_is_dissolved_then_the_hand_still_has_a_place_to_go_back_to()
  {
     let q = Queue::new();
