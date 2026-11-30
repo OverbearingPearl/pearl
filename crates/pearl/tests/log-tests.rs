@@ -287,6 +287,39 @@ fn given_a_new_conversation_when_the_ground_is_written_then_the_model_is_told_it
     );
 }
 
+// One round is one request, and a request carries the whole conversation
+// again. A log of 655 rounds measured while this was being written had 225
+// rounds that carried exactly one tool call, and most of those calls were
+// reads of a file the previous round had already told the model it needed.
+// Merging the runs of inspection-only rounds that could have been one round
+// was 47% of the prompt: 18.4M tokens on a run that cost 39.3M. The model
+// cannot be blamed for asking one at a time -- nothing in the conversation
+// says what a round costs -- so the ground says it.
+#[rstest]
+fn given_a_message_that_needs_two_files_when_the_ground_is_written_then_the_model_is_told_to_ask_for_both_at_once()
+ {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("ground.jsonl");
+    let store = pearl::log(&path, false).unwrap();
+    let root = dir.path().join("work");
+    std::fs::create_dir_all(&root).unwrap();
+
+    pearl::ground(&store, &root, pearl::RUNNER_POLICY).unwrap();
+
+    let said = store
+        .read()
+        .unwrap()
+        .iter()
+        .find(|e| e.content.starts_with("You work inside"))
+        .map(|e| e.content.clone())
+        .expect("the conversation does not say where the work stands");
+    assert!(
+        said.contains("in one message") && said.contains("one round"),
+        "the model is not told that the reads it already knows it needs \
+         belong in one round: {said}"
+    );
+}
+
 #[rstest]
 fn given_a_conversation_that_already_says_the_ground_when_it_is_written_again_then_nothing_is_added()
  {

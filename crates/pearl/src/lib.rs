@@ -270,6 +270,9 @@ fn ground_words(root: &std::path::Path, policy: Policy) -> String {
          found comes back. What it changes lands in this tree as one undo when it \
          settles; a file you changed meanwhile is refused rather than overwritten.\
          \n\n\
+         Every round sends this conversation again, so the reads you already \
+         know you need belong in one message: three asked for together cost \
+         one round, three asked one at a time cost three.\n\n\
          The human's message is the whole task. Answer it, and stop. A message that \
          asks for no work -- a greeting, a question about this window -- is answered \
          in words, in one round, with no tool called. read, search and bash are for \
