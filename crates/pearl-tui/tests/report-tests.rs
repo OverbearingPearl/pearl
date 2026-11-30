@@ -6,7 +6,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use pearl_core::Queue;
-use pearl_tui::{App, render_to_string, screen};
+use pearl_tui::{App, italic_words, render_to_string, screen};
 use ratatui::style::Color;
 use rstest::rstest;
 
@@ -739,6 +739,50 @@ fn given_a_finished_answer_when_the_report_is_read_then_it_is_the_terminals_own_
             .any(|l| l.spans.iter().any(|s| s.style.fg == Some(Color::Gray))),
         "the report still paints something in the answer's old grey"
     );
+}
+
+/// A finished task whose reply is `reply`, held by the app that draws it, so a
+/// story can ask what the surface made of the marks in it.
+fn report_app(reply: &str) -> App {
+    App::new(finished(reply))
+}
+
+#[rstest]
+fn given_two_paths_in_a_report_when_it_is_drawn_then_the_marks_inside_them_emphasise_nothing() {
+    // The first `_` of `my_file.rs` used to pair with the first `_` of
+    // `other_file.rs`, so the pane drew `file.rs and other` in italic: a
+    // sentence the answer never wrote, in a voice it never chose.
+    let app = report_app("rewrote my_file.rs and other_file.rs");
+    assert_eq!(
+        italic_words(&app, 90, 24),
+        Vec::<String>::new(),
+        "a name was read as an emphasis"
+    );
+}
+
+#[rstest]
+fn given_a_word_between_marks_when_the_report_is_drawn_then_the_word_is_emphasised() {
+    let app = report_app("the _parts_ come with it, and *these* too");
+    assert_eq!(italic_words(&app, 90, 24), vec!["parts", "these"]);
+}
+
+#[rstest]
+fn given_a_report_written_in_chinese_when_a_word_is_marked_then_it_is_still_emphasised() {
+    // A language written without spaces has no gap to stand at the edge of,
+    // and a rule that asked for whitespace on the far side of the mark would
+    // have made emphasis a feature of English only.
+    let app = report_app("这是_重点_，也是*要点*。");
+    assert_eq!(italic_words(&app, 90, 24), vec!["重点", "要点"]);
+}
+
+#[rstest]
+fn given_a_mark_that_ends_a_sentence_when_the_report_is_drawn_then_it_closes_where_it_was_written()
+{
+    // `_note_.` closes on the full stop, not on the next underscore of the
+    // paragraph: an emphasis that runs to the end of the line is a claim the
+    // answer made nowhere.
+    let app = report_app("see _note_. and (see _this_)");
+    assert_eq!(italic_words(&app, 90, 24), vec!["note", "this"]);
 }
 
 /// One task that ran three rounds: a short act, one written over several lines

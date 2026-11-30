@@ -43,6 +43,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::Terminal;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
 
 /// The address stage's two examples, whole: a remote house and this machine.
 /// The scheme and the path are drawn as furniture and the base between them
@@ -107,6 +108,43 @@ pub fn row_style(
         ratatui::style::Color::Reset,
         ratatui::style::Modifier::empty(),
     )
+}
+
+/// The words the surface drew in italic, in reading order, so a story can say
+/// what it made of a paragraph's marks. A run of italic cells is a word and a
+/// blank ends it, which is what an emphasis is between its two marks.
+pub fn italic_words(app: &App, width: u16, height: u16) -> Vec<String> {
+    let mut terminal = test_terminal(width, height);
+    terminal.draw(|frame| draw(app, frame)).expect("draw");
+    let buffer = terminal.backend().buffer().clone();
+    let mut out: Vec<String> = Vec::new();
+    let mut word = String::new();
+    for y in 0..height {
+        for x in 0..width {
+            let cell = &buffer[(x, y)];
+            // The second cell of a wide character is a space the terminal
+            // never draws, so it neither ends a word nor adds one: the words
+            // of a language written in wide characters would otherwise be one
+            // letter each.
+            let wide = x > 0 && buffer[(x - 1, y)].symbol().width() == 2;
+            if wide {
+                continue;
+            }
+            let italic = cell.modifier.contains(ratatui::style::Modifier::ITALIC);
+            let symbol = cell.symbol();
+            if italic && symbol != " " {
+                word.push_str(symbol);
+                continue;
+            }
+            if !word.is_empty() {
+                out.push(std::mem::take(&mut word));
+            }
+        }
+    }
+    if !word.is_empty() {
+        out.push(word);
+    }
+    out
 }
 
 /// Every cell's two colours on a drawn frame, so a story can prove the

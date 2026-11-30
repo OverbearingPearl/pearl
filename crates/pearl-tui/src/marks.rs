@@ -225,6 +225,52 @@ fn indent(
     out
 }
 
+/// Whether a character is part of a name rather than of prose.
+///
+/// A report is not only sentences: `my_file.rs` and `src/lib.rs` are names,
+/// and the marks inside them belong to the name, not to the answer. A name is
+/// a run of letters, digits, and the punctuation that joins them up. Only
+/// ASCII letters count, so that a word of a language written without spaces
+/// still ends where the mark begins.
+fn in_a_name(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '/' | '-' | '\\')
+}
+
+/// Whether the mark that starts `from` opens an emphasis.
+///
+/// It has to stand at the edge of a word -- the line begins there, or the
+/// character before it is not part of a name -- and a word has to follow it
+/// rather than a space, and rather than the same mark twice over. Without
+/// this, `my_file.rs and other_file.rs` read as one emphasised run of
+/// `file.rs and other`, which is a sentence the answer never wrote.
+fn opens(before: Option<char>, mark: char, from: &str) -> bool {
+    !before.is_some_and(in_a_name)
+        && from
+            .chars()
+            .next()
+            .is_some_and(|c| !c.is_whitespace() && c != mark)
+}
+
+/// Where the mark that opened an emphasis closes it.
+///
+/// The first mark of its kind is not always the partner: `_a_b_` has its
+/// closer three characters later. The search walks the marks until it finds
+/// one at the edge of a word, so a closer inside a name is passed over rather
+/// than mistaken for the end.
+fn closes(text: &str, mark: char) -> Option<usize> {
+    let mut at = 0;
+    while let Some(found) = text[at..].find(mark) {
+        let end = at + found;
+        let before = text[..end].chars().next_back();
+        let after = text[end + mark.len_utf8()..].chars().next();
+        if before.is_some_and(|c| !c.is_whitespace()) && !after.is_some_and(in_a_name) {
+            return Some(end);
+        }
+        at = end + mark.len_utf8();
+    }
+    None
+}
+
 /// The marks inside a paragraph: strong, emphasised, code, and a link.
 ///
 /// The span that opens a mark is the span that closes it. A mark without its
@@ -239,6 +285,9 @@ fn inline(text: &str, body: Style) -> Vec<Span<'static>> {
     let mut plain = String::new();
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
+        // What the line has already printed, so a mark can tell the edge of a
+        // word from the inside of one.
+        let before = text[..text.len() - rest.len()].chars().next_back();
         let mut handled: Option<(String, Style, &str)> = None;
         if let Some(after) = rest.strip_prefix("**") {
             if let Some(end) = after.find("**") {
@@ -266,8 +315,8 @@ fn inline(text: &str, body: Style) -> Vec<Span<'static>> {
             };
             if let Some(mark) = opener {
                 let after = &rest[1..];
-                if let Some(end) = after.find(mark) {
-                    if end > 0 {
+                if opens(before, mark, after) {
+                    if let Some(end) = closes(after, mark) {
                         handled = Some((
                             after[..end].to_string(),
                             body.add_modifier(Modifier::ITALIC),
