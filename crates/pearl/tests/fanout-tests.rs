@@ -290,3 +290,125 @@ async fn given_a_child_stopped_before_its_answer_when_space_is_pressed_on_its_ro
     );
     drop(serving);
 }
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_a_child_stopped_before_its_answer_when_the_product_is_opened_again_then_space_still_goes_on()
+ {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use pearl_tui::App;
+
+    // The first launch: the person places a request, the parent splits it,
+    // the child spends its rounds and stops where it stands.
+    let dir = TempDir::new().unwrap();
+    let log = dir.path().join("log.jsonl");
+    let queue = Queue::new();
+    let store = Store::open(&log).unwrap();
+    let watching = pearl::watch_queue(queue.clone(), store.clone());
+    let mut app = App::new(queue.clone());
+    let mut runner = Runner::new(
+        queue.clone(),
+        Tired {
+            seen: AtomicUsize::new(0),
+            answer_at: Settings::new("mock").rounds() + 1,
+        },
+        store.clone(),
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (stop, stop_rx) = tokio::sync::watch::channel(false);
+    let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
+
+    app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+    for c in "split the work".chars() {
+        app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let parent = queue.view().first().expect("nothing was placed").id;
+    let child = {
+        let mut found = None;
+        for _ in 0..2_000 {
+            if let Some(first) = queue.get(parent).and_then(|n| n.children.first().copied()) {
+                found = Some(first);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        found.expect("the parent never asked for a child")
+    };
+    until(&queue, child, pearl_core::NodeState::Paused).await;
+    // The parent's own line finishes after the fan-in, and the watcher writes
+    // the list on its next look: give it that look, so the record on disk is
+    // the list as the person left it rather than a list mid-round.
+    until(&queue, parent, pearl_core::NodeState::Done).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    // The person walks away. The record on disk is what the next launch has:
+    // the list as it stood, and the child's own log and copy beside it.
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    watching.abort();
+    let _ = watching.await;
+    let _ = stop.send(true);
+    let _ = serving.await;
+    drop(app);
+    drop(queue);
+    drop(store);
+
+    // The next launch: the list comes back from the log, and the stopped
+    // child is still a stopped child, with its work on disk.
+    let store = Store::open(&log).unwrap();
+    let queue = Queue::new();
+    pearl::restore_queue(&store, &queue).unwrap();
+    let back = queue
+        .view()
+        .into_iter()
+        .find(|n| n.id == child)
+        .expect("the child did not come back");
+    assert_eq!(
+        back.state,
+        pearl_core::NodeState::Paused,
+        "the stopped child did not come back stopped"
+    );
+    // The copy sits beside the trunk, not in it, so the child's own copy does
+    // not carry the copies: the runner names it.
+    let copy = pearl_runner::spawn::child_copy(dir.path(), child);
+    assert!(
+        copy.join("work.txt").exists(),
+        "the child's copy did not outlive the launch"
+    );
+
+    // What the person does: space on the row they left stopped.
+    let mut app = App::new(queue.clone());
+    queue.focus_on(child).unwrap();
+    let mut runner = Runner::new(
+        queue.clone(),
+        Tired {
+            seen: AtomicUsize::new(0),
+            answer_at: 0,
+        },
+        store.clone(),
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (_stop, stop_rx) = tokio::sync::watch::channel(false);
+    let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
+    app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+    until(&queue, child, pearl_core::NodeState::Done).await;
+
+    let screen = pearl_tui::render_to_string(&queue, 100, 30);
+    assert!(
+        screen.contains("CHILD-DONE"),
+        "the child's answer never reached the eye after the launch:\n{screen}"
+    );
+    assert!(
+        dir.path().join("work.txt").exists(),
+        "what the child wrote before the launch never landed"
+    );
+    assert!(
+        !copy.exists(),
+        "the copy stayed behind after the child landed"
+    );
+    drop(serving);
+}

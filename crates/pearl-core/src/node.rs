@@ -236,4 +236,23 @@ impl TaskNode {
             .iter()
             .all(|c| nodes.get(c).map(|n| n.is_settled()).unwrap_or(true))
     }
+
+    /// Whether every child is over or waiting for the human.
+    ///
+    /// A child that stopped for want of rounds is not work its parent is
+    /// still doing: the row waits for a person to say "go on", and a parent
+    /// that could not finish until then would sit running for as long as the
+    /// person is away. So the parent settles and reports what it heard, and
+    /// the paused row stays where the person left it.
+    pub fn children_out_of_hand(
+        &self,
+        nodes: &std::collections::HashMap<TaskId, TaskNode>,
+    ) -> bool {
+        self.children.iter().all(|c| {
+            nodes
+                .get(c)
+                .map(|n| n.is_settled() || n.state == NodeState::Paused)
+                .unwrap_or(true)
+        })
+    }
 }

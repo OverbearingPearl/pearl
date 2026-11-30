@@ -736,7 +736,9 @@ held, so coming back to a directory shows the work that was left and spends
 nothing until the human says which row goes on (ADR 29). `!` is that saying:
 with the cursor on a row it lets that row and the ones after it on the same
 level go, opens the topic the row sits in, and leaves earlier rows held. A
-paused row goes back into line with its frame; a row left waiting on a question
+paused row goes back into line with its frame — and with one press, because the
+press that goes on from a paused row is also the word that lifts the launch's
+hold on it; a row left waiting on a question
 from the process that ended goes back with the answer the human already gave
 still on it. The surface names how many rows it let go, and the runner -- not
 the key -- starts the round. A held part holds itself and what is under it, not
@@ -1194,7 +1196,8 @@ A node is `Queued`, `Running`, `AwaitingInput`, `Paused`, `Done`, `Failed`, or
 and waits on its children. Two hard guarantees: steering injects at a boundary,
 never mid-token; a paused node's frame and the queue are persisted outside the
 model context, so "do not forget" is a system guarantee. A parent finishes only
-when every child has settled.
+when every child has settled or is paused waiting for the human: a child that
+spent its rounds is not work the parent is still doing (ADR 61).
 
 A row spends at most 64 rounds — a model call and the tools it asked for —
 without an answer. Then it stops where it stands in `Paused`, with the count and
@@ -1265,7 +1268,8 @@ snapshot the children's work as the human's. `run_children` runs them at the sam
 time (ADR 15), and what each one found returns as the tool result, so the parent
 reads its children's answers in the same round. A
 child settles as a queue event, and the parent finishes only when every child has
-settled — the nesting invariant. The human keeps one focus while the children
+settled or paused for want of rounds — the nesting invariant, with the pause read
+as "out of the parent's hands" rather than "still working" (ADR 61). The human keeps one focus while the children
 run. A child opens with the ground for its own copy -- where it works, what the
 policy allows there, and the rule that the reads it already knows it needs
 belong in one message -- said without the `subagent` tool it does not have

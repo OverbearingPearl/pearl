@@ -1129,6 +1129,12 @@ impl Tree {
             // at again. The frame stays, so the report still says where the
             // task was when it stopped.
             NodeState::Paused if Verb::Run.accepts(n.state, false) => {
+                // A row that a launch brought back is held as well as paused:
+                // nothing runs on a reopened list until the human says so. The
+                // press that goes on from a paused row is that word, so the
+                // hold comes off with it -- one press, not the release and
+                // then the run.
+                self.node_mut(id)?.held = false;
                 let events = vec![
                     self.set_state(id, NodeState::Queued)?,
                     Event::Resumed { id },
@@ -1236,7 +1242,10 @@ impl Tree {
     fn complete(&mut self, id: TaskId, result: impl Into<String>) -> Result<Vec<Event>> {
         self.expect(id, NodeState::Running, "running")?;
         self.node_mut(id)?.result = Some(result.into());
-        let settled = self.node(id)?.children_settled(&self.nodes);
+        // A paused child is out of the parent's hands, not still in them:
+        // see `children_out_of_hand`. A topic keeps the stricter rule, so a
+        // line of work does not go Done while one of its parts waits.
+        let settled = self.node(id)?.children_out_of_hand(&self.nodes);
         if settled {
             let mut events = vec![self.set_state(id, NodeState::Done)?];
             events.extend(self.notify_parent(id));

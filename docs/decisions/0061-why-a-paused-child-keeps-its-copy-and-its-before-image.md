@@ -52,6 +52,23 @@ are one conversation with a seam rather than two conversations with the same
 opening. A child that is still paused while its parent asks is reported to the
 parent as paused, not as cancelled or absent.
 
+Two rules follow from that, and both were found by opening the product again
+rather than by reasoning about it.
+
+A paused child is out of its parent's hands. `Tree::complete` used to settle a
+parent only when every child had reached a terminal state, so a parent with one
+paused child sat `Running` for as long as the person was away, and the answer it
+had already written never became the row's. The parent now settles when every
+child is settled or paused (`children_out_of_hand`), which is what the fan-in's
+report already said; a topic keeps the stricter rule, so a line of work does not
+go `Done` while one of its parts waits.
+
+A reopened list holds every unsettled row, and the press that goes on from a
+paused row is the word that lifts that hold. Without it the first `␣` after a
+launch only released the row and nothing ran -- the row said "space gives it
+another 64" and one press did nothing the person could see. The `Queued` branch
+already worked this way; `Paused` now does too.
+
 ## Consequences
 
 The sentence on the row is true for a child, and the work of a spent stretch is
@@ -61,6 +78,10 @@ that can be resumed.
 
 A settled child's sidecar is left in place after it lands, because the log is
 kept and the before-image is what makes a landing checkable later.
+
+A parent can finish while a child of its own is paused, so the answer it
+settles on was written before that child's question was answered. The fan-in
+line says so, and the child's own row is still there to go on from.
 
 Cost: a paused child holds a whole copy of the trunk, and the log's shelf now
 holds two files per child instead of one.
