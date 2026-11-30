@@ -323,6 +323,29 @@ async fn given_a_file_edit_when_reverted_then_the_original_returns() {
     );
 }
 
+#[rstest]
+#[tokio::test]
+async fn given_two_changes_to_one_file_when_edited_in_one_call_then_both_land_in_that_round() {
+    // One round for both changes: a round per change re-sends the whole
+    // conversation to learn what one read of the file already knew.
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "fee fie foe fum").unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let provider = ToolThenFinal {
+        calls: AtomicUsize::new(0),
+        tool: "edit",
+        args: r#"{"path":"a.txt","edits":[{"anchor":"fee","replacement":"FEA"},{"anchor":"fum","replacement":"FUM"}]}"#,
+    };
+    let mut a = Runner::new(Queue::new(), provider, store, "mock")
+        .with_tools(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+    a.queue.append("edit the file twice at once");
+    a.run().await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "FEA fie foe FUM"
+    );
+}
+
 // --- the correction arrives at the boundary, not only at the start ----------
 
 use pearl_core::TaskId;

@@ -65,6 +65,82 @@ fn given_no_match_when_edited_then_anchor_not_found() {
 }
 
 #[rstest]
+fn given_two_anchors_when_edited_in_one_call_then_both_change() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "fee fie foe fum").unwrap();
+    let mut ws = Workspace::new(dir.path());
+    ws.edit_many(
+        "a.txt",
+        &[
+            ("fee".into(), "FEA".into()),
+            ("fum".into(), "FUM".into()),
+        ],
+    )
+    .unwrap();
+    assert_eq!(ws.read("a.txt").unwrap(), "FEA fie foe FUM");
+}
+
+#[rstest]
+fn given_a_batch_whose_second_anchor_is_missing_when_edited_then_the_file_is_untouched() {
+    // All or nothing: a batch that half-lands is a file the model has to
+    // describe twice, and an undo of one anchor's work is not what was asked.
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "fee fie foe fum").unwrap();
+    let mut ws = Workspace::new(dir.path());
+    assert!(matches!(
+        ws.edit_many(
+            "a.txt",
+            &[
+                ("fee".into(), "FEA".into()),
+                ("nope".into(), "X".into()),
+            ],
+        ),
+        Err(ToolError::AnchorNotFound)
+    ));
+    assert_eq!(
+        ws.read("a.txt").unwrap(),
+        "fee fie foe fum",
+        "the first edit landed although the batch failed"
+    );
+}
+
+#[rstest]
+fn given_a_batch_whose_second_anchor_appears_only_after_the_first_edit_then_it_still_applies() {
+    // The anchors are checked against the file the edits before them have
+    // left, so a batch may chain: the second anchor is a word the first
+    // edit wrote.
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "one two").unwrap();
+    let mut ws = Workspace::new(dir.path());
+    ws.edit_many(
+        "a.txt",
+        &[
+            ("one".into(), "three".into()),
+            ("three".into(), "3".into()),
+        ],
+    )
+    .unwrap();
+    assert_eq!(ws.read("a.txt").unwrap(), "3 two");
+}
+
+#[rstest]
+fn given_a_batch_when_reverted_then_the_whole_batch_returns() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "fee fie foe fum").unwrap();
+    let mut ws = Workspace::new(dir.path());
+    ws.edit_many(
+        "a.txt",
+        &[
+            ("fee".into(), "FEA".into()),
+            ("fum".into(), "FUM".into()),
+        ],
+    )
+    .unwrap();
+    ws.revert("a.txt").unwrap();
+    assert_eq!(ws.read("a.txt").unwrap(), "fee fie foe fum");
+}
+
+#[rstest]
 fn given_a_climbing_path_when_read_then_rejected() {
     let dir = TempDir::new().unwrap();
     let ws = Workspace::new(dir.path());

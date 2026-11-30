@@ -1359,7 +1359,13 @@ voice for that round, not the tool's, so a replay does not inherit it (ADR 58).
 
 `Workspace::edit` requires a unique text anchor, snapshots the file before the
 first change, and `revert` restores the prior state. Paths are confined to the
-root (ADR 8).
+root (ADR 8). Several changes to one file are one call: `edit` also takes
+`edits`, an array of `{anchor, replacement}`, applied in order and all or
+nothing -- every anchor is checked against the file the edits before it will
+have left, and one that is missing or ambiguous names itself and leaves the
+file exactly as it was. A round per change re-sends the whole conversation to
+learn what one read of the file already knew; the log this was read from held a
+run of four edits to one file that took four rounds.
 
 ### Shell ops are revertible by baseline
 

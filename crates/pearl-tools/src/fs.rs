@@ -198,6 +198,33 @@ impl Workspace {
         Ok(())
     }
 
+    /// Replace several unique anchors in one file, all or nothing. Every
+    /// anchor is checked against the file as the edits before it will have
+    /// left it, so an anchor that is missing or matches twice names itself
+    /// and the file is left exactly as it was -- a batch that half-lands is
+    /// a file the model must discover it has to describe twice.
+    pub fn edit_many(&mut self, rel: &str, edits: &[(String, String)]) -> Result<(), ToolError> {
+        let path = self.resolve(rel)?;
+        let mut content = std::fs::read_to_string(&path)?;
+        let mut probe = content.clone();
+        for (anchor, replacement) in edits {
+            let count = probe.matches(anchor.as_str()).count();
+            if count == 0 {
+                return Err(ToolError::AnchorNotFound);
+            }
+            if count > 1 {
+                return Err(ToolError::AnchorAmbiguous);
+            }
+            probe = probe.replacen(anchor.as_str(), replacement, 1);
+        }
+        self.snapshot(&path)?;
+        for (anchor, replacement) in edits {
+            content = content.replacen(anchor.as_str(), replacement, 1);
+        }
+        std::fs::write(&path, content)?;
+        Ok(())
+    }
+
     /// Write a whole file, snapshotting its prior state for revert.
     pub fn write(&mut self, rel: &str, content: &str) -> Result<(), ToolError> {
         let path = self.resolve(rel)?;

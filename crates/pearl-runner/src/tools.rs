@@ -236,8 +236,8 @@ impl ToolRegistry {
         if self.policy != Policy::ReadOnly {
             specs.push(ToolSpec::new(
                 "edit",
-                "Replace a unique anchor text in a file named relative to the workspace root. Revertible from the log.",
-                json!({"type":"object","properties":{"path":{"type":"string"},"anchor":{"type":"string"},"replacement":{"type":"string"}},"required":["path","anchor","replacement"]}),
+                "Replace one or more unique anchors in a file named relative to the workspace root. Batch changes to one file in a single call: pass `edits`, an array of {anchor, replacement}, instead of one anchor and replacement -- they apply in order and all or nothing, and each anchor must exactly and uniquely match the file the edits before it have left. Revertible from the log.",
+                json!({"type":"object","properties":{"path":{"type":"string"},"anchor":{"type":"string"},"replacement":{"type":"string"},"edits":{"type":"array","items":{"type":"object","properties":{"anchor":{"type":"string"},"replacement":{"type":"string"}},"required":["anchor","replacement"]}}},"required":["path"]}),
             ));
             specs.push(ToolSpec::new(
                 "write",

@@ -115,10 +115,32 @@ impl Tool for EditTool<'_> {
         "edit"
     }
     fn description(&self) -> &str {
-        "Replace a unique anchor text in a file; revertible."
+        "Replace one or more unique anchors in a file; revertible."
     }
     async fn call(&mut self, args: Value) -> Result<ToolOutput, ToolError> {
         let path = arg_str(&args, "path")?;
+        // Several changes to one file are one call: each is an anchor and a
+        // replacement, applied in order, all or nothing. A round per change
+        // re-sends the whole conversation to learn what one read of the file
+        // already knew.
+        if let Some(batch) = args.get("edits").and_then(Value::as_array) {
+            let mut pairs = Vec::new();
+            for edit in batch {
+                let anchor = edit
+                    .get("anchor")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| ToolError::Rejected("each edit needs an `anchor`".into()))?;
+                let replacement = edit.get("replacement").and_then(Value::as_str).ok_or_else(
+                    || ToolError::Rejected("each edit needs a `replacement`".into()),
+                )?;
+                pairs.push((anchor.to_string(), replacement.to_string()));
+            }
+            let said = pairs.len();
+            self.workspace.edit_many(&path, &pairs)?;
+            return Ok(ToolOutput::ok(format!(
+                "edited {path}: {said} anchors replaced"
+            )));
+        }
         let anchor = arg_str(&args, "anchor")?;
         let replacement = arg_str(&args, "replacement")?;
         self.workspace.edit(&path, &anchor, &replacement)?;
