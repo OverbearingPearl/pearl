@@ -508,8 +508,12 @@ struct Writes {
 impl Provider for Writes {
     async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
-        // A summarizer opens with the rules; the child is asked plainly.
-        if request.messages.first().map(|m| m.role) == Some(Role::System) {
+        // A summarizer opens with the rules; a child opens with the ground
+        // that says where it works, which is not the summary's rules.
+        let opened = request.messages.first();
+        if opened.map(|m| m.role) == Some(Role::System)
+            && !opened.is_some_and(|m| m.content.starts_with("You work inside"))
+        {
             return Ok(Completion::text("it wrote a file", "mock"));
         }
         Ok(if n == 0 {

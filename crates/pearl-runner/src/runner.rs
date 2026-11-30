@@ -1403,6 +1403,18 @@ async fn run_child<P: Provider>(
     // A child's entries belong to the child, so its own log says whose they
     // are: that is how the report is read back for that row.
     store.in_task(Some(id.to_string()));
+    // A child is a task, and was born without the words a task is born with:
+    // neither the rule about putting the reads in one message nor the one about
+    // answering and stopping ever reached it, so the tasks that re-read the
+    // most were the ones nobody had told.
+    if let Some(hands) = &tools {
+        store
+            .append(
+                EntryRole::System,
+                crate::ground::child_words(hands.root(), hands.policy()),
+            )
+            .map_err(|e| e.to_string())?;
+    }
     store
         .append(EntryRole::User, title)
         .map_err(|e| e.to_string())?;
@@ -1529,7 +1541,14 @@ async fn run_child<P: Provider>(
                     store
                         .append_answered(call.id.clone(), output.content.clone())
                         .map_err(|e| e.to_string())?;
-                    messages.push(ChatMessage::tool_result(call.id.clone(), output.content));
+                    messages.push(ChatMessage::tool_result(
+                        call.id.clone(),
+                        format!(
+                            "{}\n[round {rounds} of {}]",
+                            output.content,
+                            settings.rounds()
+                        ),
+                    ));
                 }
                 continue;
             }

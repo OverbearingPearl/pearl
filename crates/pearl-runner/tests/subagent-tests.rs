@@ -336,3 +336,53 @@ async fn given_a_child_that_reads_the_same_file_when_it_keeps_going_then_its_old
         "the child folded its history and did not say when: {notices:?}"
     );
 }
+
+#[rstest]
+#[tokio::test]
+async fn given_a_child_when_it_asks_then_it_is_told_where_it_works_and_that_it_is_a_child() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("work.txt"), "abcdefghij\n".repeat(60)).unwrap();
+    let store = Store::open(dir.path().join("parent.jsonl")).unwrap();
+    let mut a = Runner::new(Queue::new(), ReadALot::new(), store, "mock")
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("read the file until you know it");
+    a.queue.start(parent).unwrap();
+    let spawned = a.spawn(parent, &["read it"]).unwrap();
+    a.run_children(&spawned).await.unwrap();
+
+    let asked = a.provider().asked.lock().unwrap();
+    let first = asked
+        .iter()
+        .find(|r| {
+            r.messages
+                .iter()
+                .any(|m| m.role == Role::User && m.content == "read it")
+        })
+        .expect("the child was never asked");
+    let ground = first
+        .messages
+        .first()
+        .filter(|m| m.role == Role::System)
+        .expect("the child was born without the words a task is born with");
+    assert!(
+        ground.content.starts_with("You work inside"),
+        "the child is not told where it works: {}",
+        ground.content
+    );
+    assert!(
+        ground.content.contains("You are a child task"),
+        "the child is not told what it is: {}",
+        ground.content
+    );
+    assert!(
+        !ground.content.contains("subagent tool"),
+        "the child is offered a tool it does not have: {}",
+        ground.content
+    );
+    assert!(
+        ground.content.contains("belong in one message"),
+        "the child is not told to ask for its reads together: {}",
+        ground.content
+    );
+}

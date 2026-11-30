@@ -251,35 +251,7 @@ pub fn ground(
 }
 
 fn ground_words(root: &std::path::Path, policy: Policy) -> String {
-    let allows = match policy {
-        Policy::Full => String::from("This launch may write anywhere."),
-        Policy::ReadOnly => {
-            String::from("This launch does not write files: treat everything as read-only.")
-        }
-        Policy::WorkspaceWrite => format!(
-            "Writes land under {} and the scratch roots, and nowhere else; the \
-             operating system refuses the rest.",
-            root.display()
-        ),
-    };
-    format!(
-        "You work inside {}. {allows} To change a file outside that ground, say in your \
-         answer what should change there instead of trying to save it.\n\n\
-         When reading would fill this window, hand the search to a child task with the \
-         subagent tool: its reading stays out of this conversation and only what it \
-         found comes back. What it changes lands in this tree as one undo when it \
-         settles; a file you changed meanwhile is refused rather than overwritten.\
-         \n\n\
-         Every round sends this conversation again, so the reads you already \
-         know you need belong in one message: three asked for together cost \
-         one round, three asked one at a time cost three.\n\n\
-         The human's message is the whole task. Answer it, and stop. A message that \
-         asks for no work -- a greeting, a question about this window -- is answered \
-         in words, in one round, with no tool called. read, search and bash are for \
-         work the message asks for, not for getting your bearings: nothing in this \
-         directory is yours to fix, tidy or survey unless the message says so.",
-        root.display()
-    )
+    pearl_runner::ground::words(root, policy)
 }
 
 pub fn restore_queue(store: &Store, queue: &Queue) -> Result<Option<usize>, pearl_log::StoreError> {

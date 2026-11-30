@@ -1284,6 +1284,16 @@ rather than every round, so the bytes before it are identical on two
 consecutive requests and a prefix cache still recognises them (ADR 36). The
 window is measured against what the request carries, not against the log.
 
+A tool answer also carries a line the loop adds about the round itself:
+`[round N of M]`, because a budget the model can read is something it can plan
+against rather than a wall it meets; one nudge after four rounds in a row that
+each asked for a single reading, because three reads in one message are the
+round the ground asks for; and, for a file read again unchanged,
+`[unchanged since round N]` instead of the same text a second time -- only while
+the first copy is still whole in the window, since a pointer to text that has
+been folded away is a lie. None of it is written to the log: it is the loop's
+voice for that round, not the tool's, so a replay does not inherit it (ADR 58).
+
 ### Edits are anchored and revertible
 
 `Workspace::edit` requires a unique text anchor, snapshots the file before the
