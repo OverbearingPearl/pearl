@@ -575,3 +575,29 @@ fn one_lines(app: &App) -> usize {
         .filter(|line| line.contains("one"))
         .count()
 }
+
+#[rstest]
+fn given_emacs_keys_when_a_macro_is_recorded_and_played_then_the_screen_shows_the_words_twice() {
+    let mut app = App::new(Queue::new());
+    app.settings.apply("keys emacs").unwrap();
+    app.handle_key(key(KeyCode::Char('a')));
+    typing(&mut app, "one");
+    // C-x ( : begin.  ! : the key worth repeating.  C-x ) : end.
+    for key in [
+        with(KeyCode::Char('x'), KeyModifiers::CONTROL),
+        key(KeyCode::Char('(')),
+        key(KeyCode::Char('!')),
+        with(KeyCode::Char('x'), KeyModifiers::CONTROL),
+        key(KeyCode::Char(')')),
+        with(KeyCode::Char('x'), KeyModifiers::CONTROL),
+        key(KeyCode::Char('e')),
+    ] {
+        app.handle_key(key);
+    }
+    assert_eq!(
+        text(&app),
+        "one!!",
+        "the draft did not show what the macro wrote: {}",
+        screen(&app, 60, 14)
+    );
+}
