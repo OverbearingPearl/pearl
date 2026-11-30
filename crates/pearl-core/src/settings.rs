@@ -84,6 +84,14 @@ struct Knobs {
     effort: Option<Effort>,
     window: u32,
     trigger: f64,
+    /// The largest the fold point may reach, however wide the window. A wide
+    /// window rides the endpoint's prefix cache, and the cache's price is a
+    /// fraction of full price but not zero: a row that climbs for hundreds of
+    /// rounds pays the fraction on every round, and the share of a
+    /// million-token window is a fold point no row of tools ever reaches.
+    /// `None` is the share alone, which is what a window the human sized to
+    /// the model wants.
+    ceiling: Option<u32>,
     /// How many rounds of tools a row may spend before it stops and asks for
     /// another stretch. It was a bound on the prompt when the round count was
     /// the only thing between a task and a full window; folding bounds the
@@ -170,6 +178,7 @@ impl Settings {
                 effort: None,
                 window: 128_000,
                 trigger: 0.375,
+                ceiling: None,
                 rounds: 64,
                 keys: Keys::Plain,
                 dialect: None,
@@ -291,10 +300,19 @@ impl Settings {
         self.knobs().rounds
     }
 
-    /// The prompt size at which the oldest messages fold into a summary.
+    /// The prompt size at which the oldest messages fold into a summary: the
+    /// window's share, held under the ceiling when one is named.
     pub fn fold_at(&self) -> u32 {
-        let k = self.knobs();
-        (k.window as f64 * k.trigger) as u32
+        Self::fold_point_of(&self.knobs())
+    }
+
+    /// The same, for a caller already holding the knobs.
+    fn fold_point_of(k: &Knobs) -> u32 {
+        let share = (k.window as f64 * k.trigger) as u32;
+        match k.ceiling {
+            Some(c) => share.min(c),
+            None => share,
+        }
     }
 
     /// Apply one line the human typed. Nothing changes unless the whole line
@@ -434,10 +452,7 @@ impl Settings {
                     return Err(String::from("window is at least 1000 tokens"));
                 }
                 k.window = n;
-                Ok(format!(
-                    "window {n}, folds at {}",
-                    (n as f64 * k.trigger) as u32
-                ))
+                Ok(format!("window {n}, folds at {}", Self::fold_point_of(&k)))
             }
             "rounds" => {
                 let n: usize = value
@@ -473,11 +488,25 @@ impl Settings {
                 k.trigger = f;
                 Ok(format!(
                     "trigger {f}, folds at {}",
-                    (k.window as f64 * f) as u32
+                    Self::fold_point_of(&k)
                 ))
             }
+            "ceiling" => {
+                if value == "auto" {
+                    k.ceiling = None;
+                    return Ok(String::from("ceiling auto: the window's share decides"));
+                }
+                let n: u32 = value
+                    .parse()
+                    .map_err(|_| "ceiling is a number of tokens")?;
+                if n < 1_000 {
+                    return Err(String::from("ceiling is at least 1000 tokens"));
+                }
+                k.ceiling = Some(n);
+                Ok(format!("ceiling {n}, folds at {}", Self::fold_point_of(&k)))
+            }
             other => Err(format!(
-                "no setting called {other}: models, add, remove, edit, choose, model, effort, refused, window, trigger, rounds, timeout, fold"
+                "no setting called {other}: models, add, remove, edit, choose, model, effort, refused, window, trigger, ceiling, rounds, timeout, fold"
             )),
         }
     }
@@ -805,6 +834,9 @@ impl Settings {
         }
         lines.push(format!("window {}", k.window));
         lines.push(format!("trigger {}", k.trigger));
+        if let Some(c) = k.ceiling {
+            lines.push(format!("ceiling {c}"));
+        }
         lines.push(format!("rounds {}", k.rounds));
         lines.push(format!("keys {}", k.keys.as_str()));
         if let Some(m) = &k.fold_model {

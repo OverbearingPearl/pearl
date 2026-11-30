@@ -355,3 +355,67 @@ fn given_a_config_line_naming_a_suite_when_it_is_applied_then_its_words_are_kept
     settings.apply("tests -").unwrap();
     assert_eq!(settings.tests(), None, "`-` did not forget the suite");
 }
+
+#[rstest]
+fn given_no_ceiling_named_when_the_fold_point_is_read_then_the_window_share_decides() {
+    let s = Settings::new("deepseek-chat");
+    assert_eq!(s.fold_at(), 48_000, "128k folding at its 0.375 share");
+    s.apply("window 1000000").unwrap();
+    assert_eq!(s.fold_at(), 375_000, "the share rides the window");
+}
+
+#[rstest]
+fn given_a_window_set_past_the_ceiling_when_the_fold_point_is_read_then_the_ceiling_decides() {
+    let s = Settings::new("deepseek-chat");
+    s.apply("window 1000000").unwrap();
+    s.apply("ceiling 48000").unwrap();
+    assert_eq!(
+        s.fold_at(),
+        48_000,
+        "a wide window must not push the fold past the ceiling"
+    );
+}
+
+#[rstest]
+fn given_a_ceiling_named_auto_when_it_is_named_then_the_share_decides_again() {
+    let s = Settings::new("deepseek-chat");
+    s.apply("ceiling 48000").unwrap();
+    s.apply("window 1000000").unwrap();
+    assert_eq!(s.fold_at(), 48_000);
+    s.apply("ceiling auto").unwrap();
+    assert_eq!(s.fold_at(), 375_000, "`auto` gave the decision back");
+}
+
+#[rstest]
+fn given_a_ceiling_too_small_when_it_is_named_then_it_is_refused_and_nothing_changes() {
+    let s = Settings::new("deepseek-chat");
+    let said = s.apply("ceiling 999").unwrap_err();
+    assert!(said.contains("at least 1000"), "{said}");
+    assert_eq!(s.fold_at(), 48_000, "a refused line changed the knob");
+}
+
+#[rstest]
+fn given_a_ceiling_named_when_the_config_is_saved_then_it_comes_back() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("config");
+    let s = Settings::new("deepseek-chat");
+    s.apply("ceiling 48000").unwrap();
+    s.save(&path).unwrap();
+
+    let back = Settings::new("deepseek-chat");
+    back.load(&path).unwrap();
+    back.apply("window 1000000").unwrap();
+    assert_eq!(back.fold_at(), 48_000, "the ceiling survived the file");
+}
+
+#[rstest]
+fn given_a_ceiling_in_force_when_the_window_line_is_read_then_the_reply_names_the_true_fold_point()
+{
+    let s = Settings::new("deepseek-chat");
+    s.apply("ceiling 48000").unwrap();
+    let said = s.apply("window 1000000").unwrap();
+    assert!(
+        said.contains("48000") || said.contains("48.0k") || said.contains("48000"),
+        "the reply must not promise a fold point the ceiling overrules: {said}"
+    );
+}
