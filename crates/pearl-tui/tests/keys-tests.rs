@@ -243,6 +243,13 @@ fn given_emacs_keys_when_ctrl_alt_v_are_pressed_then_the_other_window_scrolls() 
 fn given_any_style_when_its_report_line_keys_are_pressed_then_the_report_moves_one_line() {
     // Each style keeps its own letters: arrows in plain, j/k in vim, n/p in
     // emacs. Alt is the report in all three.
+    //
+    // The distance the window holds is not the promise. A settled task rests
+    // at its answer, halfway down a long document, and `report_back` counts
+    // from the bottom, which is a place the resting window is not. So the
+    // story reads the rows: one line forward leaves the answer's first line
+    // on the screen, one row higher, and the key back returns to the row it
+    // left.
     let cases = [
         (Keys::Plain, alt(KeyCode::Up), alt(KeyCode::Down)),
         (Keys::Vim, alt(KeyCode::Char('k')), alt(KeyCode::Char('j'))),
@@ -254,11 +261,37 @@ fn given_any_style_when_its_report_line_keys_are_pressed_then_the_report_moves_o
     ];
     for (style, back, forward) in cases {
         let mut app = reading_app(style);
-        app.handle_key(back);
-        assert_eq!(app.report_back, 1, "{style:?}: not one line back");
+        let rest = screen(&app, 80, 24);
+        let first = first_line(&rest);
+        assert_eq!(
+            first,
+            Some(0),
+            "{style:?}: the report did not rest at the answer:\n{rest}"
+        );
         app.handle_key(forward);
-        assert_eq!(app.report_back, 0, "{style:?}: not one line forward");
+        let down = screen(&app, 80, 24);
+        assert_eq!(
+            first_line(&down),
+            first.map(|n| n + 1),
+            "{style:?}: one line forward was not one line:\n{down}"
+        );
+        app.handle_key(back);
+        assert_eq!(
+            screen(&app, 80, 24),
+            rest,
+            "{style:?}: back did not return to the row it left"
+        );
     }
+}
+
+/// The first numbered row the report shows, so a story can tell one line of
+/// travel from a jump to the end of a two-hundred-line answer.
+fn first_line(screen: &str) -> Option<usize> {
+    screen
+        .lines()
+        .filter_map(|row| row.trim().strip_prefix("line "))
+        .filter_map(|n| n.parse().ok())
+        .next()
 }
 
 #[rstest]

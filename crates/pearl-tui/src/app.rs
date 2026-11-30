@@ -1000,6 +1000,17 @@ impl App {
         (len > 0).then(|| len.saturating_sub(self.report_page.get()))
     }
 
+    /// How far back the answer rests: the distance from the end of the
+    /// document to the row the settled task's answer begins on. The window
+    /// opens there, and a motion from there has to measure itself from the
+    /// same place rather than from the bottom.
+    fn report_rest(&self) -> usize {
+        match (self.report_room(), crate::view::report_answer(self)) {
+            (Some(room), Some(answer)) => room.saturating_sub(answer.min(room)),
+            _ => 0,
+        }
+    }
+
     /// How far back the window sits now: the distance the human asked for,
     /// carried across whatever the document has done since they asked.
     ///
@@ -1056,13 +1067,23 @@ impl App {
     /// window shorter than the pane. Clamped at both ends: at the newest line,
     /// and at that first screen, so a page key at the top stays full.
     pub fn scroll_report(&mut self, lines: isize) {
+        // Whether the window was resting at the answer, which is a place the
+        // held distance does not name: an empty `report_back` means either
+        // "the newest line" or "the answer, halfway down a settled task", and
+        // the two are a whole document apart. One step from the answer has to
+        // start there, or the first press lands at the end of the text.
+        let rested = !self.report_moved && self.report_back == 0;
         // The human has asked for a place, so the resting place is no longer
         // what they are looking at: the bottom stays reachable from here.
         self.report_moved = true;
         // A page moves from where the page actually is, not from where it was
         // when the human last pressed a key: the rounds that landed since are
         // exactly what the held distance already carries.
-        self.report_back = self.report_held();
+        self.report_back = if rested {
+            self.report_rest()
+        } else {
+            self.report_held()
+        };
         self.report_seen.set(self.report_len.get());
         if self.report_back == usize::MAX {
             // Standing at the far end, the distance back is whatever the last
