@@ -8,6 +8,7 @@
 
 use crate::baseline::{Baseline, Own, Seen};
 use crate::images::{Image, Images, Kept};
+use crate::scope::Scope;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -97,11 +98,25 @@ struct Ledger {
 #[derive(Debug, Clone, Default)]
 pub struct Ops {
     ledger: Arc<Mutex<Ledger>>,
+    /// The same discovery rule the surface edits and the search tool reads.
+    /// A baseline taken for an undo covers what the agent can reach.
+    scope: Scope,
 }
 
 impl Ops {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Share one scope between the surface and the runner's baselines.
+    pub fn with_scope(mut self, scope: Scope) -> Self {
+        self.scope = scope;
+        self
+    }
+
+    /// The scope the ledger captures under.
+    pub fn scope(&self) -> &Scope {
+        &self.scope
     }
 
     fn ledger(&self) -> MutexGuard<'_, Ledger> {
@@ -119,7 +134,7 @@ impl Ops {
         let images = ledger.images.clone().expect("just opened");
         let seen = ledger.seen.clone();
         drop(ledger);
-        Baseline::capture_with(root, own, images, &seen)
+        Baseline::capture_scoped(root, own, &self.scope, images, &seen)
     }
 
     /// The next free op id, so a writer never has to own a counter.

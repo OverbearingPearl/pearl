@@ -16,7 +16,7 @@ use pearl_provider::{
     ChatMessage, Completion, CompletionRequest, Provider, ProviderError, Role, ToolCall,
 };
 use pearl_tools::sandbox::Policy;
-use pearl_tools::{Baseline, Image};
+use pearl_tools::{Baseline, Image, Scope};
 use serde_json::Value;
 use std::path::Path;
 use tokio::sync::watch;
@@ -225,8 +225,21 @@ impl<P: Provider + Sync> Runner<P> {
     }
 
     /// Give the model hands: a workspace and a sandbox policy for its tools.
-    pub fn with_tools(mut self, root: impl AsRef<std::path::Path>, policy: Policy) -> Self {
-        let tools = ToolRegistry::new(root, policy).with_limit(self.settings.timeout());
+    pub fn with_tools(self, root: impl AsRef<std::path::Path>, policy: Policy) -> Self {
+        let scope = Scope::new(root.as_ref());
+        self.with_tools_scoped(root, policy, scope)
+    }
+
+    /// Give the model hands that walk the same scope the surface shows.
+    pub fn with_tools_scoped(
+        mut self,
+        root: impl AsRef<std::path::Path>,
+        policy: Policy,
+        scope: Scope,
+    ) -> Self {
+        let tools = ToolRegistry::new(root, policy)
+            .with_scope(scope)
+            .with_limit(self.settings.timeout());
         // The log is a file in the workspace more often than not, and it grows
         // while a command runs. Naming it here is what keeps an undo of that
         // command from rewriting the conversation that recorded it.
@@ -1411,7 +1424,8 @@ impl<P: Provider + Sync> Runner<P> {
             .get(spawned.child)
             .map(|n| n.title.clone())
             .unwrap_or_default();
-        let now = Baseline::images_of(&spawned.workspace, tools.own()).map_err(|e| e.to_string())?;
+        let now = Baseline::images_of_scoped(&spawned.workspace, tools.own(), &tools.scope())
+            .map_err(|e| e.to_string())?;
         let mut changed: Vec<(std::path::PathBuf, Option<Vec<u8>>)> = Vec::new();
         for (rel, image) in &now {
             let untouched = spawned

@@ -11,6 +11,7 @@ use pearl_core::Queue;
 use pearl_log::Store;
 use pearl_provider::Provider;
 use pearl_runner::{Policy, Runner, RunnerError};
+use pearl_tools::Scope;
 
 /// What the arguments ask pearl to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,12 +177,31 @@ pub fn spawn_runner<P: Provider + Send + Sync + 'static>(
     tokio::sync::watch::Sender<bool>,
     tokio::task::JoinHandle<Result<usize, RunnerError>>,
 ) {
+    spawn_runner_with_scope(queue, provider, store, settings, ops, gauge, Scope::default())
+}
+
+/// The same launch with the surface's discovery scope. A key that puts an
+/// ignored path back into reach reaches the runner's next search this way.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_runner_with_scope<P: Provider + Send + Sync + 'static>(
+    queue: Queue,
+    provider: P,
+    store: Store,
+    settings: pearl_core::Settings,
+    ops: pearl_tools::Ops,
+    gauge: pearl_core::Gauge,
+    scope: Scope,
+) -> (
+    tokio::sync::watch::Sender<bool>,
+    tokio::task::JoinHandle<Result<usize, RunnerError>>,
+) {
     let model = settings.model();
     let mut runner = Runner::new(queue, provider, store, model)
         .with_settings(settings)
-        .with_tools(
+        .with_tools_scoped(
             std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             RUNNER_POLICY,
+            scope,
         )
         .with_ops(ops)
         .with_gauge(gauge);

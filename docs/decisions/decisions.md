@@ -57,4 +57,5 @@
 | 0056 | [Why a settled row leaves a line, not its rounds](0056-why-a-settled-row-leaves-a-line.md) |  |
 | 0057 | [Why a refusal moves the fold point](0057-why-a-refusal-moves-the-fold-point.md) |  |
 | 0058 | [Why the loop may add a round mark to a tool answer](0058-why-the-loop-may-add-a-round-mark-to-a-tool-answer.md) |  |
+| 0059 | [Default scope honors gitignore](0059-default-scope-honors-gitignore.md) |  |
 

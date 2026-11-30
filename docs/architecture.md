@@ -12,7 +12,7 @@ and the mechanisms.
 | `pearl-core` | core | The task queue: tree data, node state machine, scheduler. The moat. |
 | `pearl-log` | log | Append-only JSONL log; fold as a projection. |
 | `pearl-provider` | adapters | One provider interface over an OpenAI-compatible wire; DeepSeek first. |
-| `pearl-tools` | adapters | Read, anchored revertible edit, write; the per-OS sandbox; the workspace baseline and the copy a fan-out gives each child. |
+| `pearl-tools` | adapters | Read, anchored revertible edit, write; the per-OS sandbox; the workspace baseline, the copy a fan-out gives each child, and the discovery scope that says what all of them may find. |
 | `pearl-runner` | product | The loop: dispatch, call, drain steering, persist. |
 | `pearl-tui` | product | The single-focus flat view: badges for awareness, a cursor for attention, the focused task's report below it, naming the act while it runs. |
 | `pearl` | product | The command line: shape a queue, run it, watch it flow. |
@@ -833,7 +833,10 @@ The branch is read from `.git/HEAD` (following a `.git` file into a worktree),
 because a subprocess per frame is a cost rather than a reading; the dirty count
 asks `git status --porcelain` at most every two seconds and counts untracked
 files, since a file the agent created is a change to the tree. An unasked count
-shows `*?`, never a clean tree. `RUNNER_POLICY` is declared once in the binary
+shows `*?`, never a clean tree. The first line also carries `scope+N` when a
+person has widened discovery with `X`: the count is the one they changed, so a
+key that lets the agent find more is visible to anyone reading the screen.
+`RUNNER_POLICY` is declared once in the binary
 crate and used by both the runner and the surface, so the row names the
 confinement actually in force rather than a second opinion about it.
 
@@ -1414,12 +1417,17 @@ log whose messages were 278 shell calls and 5 reads was paying that baseline
 for `grep`, `sed` and `head`. The row names the range: `read src/x.rs:1200-1399`.
 
 `search` is the other half of that habit: the same log held 166 `grep`
-invocations. It returns `path:line:text` across the workspace, skipping `.git`
-and build output, capped at 200 matches and 32 KiB with the rest counted. It
-matches text, not a pattern -- a leading `^` anchors at column zero, a dot is a
-dot, and anything else a regex engine owns is refused with the door that does it
-(ADR 34). Finding and reading are offered to the model as the cheaper doors, and
-the descriptions say why.
+invocations. It returns `path:line:text` across the workspace, skipping git's
+ignored paths and the operational directories (`.git`, `target`, `node_modules`,
+`dist`, `.cache`), capped at 200 matches and 32 KiB with the rest counted. The
+same scope is read by a baseline and by the copy a child gets, so what cannot
+be found is also not captured or copied. A person can put one ignored path back
+with `X` and a typed path; the first line carries `scope+N` while that many
+exceptions stand (the default needs no furniture) (ADR 59). It matches text,
+not a pattern -- a leading `^`
+anchors at column zero, a dot is a dot, and anything else a regex engine owns is
+refused with the door that does it (ADR 34). Finding and reading are offered to
+the model as the cheaper doors, and the descriptions say why.
 
 **The file tools keep the policy themselves.** The shell is confined by the OS;
 `write` and `edit` run inside this process, so a `read-only` launch used to be

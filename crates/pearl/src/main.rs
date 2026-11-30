@@ -15,6 +15,7 @@ use anyhow::{Context, Result};
 use pearl_core::{Position, Queue, Request};
 use pearl_provider::Houses;
 use pearl_runner::{Policy, Runner};
+use pearl_tools::Scope;
 use pearl_tui::App;
 
 #[tokio::main]
@@ -160,7 +161,9 @@ fn surface(path: PathBuf, resumed: bool) -> Result<()> {
     let cred = credential();
     let gauge = pearl_core::Gauge::new();
     let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let scope = Scope::new(&root);
     let mut app = App::new(queue.clone())
+        .with_scope(scope.clone())
         .with_settings(settings.clone())
         .with_launch(base_url())
         .with_gauge(gauge.clone())
@@ -220,13 +223,14 @@ fn surface(path: PathBuf, resumed: bool) -> Result<()> {
     .with_settings(settings.clone());
     // One ledger of takeable writes: the runner records, the keyboard undoes.
     let ops = pearl_tools::Ops::new();
-    let halter = pearl::spawn_runner(
+    let halter = pearl::spawn_runner_with_scope(
         queue.clone(),
         houses(&settings),
         store.clone(),
         settings.clone(),
         ops.clone(),
         gauge.clone(),
+        scope,
     )
     .0;
     let undo_ops = ops.clone();

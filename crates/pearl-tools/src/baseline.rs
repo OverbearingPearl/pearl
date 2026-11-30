@@ -20,14 +20,12 @@
 //! run cost gigabytes (ADR 13).
 
 use crate::images::{Image, Images};
+use crate::scope::{self, Scope};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-
-/// Directories never captured: version control and build output.
-const SKIP: &[&str] = &[".git", "target", "node_modules", "dist", ".cache"];
 
 /// Files never captured: pearl's own scratch, named by the op that owns it.
 /// Two tasks run at once, so one task's output file must not land in another's
@@ -175,14 +173,34 @@ impl Baseline {
         Self::capture_with(root, own, Arc::new(Images::open()?), &Seen::new())
     }
 
+    /// Capture the workspace under one scope, so a baseline covers exactly
+    /// what discovery can reach.
+    pub fn capture_with_scope(
+        root: impl AsRef<Path>,
+        own: &Own,
+        scope: &Scope,
+    ) -> io::Result<Self> {
+        Self::capture_scoped(root, own, scope, Arc::new(Images::open()?), &Seen::new())
+    }
+
     /// The work files under `root`, by fingerprint. A spawn records this of the
     /// copy it just made, so a landing can tell what a child changed and
     /// whether the trunk still matches what the child started from.
     pub fn images_of(root: impl AsRef<Path>, own: &Own) -> io::Result<Vec<(PathBuf, Image)>> {
+        let scope = Scope::new(root.as_ref());
+        Self::images_of_scoped(root, own, &scope)
+    }
+
+    /// The work files a scope can see, by fingerprint.
+    pub fn images_of_scoped(
+        root: impl AsRef<Path>,
+        own: &Own,
+        scope: &Scope,
+    ) -> io::Result<Vec<(PathBuf, Image)>> {
         let root = root.as_ref();
         let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let mut images = Vec::new();
-        visit(&root, &root, own, &mut |rel, path, _| {
+        visit(&root, &root, own, scope, &mut |rel, path, _| {
             let bytes = fs::read(path)?;
             images.push((rel, Image::of(&bytes)));
             Ok(())
@@ -198,12 +216,23 @@ impl Baseline {
         images: Arc<Images>,
         seen: &Seen,
     ) -> io::Result<Self> {
+        let scope = Scope::new(root.as_ref());
+        Self::capture_scoped(root, own, &scope, images, seen)
+    }
+
+    pub(crate) fn capture_scoped(
+        root: impl AsRef<Path>,
+        own: &Own,
+        scope: &Scope,
+        images: Arc<Images>,
+        seen: &Seen,
+    ) -> io::Result<Self> {
         let root = root.as_ref();
         let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let mut files = HashMap::new();
         // One file in hand at a time: the tree is never held whole, which is
         // the difference between a run's memory and a run's workspace.
-        visit(&root, &root, own, &mut |rel, path, meta| {
+        visit(&root, &root, own, scope, &mut |rel, path, meta| {
             if let Some(image) = seen.unchanged(&rel, meta) {
                 files.insert(rel, image);
                 return Ok(());
@@ -228,7 +257,8 @@ impl Baseline {
     /// number of paths touched. Empty directories left behind are pruned.
     pub fn restore(&self) -> io::Result<usize> {
         let mut current = HashSet::new();
-        visit(&self.root, &self.root, &self.own, &mut |rel, _, _| {
+        let scope = Scope::new(&self.root);
+        visit(&self.root, &self.root, &self.own, &scope, &mut |rel, _, _| {
             current.insert(rel);
             Ok(())
         })?;
@@ -281,6 +311,7 @@ fn visit(
     root: &Path,
     dir: &Path,
     own: &Own,
+    scope: &Scope,
     f: &mut dyn FnMut(PathBuf, &Path, &fs::Metadata) -> io::Result<()>,
 ) -> io::Result<()> {
     let entries = match fs::read_dir(dir) {
@@ -291,7 +322,7 @@ fn visit(
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if SKIP.contains(&name.as_ref()) {
+        if scope::skip_name(&name) {
             continue;
         }
         let meta = match fs::metadata(&path) {
@@ -299,13 +330,20 @@ fn visit(
             Err(_) => continue,
         };
         if meta.is_dir() {
-            visit(root, &path, own, f)?;
+            if path
+                .strip_prefix(root)
+                .is_ok_and(|rel| !scope.hidden(rel))
+            {
+                visit(root, &path, own, scope, f)?;
+            }
         } else if meta.is_file() {
             if own.holds(&path) || OWN_PREFIXES.iter().any(|p| name.starts_with(p)) {
                 continue;
             }
             if let Ok(rel) = path.strip_prefix(root) {
-                f(rel.to_path_buf(), &path, &meta)?;
+                if !scope.hidden(rel) {
+                    f(rel.to_path_buf(), &path, &meta)?;
+                }
             }
         }
     }
@@ -408,7 +446,7 @@ fn copy_dir(
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if SKIP.contains(&name.as_ref()) {
+        if scope::skip_name(&name) {
             continue;
         }
         let Ok(rel) = path.strip_prefix(root) else {

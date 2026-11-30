@@ -9,7 +9,7 @@ use pearl_core::{NodeState, Queue, TaskId};
 use pearl_provider::ToolSpec;
 use pearl_tools::sandbox::{self, ConfinedChild, Policy};
 use pearl_tools::{
-    EditTool, Ops, Own, ReadTool, SearchTool, Tool, ToolOutput, Workspace, WriteTool,
+    EditTool, Ops, Own, ReadTool, Scope, SearchTool, Tool, ToolOutput, Workspace, WriteTool,
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -72,6 +72,13 @@ impl ToolRegistry {
             row: None,
             limit: None,
         }
+    }
+
+    /// Share one discovery scope with the surface. Every tool that walks
+    /// the tree reads the same object the human edits with a key.
+    pub fn with_scope(mut self, scope: Scope) -> Self {
+        self.ops = self.ops.with_scope(scope);
+        self
     }
 
     /// The longest a shell command may run. A bound is not this tool's
@@ -192,6 +199,11 @@ impl ToolRegistry {
     /// alone -- including the parent's, which shares the directory.
     pub fn own(&self) -> &Own {
         &self.own
+    }
+
+    /// The discovery scope shared with the surface.
+    pub fn scope(&self) -> Scope {
+        self.ops.scope().clone()
     }
 
     /// The sandbox policy its bash calls run under.
@@ -390,7 +402,10 @@ impl ToolRegistry {
             self.workspace =
                 std::mem::replace(&mut self.workspace, Workspace::new(&root)).with_images(images);
         }
-        self.ops = ops;
+        // The scope belongs to this run, not to whichever ledger handle was
+        // handed over: the surface keeps editing it while the runner works.
+        let scope = self.scope();
+        self.ops = ops.with_scope(scope);
         self
     }
 
@@ -428,6 +443,7 @@ impl ToolRegistry {
             "search" => Some(
                 SearchTool {
                     workspace: &self.workspace,
+                    scope: self.ops.scope().clone(),
                 }
                 .call(args)
                 .await

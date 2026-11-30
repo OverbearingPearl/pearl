@@ -11,6 +11,7 @@ pub mod images;
 pub mod ops;
 pub mod place;
 pub mod sandbox;
+pub mod scope;
 pub mod search;
 pub mod tool;
 
@@ -21,6 +22,7 @@ pub use fs::{Window, Workspace};
 pub use images::{Image, Images};
 pub use ops::Ops;
 pub use sandbox::Policy;
+pub use scope::Scope;
 pub use tool::{Tool, ToolError, ToolOutput};
 
 use serde_json::Value;
@@ -127,6 +129,15 @@ impl Tool for EditTool<'_> {
 /// Find the lines naming a thing, without running a shell.
 pub struct SearchTool<'a> {
     pub workspace: &'a Workspace,
+    /// The discovery rule the surface can edit with a key.
+    pub scope: Scope,
+}
+
+impl<'a> SearchTool<'a> {
+    pub fn with_scope(mut self, scope: Scope) -> Self {
+        self.scope = scope;
+        self
+    }
 }
 
 impl Tool for SearchTool<'_> {
@@ -143,11 +154,12 @@ impl Tool for SearchTool<'_> {
             .get("ignore_case")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let found = search::lines(
+        let found = search::lines_with_scope(
             self.workspace.root(),
             within.as_deref(),
             &pattern,
             ignore_case,
+            &self.scope,
         )?;
         if found.total == 0 {
             return Ok(ToolOutput::ok(format!(

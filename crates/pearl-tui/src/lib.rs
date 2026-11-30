@@ -397,6 +397,7 @@ fn draw_screen(app: &App, frame: &mut ratatui::Frame) {
         s.pop();
     }
     let mut place = app.place_items();
+    let scope = app.scope_items();
     // The money is counted here and kept out of the row's own list: it closes
     // the row whether or not anything else fits, because a night's cost is not
     // something a long directory name gets to hide.
@@ -411,6 +412,7 @@ fn draw_screen(app: &App, frame: &mut ratatui::Frame) {
             .map(|i| i.chars().count() + 3)
             .sum::<usize>()
         + money_width
+        + scope.iter().map(|i| i.chars().count() + 3).sum::<usize>()
         + pearl_tui_wordmark_len();
     if let Some(path) = place.first_mut() {
         let room = width.saturating_sub(others).max(10);
@@ -429,6 +431,7 @@ fn draw_screen(app: &App, frame: &mut ratatui::Frame) {
     // window is on their mind, and the directory under it is read once a day.
     header.extend(s.iter().take(4).cloned());
     header.extend(place);
+    header.extend(scope);
     header.extend(s.iter().skip(4).cloned());
     // One column of margin before the furniture, and -- counted in `inner` --
     // the last column of every row left empty: a character written into it

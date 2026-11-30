@@ -11,13 +11,10 @@
 //! the greps in that log were anchors (`^fn`, `^## `), and anything else that
 //! only a regex engine understands is refused with the door that does it.
 
+use crate::scope::Scope;
 use crate::tool::ToolError;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
-
-/// Directories never walked: version control and build output. The same list a
-/// baseline skips, for the same reason -- they are not the human's work.
-const SKIP: &[&str] = &[".git", "target", "node_modules", "dist", ".cache"];
 
 /// Matches one search returns before it stops.
 const MATCHES: usize = 200;
@@ -76,6 +73,18 @@ pub fn lines(
     pattern: &str,
     ignore_case: bool,
 ) -> Result<Found, ToolError> {
+    lines_with_scope(root, within, pattern, ignore_case, &Scope::new(root))
+}
+
+/// Find lines under one scope. The scope is the same handle the surface
+/// edits, so a path the human put back into discovery is one the search sees.
+pub fn lines_with_scope(
+    root: &Path,
+    within: Option<&str>,
+    pattern: &str,
+    ignore_case: bool,
+    scope: &Scope,
+) -> Result<Found, ToolError> {
     let (anchored, text) = reading(pattern)?;
     let needle = if ignore_case {
         text.to_lowercase()
@@ -116,14 +125,14 @@ pub fn lines(
         let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
         paths.sort();
         for path in paths {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
+            let rel = path.strip_prefix(root).unwrap_or(&path);
             if path.is_dir() {
-                if !SKIP.contains(&name.as_str()) {
+                if !scope.hidden(rel) {
                     stack.push(path);
                 }
+                continue;
+            }
+            if scope.hidden(rel) {
                 continue;
             }
             read_one(

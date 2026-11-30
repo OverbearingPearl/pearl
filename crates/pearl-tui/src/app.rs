@@ -17,6 +17,7 @@ use pearl_core::{
     TaskId,
 };
 use pearl_text::{Buffer, Code, Command, Encoding, Key, KeyMap, Outcome};
+use pearl_tools::Scope;
 
 /// One key, one row, one sentence. The bottom row and the key screen are two
 /// views of this table, so a key named in one is named in the other and a key
@@ -317,6 +318,14 @@ const VERBS: &[Verb] = &[
         tail: false,
         en: "read what the focused task touched: the writes it is on the hook for, oldest first, and the commands it ran",
         zh: "看这条任务碰过什么：它写过的文件和跑过的命令，从旧到新",
+    },
+    Verb {
+        group: "look",
+        keys: "X",
+        row: None,
+        tail: false,
+        en: "put a git-ignored path into discovery: name the path and press Enter; the header keeps the exceptions in sight",
+        zh: "把一个被 git 忽略的路径纳入可搜索范围：输入路径回车，顶栏会一直显示这些例外",
     },
     Verb {
         group: "work",
@@ -633,6 +642,8 @@ pub enum InputKind {
         row: Option<usize>,
         endpoint: String,
     },
+    /// A path the human wants back in discovery though git ignores it.
+    Scope,
 }
 
 /// Which pane holds the screen. The human is either watching what the model
@@ -718,6 +729,9 @@ pub struct App {
     /// reads the ground each frame; the caller says which ground it is.
     pub workspace: std::path::PathBuf,
     pub policy: pearl_tools::sandbox::Policy,
+    /// The discovery rule shared with the runner. The key `X` adds a path the
+    /// human wants found; the header says how many stand.
+    pub scope: Scope,
     /// The human asked to take the last write back. The surface cannot restore
     /// files itself -- the runner owns the workspace -- so it asks, and the
     /// caller settles it through `settle_undo`.
@@ -852,6 +866,7 @@ impl App {
             place: None,
             workspace: std::path::PathBuf::from("."),
             policy: pearl_tools::sandbox::Policy::ReadOnly,
+            scope: Scope::default(),
             chord_x: false,
             pending_g: None,
             emacs: pearl_emacs::Emacs::new(),
@@ -897,6 +912,13 @@ impl App {
     ) -> Self {
         self.workspace = root.into();
         self.policy = policy;
+        self
+    }
+
+    /// Share the runner's discovery scope, so a key here reaches its search.
+    pub fn with_scope(mut self, scope: Scope) -> Self {
+        self.workspace = scope.root().to_path_buf();
+        self.scope = scope;
         self
     }
 
@@ -1550,6 +1572,12 @@ impl App {
                 self.quit = true;
             }
             KeyCode::Char('/') => self.prompt(InputKind::Aside),
+            KeyCode::Char('X') => {
+                self.notice = Some(String::from(
+                    "scope: name a path to take back from git's ignore rules",
+                ));
+                self.prompt(InputKind::Scope);
+            }
             KeyCode::Char('z') => self.undo_requested = true,
             KeyCode::Char('S') => self.save_requested = true,
             KeyCode::Char('m') => self.settings.cycle_model(),
@@ -2636,6 +2664,16 @@ impl App {
                 Ok(said) => self.notice = Some(said),
                 Err(why) => self.notice = Some(why),
             },
+            InputKind::Scope => {
+                if text.trim().is_empty() {
+                    self.notice = Some(String::from("scope needs a path"));
+                } else {
+                    self.notice = Some(match self.scope.include(text.trim()) {
+                        Ok(said) => said,
+                        Err(why) => why,
+                    });
+                }
+            }
             InputKind::Endpoint(row) if text.trim().is_empty() || text.trim() == "-" => {
                 // Nothing typed is the launch endpoint: the second stage must
                 // still be reachable, because a model id alone is the row a
@@ -3212,6 +3250,20 @@ impl App {
         }
     }
 
+    /// What the header says about discovery: the default rule and the paths
+    /// the human put back into it. An exception nobody can see is an
+    /// invisible widening of what the agent may read.
+    pub fn scope_items(&self) -> Vec<String> {
+        // The default needs no furniture: it is the exceptions that change
+        // what the agent may find, and those are what a reader has to see.
+        let n = self.scope.exceptions().len();
+        if n == 0 {
+            Vec::new()
+        } else {
+            vec![format!("scope+{n}")]
+        }
+    }
+
     pub fn settings_items(&self) -> Vec<String> {
         let effort = self.settings.effort().map(|e| e.as_str()).unwrap_or("auto");
         let model = self.model_label();
@@ -3411,6 +3463,7 @@ impl App {
                     InputKind::EditHand => String::from("in hand: "),
                     InputKind::Aside => String::from("btw: "),
                     InputKind::Config => String::from("set: "),
+                    InputKind::Scope => String::from("scope: "),
                     InputKind::Endpoint(None) => {
                         String::from("new model: address (underlined part only) ")
                     }
