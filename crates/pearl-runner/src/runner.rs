@@ -1415,6 +1415,9 @@ async fn run_child<P: Provider>(
     // What the child's last request was billed for, so its rows say what a
     // round added rather than the whole conversation it re-read.
     let mut read: Option<u32> = None;
+    // The line the child's older outputs were folded at, so it is told once
+    // per seam and not once per round.
+    let mut stubbed = 0;
     loop {
         // A child whose row has been taken away is a child nobody is going to
         // read. The parent's cancel walks the tree, so the row is already
@@ -1435,6 +1438,29 @@ async fn run_child<P: Provider>(
             // A child has no row for the human to press: its parent reports
             // why it stopped, in the same words.
             return Err(out_of_rounds(settings.rounds()));
+        }
+        // A child's conversation is its work, and its older outputs are worth
+        // as little to it as they are to the parent: the same line as the
+        // newest few are the work in hand. Without this a child that reads
+        // forty files re-sent all forty on every round, and the fan-out that
+        // exists to spend less spent more.
+        let folded = pearl_log::fold_results(
+            &mut messages,
+            |m| m.tool_call_id.is_some(),
+            |m| &mut m.content,
+            KEEP_RESULTS,
+            RESULT_STEP,
+        );
+        if folded > stubbed {
+            stubbed = folded;
+            let _ = queue.notice(
+                id,
+                rounds,
+                format!(
+                    "results: folded {folded} older tool outputs to a line each; \
+                     the log keeps them whole"
+                ),
+            );
         }
         let _ = queue.note(id, "asking the model");
         let request = CompletionRequest {

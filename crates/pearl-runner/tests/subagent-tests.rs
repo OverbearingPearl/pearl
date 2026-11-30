@@ -2,11 +2,15 @@
 //! back as queue events while the human keeps one focus. Each story fails
 //! without the fan-out it names.
 
-use pearl_core::{NodeState, Queue};
+use pearl_core::{NodeState, Queue, Settings};
 use pearl_log::Store;
-use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
+use pearl_provider::{
+    Completion, CompletionRequest, Function, Provider, ProviderError, Role, ToolCall,
+};
+use pearl_tools::sandbox::Policy;
 use pearl_runner::{Runner, ToolRegistry};
 use rstest::rstest;
+use std::sync::Mutex;
 use tempfile::TempDir;
 
 /// A provider that answers with a fixed string, so the loop is testable
@@ -209,5 +213,126 @@ fn given_a_read_only_workspace_when_its_tools_are_listed_then_no_writer_is_offer
     assert!(
         names.iter().any(|n| n == "read"),
         "a read-only registry is still the reader: {names:?}"
+    );
+}
+
+/// A child reads the same file thirty times. Its rounds are its own
+/// conversation, and the older outputs of that conversation are a line each,
+/// exactly as they are on the parent's -- a fan-out exists to spend less, so a
+/// child that re-sent all thirty outputs every round spent more than the one
+/// row it was meant to save.
+struct ReadALot {
+    asked: Mutex<Vec<CompletionRequest>>,
+}
+
+impl ReadALot {
+    fn new() -> Self {
+        Self {
+            asked: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl Provider for ReadALot {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        self.asked.lock().unwrap().push(request.clone());
+        let child = request
+            .messages
+            .iter()
+            .any(|m| m.role == Role::User && m.content == "read it");
+        if child {
+            let seen = request
+                .messages
+                .iter()
+                .filter(|m| m.role == Role::Tool)
+                .count();
+            if seen < 30 {
+                let verb = if cfg!(windows) { "type" } else { "cat" };
+                return Ok(Completion {
+                    content: String::new(),
+                    reasoning: None,
+                    model: "mock".into(),
+                    tool_calls: vec![ToolCall {
+                        id: format!("t{seen}"),
+                        kind: "function".into(),
+                        function: Function {
+                            name: "bash".into(),
+                            arguments: format!(r#"{{"command":"{verb} work.txt"}}"#),
+                        },
+                    }],
+                    usage: Default::default(),
+                });
+            }
+            return Ok(Completion::text("read it all", "mock"));
+        }
+        if request
+            .messages
+            .iter()
+            .any(|m| m.role == Role::Tool && m.content.contains("read it all"))
+        {
+            return Ok(Completion::text("done", "mock"));
+        }
+        Ok(Completion {
+            content: String::new(),
+            reasoning: None,
+            model: "mock".into(),
+            tool_calls: vec![ToolCall {
+                id: "s1".into(),
+                kind: "function".into(),
+                function: Function {
+                    name: "subagent".into(),
+                    arguments: r#"{"titles":["read it"]}"#.into(),
+                },
+            }],
+            usage: Default::default(),
+        })
+    }
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_child_that_reads_the_same_file_when_it_keeps_going_then_its_older_outputs_are_a_line()
+{
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("work.txt"), "abcdefghij\n".repeat(60)).unwrap();
+    let store = Store::open(dir.path().join("parent.jsonl")).unwrap();
+    let mut a = Runner::new(Queue::new(), ReadALot::new(), store, "mock")
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("read the file until you know it");
+    a.queue.start(parent).unwrap();
+    let spawned = a.spawn(parent, &["read it"]).unwrap();
+    a.run_children(&spawned).await.unwrap();
+    assert_eq!(a.queue.get(spawned[0].child).unwrap().state, NodeState::Done);
+
+    let asked = a.provider().asked.lock().unwrap();
+    let last_child = asked
+        .iter()
+        .filter(|r| {
+            r.messages
+                .iter()
+                .any(|m| m.role == Role::User && m.content == "read it")
+        })
+        .filter(|r| r.messages.iter().filter(|m| m.role == Role::Tool).count() == 30)
+        .next_back()
+        .expect("the child never reached its thirtieth round");
+    let outputs: Vec<&str> = last_child
+        .messages
+        .iter()
+        .filter(|m| m.role == Role::Tool)
+        .map(|m| m.content.as_str())
+        .collect();
+    assert_eq!(outputs.len(), 30, "the child's outputs went missing");
+    assert!(
+        outputs[0].starts_with("[folded:"),
+        "the child sent its first output whole on its thirtieth round: {}",
+        outputs[0]
+    );
+    let notices = &a.queue.get(spawned[0].child).unwrap().notices;
+    assert!(
+        notices
+            .iter()
+            .any(|n| n.starts_with("round ") && n.contains("results: folded")),
+        "the child folded its history and did not say when: {notices:?}"
     );
 }
