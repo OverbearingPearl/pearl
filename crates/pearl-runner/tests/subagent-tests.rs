@@ -56,10 +56,9 @@ async fn given_fanned_out_parent_when_children_settle_then_parent_finishes() {
     // The parent records its result but cannot finish while children run.
     a.queue.complete(parent, "orchestrated").unwrap();
     assert_eq!(a.queue.get(parent).unwrap().state, NodeState::Running);
-    // Run each subagent in its derived log; they settle.
-    for s in spawned {
-        let child_store = Store::open(&s.log).unwrap();
-        a.run_subagent(s.child, child_store).await.unwrap();
+    // The children run the way a fan-out runs them, and settle.
+    assert_eq!(a.run_children(&spawned).await.unwrap(), 2);
+    for s in &spawned {
         assert_eq!(a.queue.get(s.child).unwrap().state, NodeState::Done);
     }
     // The last child settling lets the waiting parent finish.
@@ -76,10 +75,7 @@ async fn given_fan_out_when_children_run_then_human_focus_stays_on_parent() {
     a.queue.start(parent).unwrap();
     a.queue.focus_on(parent).unwrap();
     let spawned = a.spawn(parent, &["part A", "part B"]).unwrap();
-    for s in spawned {
-        let child_store = Store::open(&s.log).unwrap();
-        a.run_subagent(s.child, child_store).await.unwrap();
-    }
+    a.run_children(&spawned).await.unwrap();
     // Execution fanned out; attention did not. One focus, on the parent.
     assert_eq!(a.queue.focus(), Some(parent));
 }
@@ -94,13 +90,50 @@ async fn given_subagent_when_it_runs_then_its_log_is_separate_from_parent() {
     a.queue.start(parent).unwrap();
     let spawned = a.spawn(parent, &["child task"]).unwrap();
     let s = &spawned[0];
-    let child_store = Store::open(&s.log).unwrap();
-    a.run_subagent(s.child, child_store).await.unwrap();
+    a.run_children(&spawned).await.unwrap();
     // The child's answer is in the child's log, not the parent's.
     let child_entries = Store::open(&s.log).unwrap().read().unwrap();
     assert!(child_entries.iter().any(|e| e.content == "child answer"));
     let parent_entries = a.log().read().unwrap();
     assert!(!parent_entries.iter().any(|e| e.content == "child answer"));
+}
+
+/// Every round a child buys is a row in the child's own log, owned by the
+/// child, exactly as a round the human's row buys is a row in the parent's.
+/// The report of a fan-out is read back from there: a child whose rounds were
+/// only charged to the queue, never written, reports nothing but its answer.
+#[rstest]
+#[tokio::test]
+async fn given_a_child_when_it_answers_then_its_own_log_carries_what_the_round_cost() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("parent.jsonl")).unwrap();
+    let mut a = Runner::new(Queue::new(), Fixed("part done"), store, "mock");
+    let (parent, _) = a.queue.append("the big task");
+    a.queue.start(parent).unwrap();
+    let spawned = a.spawn(parent, &["part A"]).unwrap();
+    a.run_children(&spawned).await.unwrap();
+
+    let own = Store::open(&spawned[0].log).unwrap().read().unwrap();
+    let bills: Vec<&pearl_log::Entry> = own
+        .iter()
+        .filter(|e| e.role == pearl_log::Role::Bill)
+        .collect();
+    assert_eq!(bills.len(), 1, "the round the child bought left no row");
+    assert_eq!(
+        bills[0].task,
+        Some(spawned[0].child.to_string()),
+        "the child's bill is not owned by the child, so no report reads it"
+    );
+    // The parent's log is the parent's conversation. A child's rounds do not
+    // appear in it, or the parent pays for two reports of the same work.
+    let ours = a.log().read().unwrap();
+    assert!(
+        !ours
+            .iter()
+            .any(|e| e.role == pearl_log::Role::Bill && e.task.as_deref()
+                == Some(spawned[0].child.to_string().as_str())),
+        "the child's bill was written into the parent's log"
+    );
 }
 
 /// First round: ask to write a file. Later: answer as if it had.
