@@ -819,3 +819,53 @@ fn given_a_launch_when_the_usage_line_is_written_then_a_reader_can_get_the_count
         "the count is not in the line: {line}"
     );
 }
+
+/// A row that finishes while the correction is being typed is the one refusal
+/// with no useful second try: the aim is gone, and retyping is the human paying
+/// for a race they did not run. The sentence was worth saying, so it becomes a
+/// task -- one Enter away, and told so.
+#[rstest]
+fn given_a_settled_row_while_steering_when_enter_is_pressed_then_the_words_become_a_task(
+    mut one_queued: App,
+) {
+    let (id, _) = one_queued.queue.view().first().map(|n| (n.id, ())).unwrap();
+    one_queued.queue.start(id).unwrap();
+    one_queued.handle_key(key(KeyCode::Char('s')));
+    assert!(one_queued.prompt_line().starts_with("steer: "));
+    for c in "use serde instead".chars() {
+        one_queued.handle_key(key(KeyCode::Char(c)));
+    }
+    // It finished while the words were coming.
+    one_queued.queue.complete(id, "done").unwrap();
+
+    one_queued.handle_key(key(KeyCode::Enter));
+
+    let notice = one_queued.notice.clone().unwrap_or_default();
+    assert!(
+        notice.contains("kept as a new task"),
+        "the refusal did not say where the words went: {notice:?}"
+    );
+    assert!(
+        one_queued.prompt_line().starts_with("append: "),
+        "the words did not become a task: {}",
+        one_queued.prompt_line()
+    );
+    assert!(one_queued.prompt_line().contains("use serde instead"));
+
+    one_queued.handle_key(key(KeyCode::Tab));
+    one_queued.handle_key(key(KeyCode::Enter));
+
+    let titles: Vec<String> = one_queued
+        .queue
+        .view()
+        .iter()
+        .map(|n| n.title.clone())
+        .collect();
+    assert!(
+        titles.iter().any(|t| t == "use serde instead"),
+        "the sentence was lost: {titles:?}"
+    );
+    // Nothing was written onto the settled row: it cannot change, and a
+    // record that grows after the fact is not a record.
+    assert!(one_queued.queue.get(id).unwrap().steering.is_empty());
+}

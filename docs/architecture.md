@@ -1181,6 +1181,9 @@ change of words.
 - **Rewrite** retitles a node in place -- a queued node's words are the whole
   objective, a live one is also steered; **cancel** stops one, and on a settled
   one it forgets the row; **retry** queues a finished one again.
+- A sentence whose row settled while it was being typed is refused by the row
+  and kept by the surface as a task one `Tab` and one `Enter` away: the aim is
+  gone, and retyping is the human paying for a race they did not run.
 - An agent confirmation is a state (`AwaitingInput`), not a new task, so it never
   swallows queued work.
 

@@ -2479,12 +2479,37 @@ impl App {
         self.mode = Mode::Input(Input::new(kind, buffer));
     }
 
+    /// Hold a refused sentence -- as a task of its own, if the row has settled.
+    ///
+    /// A row that finishes while the words are being typed is the one refusal
+    /// with no useful second try: the aim cannot come back, and typing the
+    /// sentence again is the human paying for a race they did not run. The
+    /// words were worth saying, so they become a task a `Tab` and an `Enter`
+    /// away, and the notice says so -- a kept sentence with no way home is a
+    /// lost one.
+    fn keep_aimed_draft(&mut self, kind: InputKind, aim: TaskId, text: String) {
+        let settled = self.queue.get(aim).map(|n| n.is_settled()).unwrap_or(true);
+        if !settled {
+            self.keep_draft(kind, text);
+            return;
+        }
+        self.keep_draft_saying(
+            InputKind::Append,
+            text,
+            "the words are kept as a new task: Tab back, Enter adds it",
+        );
+    }
+
     /// Put words back on the line, put down, after the queue refused them.
     ///
     /// A refusal that eats the sentence makes the human type it twice to learn
     /// something once; kept, the words are there for a retry or a different
     /// task, and `␛` still lets them go.
     fn keep_draft(&mut self, kind: InputKind, text: String) {
+        self.keep_draft_saying(kind, text, "the words are kept: Tab back to them");
+    }
+
+    fn keep_draft_saying(&mut self, kind: InputKind, text: String, said: &str) {
         // A refusal of nothing took nothing: there is no sentence to put back
         // on the line, and the refusal's own words are the whole of the news.
         if text.trim().is_empty() {
@@ -2494,7 +2519,7 @@ impl App {
         input.focused = false;
         self.mode = Mode::Input(input);
         if let Some(notice) = &self.notice {
-            self.notice = Some(format!("{notice} -- the words are kept: Tab back to them"));
+            self.notice = Some(format!("{notice} -- {said}"));
         }
     }
 
@@ -2528,7 +2553,7 @@ impl App {
                 if self.did("steer", outcome).is_none() {
                     // The task changed while the words were being typed: the
                     // refusal is the news, not a reason to eat the sentence.
-                    self.keep_draft(InputKind::Steer(id), text);
+                    self.keep_aimed_draft(InputKind::Steer(id), id, text);
                 }
             }
             InputKind::Answer(id) => {
@@ -2551,7 +2576,7 @@ impl App {
             InputKind::Redirect(id) => {
                 let outcome = self.queue.redirect(id, text.clone());
                 if self.did("rewrite", outcome).is_none() {
-                    self.keep_draft(InputKind::Redirect(id), text);
+                    self.keep_aimed_draft(InputKind::Redirect(id), id, text);
                 }
             }
             InputKind::EditHand => {
