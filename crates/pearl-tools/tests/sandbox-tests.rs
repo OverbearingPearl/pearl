@@ -625,3 +625,31 @@ fn given_a_workspace_of_ten_thousand_files_when_a_command_runs_then_it_answers_i
         second.elapsed()
     );
 }
+
+/// A command that binds a loopback port, in the one language every CI runner
+/// has and no project has to install.
+#[cfg(unix)]
+fn binds_a_port() -> String {
+    String::from(
+        "python3 -c \"import socket;s=socket.socket();s.bind(('127.0.0.1',0));print('bound')\"",
+    )
+}
+
+/// A run is often asked to make the project's own tests pass, and a test that
+/// brings a server up binds a port. The refusal this story used to meet was
+/// `PermissionError: [Errno 1] Operation not permitted`, which names nothing
+/// a person could act on.
+#[rstest]
+#[cfg(unix)]
+fn given_a_confined_command_when_it_binds_a_loopback_port_then_it_is_answered() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().to_str().unwrap();
+
+    let code = run_shell(&binds_a_port(), Policy::WorkspaceWrite, root);
+
+    assert_eq!(
+        code,
+        Some(0),
+        "a confined run cannot bind 127.0.0.1, so a project's own tests cannot run inside one"
+    );
+}

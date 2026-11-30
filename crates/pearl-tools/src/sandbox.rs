@@ -299,6 +299,42 @@ fn diagnostic(line: &str) -> Option<&'static str> {
     Some(said)
 }
 
+/// The program the machine refused to start, when the refusal was about
+/// starting it rather than about what it would write.
+///
+/// Some doors no policy opens: a confined process is never handed a setuid
+/// program -- `/bin/ps` on macOS is one, which is why a run cannot read the
+/// process table -- never a second sandbox (`sandbox_apply` fails), and never
+/// a terminal, because the helper that opens one is setuid too. All three
+/// print the same `Operation not permitted` a refused write prints, so the
+/// difference is read from the thing refused: an existing file the machine
+/// would let anyone run is a program, and a name that is not there is a write
+/// refused before it happened.
+pub fn denied_program(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let line = line.trim_end().trim_end_matches(['.', '\'', '"']);
+        let said = REFUSALS
+            .iter()
+            .copied()
+            .find(|said| line.ends_with(&format!(": {said}")))?;
+        let head = line[..line.len() - said.len()].trim_end().strip_suffix(':')?;
+        let path = head.split_whitespace().next_back()?;
+        let named = std::path::Path::new(path);
+        if !named.is_file() {
+            return None;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(named).ok()?.permissions().mode();
+            if mode & 0o111 == 0 {
+                return None;
+            }
+        }
+        Some(path.to_string())
+    })
+}
+
 /// The directories a confined child may always write to, besides the
 /// workspace. An agent that cannot write a scratch file cannot use the shell
 /// for more than one-liners: a script, a log, a compiler's intermediate all
@@ -351,6 +387,15 @@ fn seatbelt_profile(policy: Policy, root: &str) -> String {
     profile.push_str(
         "(allow file-write* (literal \"/dev/null\")(literal \"/dev/zero\") \
          (literal \"/dev/stdout\")(literal \"/dev/stderr\")(subpath \"/dev/fd\"))",
+    );
+    // A run is often asked to make the project's own tests pass, and a test
+    // that brings a server up binds a port. The sandbox was never about the
+    // network: it bounds what a command writes. Loopback only -- the machine's
+    // own ears, not the world's.
+    profile.push_str(
+        "(allow network-bind (local ip \"localhost:*\"))\
+         (allow network-inbound (local ip \"localhost:*\"))\
+         (allow network-outbound (remote ip \"localhost:*\"))",
     );
     profile.push_str("(allow sysctl-read)(allow mach-lookup)");
     profile

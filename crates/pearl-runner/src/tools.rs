@@ -275,7 +275,9 @@ impl ToolRegistry {
         // Only a failed command can have been refused: `cat` on this very
         // source prints the words and exits 0.
         if output.is_error {
-            if let Some(said) = sandbox::refusal(self.policy, &output.content) {
+            if let Some(program) = sandbox::denied_program(&output.content) {
+                output.notice = Some(self.startup_notice(&program));
+            } else if let Some(said) = sandbox::refusal(self.policy, &output.content) {
                 let notice = self.refusal_notice(said);
                 output.notice = Some(notice);
             }
@@ -299,6 +301,17 @@ impl ToolRegistry {
         } else {
             format!("sandbox: a write was refused ({said}); {allows}")
         }
+    }
+
+    /// The line the report carries when the machine refused to start a
+    /// program at all. No policy opens this door, so the notice does not offer
+    /// a place to write: it says whose work the refusal is.
+    fn startup_notice(&self, program: &str) -> String {
+        format!(
+            "sandbox: {program} cannot start inside the sandbox -- a setuid program, a \
+             nested sandbox and a terminal are not handed to a confined process; that \
+             work is the human's, or CI's"
+        )
     }
 
     /// What other work changed in this workspace since `own` last did.

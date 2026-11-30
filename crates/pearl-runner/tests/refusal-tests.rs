@@ -212,3 +212,35 @@ fn given_the_doors_offered_to_a_model_when_the_writing_one_is_read_then_the_name
         write.function.description
     );
 }
+
+/// macOS hands a setuid program to no confined process, and `/bin/ps` is one.
+/// A run asked to read the process table therefore fails with the same words a
+/// refused write prints, and the notice has to say which of the two it was.
+#[rstest]
+#[tokio::test]
+#[cfg(target_os = "macos")]
+async fn given_a_confined_command_when_it_starts_a_program_the_machine_will_not_hand_over_then_the_notice_names_it()
+ {
+    let dir = TempDir::new().unwrap();
+    let mut tools =
+        ToolRegistry::new(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+
+    let out = tools
+        .call("bash", serde_json::json!({ "command": "/bin/ps -p 1 -o pid=" }))
+        .await;
+
+    assert!(
+        out.is_error,
+        "the sandbox let a setuid program start: {}",
+        out.content
+    );
+    let notice = out.notice.clone().unwrap_or_default();
+    assert!(
+        notice.contains("/bin/ps"),
+        "the notice does not name the program that could not start: {notice}"
+    );
+    assert!(
+        notice.contains("cannot start"),
+        "the notice does not say the program never ran: {notice}"
+    );
+}
