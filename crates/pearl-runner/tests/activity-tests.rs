@@ -230,3 +230,36 @@ async fn given_a_long_command_when_the_row_names_it_then_the_whole_of_it_survive
         "the row lost part of the command it ran: {note}"
     );
 }
+
+#[rstest]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn given_a_command_written_over_several_lines_when_the_row_names_it_then_it_is_one_line() {
+    // A heredoc is written over as many lines as the text inside it needs, and
+    // the row that names it is one line wide. The breaks were counted as no
+    // column and drawn as breaks, so the row came out a column short for each
+    // one and its bill stood to the left of every other round's. Nothing the
+    // command says is lost: the breaks become the spaces that separate words.
+    let dir = TempDir::new().unwrap();
+    let queue = Queue::new();
+    let command = "cat >> notes.txt <<'EOF'\nfirst line\nsecond line\nEOF\nwc -l notes.txt";
+    let provider = OneTool {
+        calls: AtomicUsize::new(0),
+        tool: "bash",
+        args: serde_json::json!({ "command": command }).to_string(),
+    };
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let mut a = Runner::new(queue.clone(), provider, store, "mock")
+        .with_tools(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+    let (id, _) = queue.append("write the notes");
+
+    a.run().await.unwrap();
+
+    let note = queue
+        .get(id)
+        .and_then(|node| node.bills.first().map(|bill| bill.note.clone()))
+        .unwrap_or_default();
+    assert_eq!(
+        note, "bash cat >> notes.txt <<'EOF' first line second line EOF wc -l notes.txt",
+        "the row kept the command on one line by dropping part of it"
+    );
+}

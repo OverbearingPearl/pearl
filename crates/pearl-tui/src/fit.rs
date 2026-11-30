@@ -99,10 +99,19 @@ pub fn tail(text: &str, room: usize) -> String {
     format!("…{tail}")
 }
 
-/// Both ends of one piece of text, cut where the glass begins. A note about a
-/// command begins with the tool that ran it and ends with what the command
-/// did, and the head of it alone is often the same forty characters every
-/// round: what is worth keeping is the shape of the whole, not its left edge.
+/// Both ends of one piece of text, cut where the glass begins.
+///
+/// A note about a command begins with the tool that ran it and ends with what
+/// the command did, and the head of it alone is often the same forty
+/// characters every round: what is worth keeping is the shape of the whole,
+/// not its left edge.
+///
+/// The head yields in whole words. A cut that leaves `bas` where `bash` was
+/// spends a column on a fragment of a name, and the column it spends is the
+/// column the end of the command needed: `bash …nd_on` names neither the
+/// program nor the work. When even the first word is longer than the room the
+/// head has, the word is cut hard -- a row narrow enough to hold no whole word
+/// still has to say something.
 pub fn middle(text: &str, room: usize) -> String {
     if room == 0 {
         return String::new();
@@ -112,15 +121,9 @@ pub fn middle(text: &str, room: usize) -> String {
     }
     let keep = room.saturating_sub(1);
     let head_room = keep / 2;
-    let tail_room = keep - head_room;
-    let mut out = String::new();
-    for c in text.chars() {
-        let w = UnicodeWidthChar::width(c).unwrap_or(0);
-        if width_of(&out) + w > head_room {
-            break;
-        }
-        out.push(c);
-    }
+    let head = whole_words(text, head_room);
+    let head_width = width_of(&head);
+    let tail_room = keep - head_width;
     let mut taken: Vec<char> = Vec::new();
     let mut held = 0;
     for c in text.chars().rev() {
@@ -131,8 +134,43 @@ pub fn middle(text: &str, room: usize) -> String {
         held += w;
         taken.push(c);
     }
-    out.push('\u{2026}');
-    out.extend(taken.into_iter().rev());
+    let tail: String = taken.into_iter().rev().collect();
+    format!("{head}\u{2026}{tail}")
+}
+
+/// The opening of `text`, back to the last whole word that fits `room`.
+///
+/// Whitespace is where words end, and the space that ended the last whole word
+/// is not kept: it would stand against the mark that says the middle is gone.
+/// A text with no word ending inside the room -- one long name, or a word the
+/// room cannot hold -- is cut where the room ends, because there is no
+/// boundary to retreat to.
+fn whole_words(text: &str, room: usize) -> String {
+    let mut held = 0;
+    let mut boundary: Option<usize> = None;
+    for (at, c) in text.char_indices() {
+        let w = UnicodeWidthChar::width(c).unwrap_or(0);
+        if held + w > room {
+            break;
+        }
+        held += w;
+        if c.is_whitespace() {
+            boundary = Some(at);
+        }
+    }
+    if let Some(at) = boundary {
+        return text[..at].trim_end().to_string();
+    }
+    let mut out = String::new();
+    let mut held = 0;
+    for c in text.chars() {
+        let w = UnicodeWidthChar::width(c).unwrap_or(0);
+        if held + w > room {
+            break;
+        }
+        held += w;
+        out.push(c);
+    }
     out
 }
 

@@ -20,7 +20,7 @@ pub mod verb;
 
 pub use aside::{Aside, AsideError, AsideState};
 pub use catalog::Candidate;
-pub use cost::{Bill, Cost};
+pub use cost::{Bill, Cost, one_line};
 pub use dialect::Dialect;
 pub use event::Event;
 pub use gauge::Gauge;

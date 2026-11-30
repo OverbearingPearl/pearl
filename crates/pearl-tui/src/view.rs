@@ -79,15 +79,23 @@ pub fn wrap(text: &str, cols: usize) -> Vec<String> {
 /// the line is printed at all, and a round whose note ate the numbers says it
 /// was expensive without saying how.
 fn bill_line(number: usize, paid: &Bill, width: usize) -> String {
+    /// The least daylight between the work and its bill. Part of the chrome,
+    /// not of the slack: a note long enough to fill its room used to end
+    /// against the arrow, and `;}EOF↑5.0k` reads as one word.
+    const GAP: usize = 2;
     let lead = format!("round {number}  ");
     let cost = paid.bill();
     // The bill stands in the same column the queue's readings stand in: one
     // margin in from the right, on every round. Numbers that start wherever
     // the note happened to end cannot be compared down a list of rounds, and
     // comparing rounds is what the column is for.
-    let room = width.saturating_sub(2 + crate::fit::width_of(&lead) + crate::fit::width_of(&cost));
-    let note = crate::fit::middle(&paid.note, room);
-    let gap = room.saturating_sub(crate::fit::width_of(&note));
+    let room =
+        width.saturating_sub(2 + GAP + crate::fit::width_of(&lead) + crate::fit::width_of(&cost));
+    // Reads are counted in columns, and a break in the note is no column but
+    // is still a break on the glass -- the older rows in a log carry notes
+    // written before the runner kept them to one line.
+    let note = crate::fit::middle(&pearl_core::one_line(&paid.note), room);
+    let gap = GAP + room.saturating_sub(crate::fit::width_of(&note));
     format!("{lead}{note}{}{cost}", " ".repeat(gap))
 }
 

@@ -1731,7 +1731,11 @@ fn work(completion: &Completion, root: Option<&Path>) -> String {
     if rest > 0 {
         said.push(format!("+{rest}"));
     }
-    said.join(", ")
+    // The row this note is drawn on is laid out as one line, and the arguments
+    // are whatever the model wrote: a heredoc's body, a script, the text of a
+    // file being saved. A note carrying breaks was drawn as a row shorter than
+    // its neighbours, so the bill at the end stood in a column of its own.
+    pearl_core::one_line(&said.join(", "))
 }
 
 fn act(tool: &str, args: &Value, root: Option<&Path>) -> String {

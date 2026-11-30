@@ -120,6 +120,32 @@ impl Cost {
     }
 }
 
+/// One note, on one line.
+///
+/// A note is "in the width of a line" -- that is the promise the row it is
+/// drawn on is laid out against. A command that carries its own newlines (a
+/// heredoc, a script, a file being written) is a note that broke the promise:
+/// a break counts as no column but is still drawn as a break, so the row came
+/// out shorter than its neighbours and the bill at the end of it did not line
+/// up down the column of rounds. Every run of whitespace becomes one space,
+/// which keeps the words apart without claiming any the text did not have.
+pub fn one_line(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut space = false;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            space = !out.is_empty();
+            continue;
+        }
+        if space {
+            out.push(' ');
+            space = false;
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// One request: the bill it took and, in a few words, what it was doing.
 ///
 /// A bill on its own is a number that no round owns -- `round 3  ↑12.4k` says a

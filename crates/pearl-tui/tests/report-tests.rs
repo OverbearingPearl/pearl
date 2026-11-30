@@ -740,3 +740,128 @@ fn given_a_finished_answer_when_the_report_is_read_then_it_is_the_terminals_own_
         "the report still paints something in the answer's old grey"
     );
 }
+
+/// One task that ran three rounds: a short act, one written over several lines
+/// as a heredoc is, and a plain one, so the rounds are of different lengths.
+fn three_rounds() -> Queue {
+    let queue = Queue::new();
+    let (id, _) = queue.append("run the tests");
+    queue.start(id).unwrap();
+    for note in [
+        "bash echo hi",
+        "bash cat >> crates/pearl-tui/src/view.rs <<'EOF'\nlet a = 1;\nlet b = 2;\nEOF\ntail -3",
+        "answer",
+    ] {
+        queue.charge(
+            id,
+            pearl_core::Bill::doing(pearl_core::Cost::round(5_000, 906, 11_000), note),
+        );
+    }
+    queue.complete(id, "done").unwrap();
+    queue
+}
+
+#[rstest]
+#[case(60)]
+#[case(111)]
+#[case(140)]
+fn given_rounds_of_different_lengths_when_the_report_is_drawn_then_their_bills_end_in_one_column(
+    #[case] width: u16,
+) {
+    // The bill is why the line is printed: a column of rounds is read down, and
+    // a bill that starts wherever the work happened to end could not be. Two
+    // things broke it. A note written over several lines (a heredoc, a script)
+    // was drawn as several rows, so nothing after the break stood in any
+    // column; and the row was fitted to the glass by counting characters, so
+    // the break cost nothing while it was drawn as a row of its own.
+    let queue = three_rounds();
+    let app = App::new(queue.clone());
+    let rounds: Vec<String> = pearl_tui::report_lines(&app, width as usize)
+        .iter()
+        .map(|line| line.to_string())
+        .filter(|row| row.starts_with("round "))
+        .collect();
+    assert_eq!(rounds.len(), 3, "not every round reached the pane");
+    assert!(
+        rounds.iter().all(|row| !row.contains('\n')),
+        "a round was drawn as more than one row: {rounds:?}"
+    );
+    for row in &rounds {
+        assert_eq!(
+            pearl_tui::columns(row),
+            width as usize - 2,
+            "the row does not end at the margin: {row:?}"
+        );
+    }
+    // The queue above the report keeps the same margin, so a round's bill and
+    // a task's readings stand in one column down the whole screen.
+    for row in pearl_tui::list_lines(&queue, width as usize) {
+        if row.contains('\u{2191}') {
+            assert_eq!(
+                pearl_tui::columns(&row),
+                width as usize - 2,
+                "the list and the report ended in different columns: {row:?}"
+            );
+        }
+    }
+}
+
+#[rstest]
+#[case(50)]
+#[case(80)]
+#[case(111)]
+fn given_a_round_whose_work_fills_its_row_when_it_is_drawn_then_the_bill_keeps_its_distance(
+    #[case] width: u16,
+) {
+    // A note long enough to fill its room used to end against the arrow, and
+    // `;}EOF\u{2191}5.0k` reads as one word: the two spaces before the bill are
+    // part of the row's furniture, not of the slack the note may eat.
+    let queue = three_rounds();
+    let screen = render_to_string(&queue, width, 24);
+    let row = screen
+        .lines()
+        .find(|line| line.trim_start().starts_with("round 2"))
+        .expect("no round line");
+    assert!(
+        row.contains('\u{2026}'),
+        "the note was not long enough to be cut, so the story proves nothing: {row:?}"
+    );
+    let bill = row.find('\u{2191}').expect("no bill");
+    let before: String = row[..bill].chars().rev().take(2).collect();
+    assert_eq!(
+        before, "  ",
+        "the bill was pushed against the work it paid for: {row:?}"
+    );
+}
+
+#[rstest]
+fn given_a_round_cut_short_when_it_is_drawn_then_the_cut_keeps_whole_words() {
+    // The head of a note is the program and the tail is what the command did.
+    // A cut that leaves `bas` spends a column on a fragment of a name, and it
+    // spends it out of the columns the end of the command needed. The space
+    // that ended the whole word goes too: it would stand against the mark.
+    let queue = Queue::new();
+    let (id, _) = queue.append("run it");
+    queue.start(id).unwrap();
+    queue.charge(
+        id,
+        pearl_core::Bill::doing(
+            pearl_core::Cost::round(1_000, 20, 2_000),
+            String::from("bash cargo test --all --quiet --tests -- --exact goes_on_and_on"),
+        ),
+    );
+    let app = App::new(queue);
+    let row = pearl_tui::report_lines(&app, 40)
+        .iter()
+        .map(|line| line.to_string())
+        .find(|row| row.starts_with("round 1"))
+        .unwrap_or_default();
+    assert!(
+        row.contains("bash\u{2026}"),
+        "the head of the row is a fragment of a word: {row:?}"
+    );
+    assert!(
+        row.contains("and_on"),
+        "the end of the command, which is what it did, was dropped: {row:?}"
+    );
+}

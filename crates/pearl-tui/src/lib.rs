@@ -19,6 +19,10 @@ pub use app::{
     App, HelpRow, Input, InputKind, Lang, Mode, Panes, Pick, key, offered_keys, steering, wordmark,
 };
 pub use draft::Placed;
+/// How many columns a piece of text takes on the glass. A row that is fitted by
+/// counting characters runs past the glass as soon as a title is written in
+/// Chinese, so the count is in columns everywhere, and a story can ask for it.
+pub use fit::width_of as columns;
 pub use view::{badge, list_lines, list_offset, pane_rows, render, report_lines, report_offset};
 
 use std::io::{self, Stdout};
@@ -401,10 +405,7 @@ fn draw_screen(app: &App, frame: &mut ratatui::Frame) {
     // The money is counted here and kept out of the row's own list: it closes
     // the row whether or not anything else fits, because a night's cost is not
     // something a long directory name gets to hide.
-    let money_width = money
-        .as_ref()
-        .map(|m| m.chars().count() + 3)
-        .unwrap_or(0);
+    let money_width = money.as_ref().map(|m| m.chars().count() + 3).unwrap_or(0);
     let others: usize = s.iter().map(|i| i.chars().count() + 3).sum::<usize>()
         + place
             .iter()
@@ -438,7 +439,11 @@ fn draw_screen(app: &App, frame: &mut ratatui::Frame) {
     // arms the terminal's pending wrap, and the next thing written, often the
     // input method's composition, takes the wrap and scrolls the screen.
     let inner = width.saturating_sub(2);
-    dim(frame, format!(" {}", header_row(&header, money.as_deref(), inner)), chunks[0]);
+    dim(
+        frame,
+        format!(" {}", header_row(&header, money.as_deref(), inner)),
+        chunks[0],
+    );
     render(app, frame, chunks[1]);
     let mut row = 2;
     if let Some(line) = aside {
@@ -618,7 +623,11 @@ fn draft_spans(
             continue;
         }
         plain(&mut spans, line, at, from);
-        let words: String = line.chars().skip(from).take(to.saturating_sub(from)).collect();
+        let words: String = line
+            .chars()
+            .skip(from)
+            .take(to.saturating_sub(from))
+            .collect();
         spans.push(Span::styled(words, style::chosen()));
         at = to;
     }
@@ -674,7 +683,10 @@ fn draw_picker(app: &App, at: usize, frame: &mut ratatui::Frame, area: Rect) {
         // somewhere new. Adding has no row yet, so the topic says what it
         // will be.
         Pick::Endpoint(row) => match row.and_then(|n| app.settings.candidates().get(n).cloned()) {
-            Some(c) => format!("address for {}  ({motion} move  ⏎ choose  ␛ close)", c.label()),
+            Some(c) => format!(
+                "address for {}  ({motion} move  ⏎ choose  ␛ close)",
+                c.label()
+            ),
             None => format!("address for a new row  ({motion} move  ⏎ choose  ␛ close)"),
         },
     };
