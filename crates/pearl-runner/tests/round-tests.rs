@@ -197,3 +197,88 @@ async fn given_the_same_file_read_twice_when_nothing_changed_then_the_second_ans
         got[1]
     );
 }
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_reads_past_the_kept_results_when_the_older_fold_then_the_notice_names_the_row_s_round()
+{
+    // Thirty files, each read once: past the kept dozen the older outputs
+    // fold, and the notice must say the round the row is on -- its lifetime
+    // count, not a stretch's -- because a resumed row re-derives the folds it
+    // was already told about, and "round 1" for that is a lie.
+    let dir = TempDir::new().unwrap();
+    let mut plan = Vec::new();
+    for i in 0..30 {
+        std::fs::write(dir.path().join(format!("f{i}.txt")), "x".repeat(60).repeat(5)).unwrap();
+        plan.push(vec![("read", format!(r#"{{"path":"f{i}.txt"}}"#).leak() as &str)]);
+    }
+    let plan = Plan::new(plan);
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("read thirty files");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let notices = &a.queue.get(id).unwrap().notices;
+    let fold = notices
+        .iter()
+        .find(|n| n.contains("results: folded"))
+        .expect("the fold never said itself: {notices:?}");
+    assert!(
+        fold.starts_with("round 29:"),
+        "the fold happened while the row was on its twenty-ninth round, \
+         not the round the notice named: {fold}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_the_human_gave_another_stretch_when_the_older_outputs_refold_then_no_round_one_says_so()
+ {
+    // A stretch is born into a conversation that already holds folds: the
+    // notice that announced them is still on the row, and the stretch's
+    // first round sets the baseline without speaking. Before this the
+    // resumed stretch said "round 1: results: folded" every time it went on,
+    // once per stretch, for folds the row had already been told about.
+    let dir = TempDir::new().unwrap();
+    let mut rounds = Vec::new();
+    for i in 0..40 {
+        std::fs::write(dir.path().join(format!("f{i}.txt")), "x".repeat(60).repeat(5)).unwrap();
+        rounds.push(vec![("read", format!(r#"{{"path":"f{i}.txt"}}"#).leak() as &str)]);
+    }
+    let plan = Plan::new(rounds);
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let mut settings = Settings::new("mock");
+    settings.apply("rounds 30").unwrap();
+    let mut a = Runner::new(Queue::new(), plan, store, "mock")
+        .with_settings(settings)
+        .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (id, _) = a.queue.append("read forty files across two stretches");
+    a.run().await.unwrap();
+    assert_eq!(
+        a.queue.get(id).unwrap().state,
+        NodeState::Paused,
+        "the first stretch did not stop for want of rounds"
+    );
+
+    a.queue.run(id).unwrap();
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let node = a.queue.get(id).unwrap();
+    let folds: Vec<&String> = node
+        .notices
+        .iter()
+        .filter(|n| n.contains("results: folded"))
+        .collect();
+    assert_eq!(
+        folds.len(),
+        1,
+        "the fold was said once for the work that caused it, got {folds:?}"
+    );
+    assert!(
+        folds[0].starts_with("round 29:"),
+        "the notice names the round the row was on when the fold grew, not \
+         a stretch's first: {}",
+        folds[0]
+    );
+}

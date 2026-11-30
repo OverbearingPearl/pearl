@@ -793,14 +793,19 @@ round and not its first. The line outlives the activity note, which the answer
 replaces -- an answer shaped by a fold is not the whole record without it.
 
 A fold says what the window did to the task; the spend notice says what the task
-did to the window. A row that has paid a whole window upstream without settling
-carries `spend: 1.2k up over 2 rounds -- 1 whole window paid on one row; if it
-holds more than one acceptance, split it (a adds a row)` -- once per window
-crossing, not once per round, because a row in its fortieth round does not need
-the same sentence forty times. The total is the provider's own count, the line
-to act on is the window the human set, and the remedy named is the key that
-adds a row beside the one in hand: a row that spent a window was most likely
-several rows' worth of work standing in one place.
+did to the window. A row whose rounds have billed a whole window upstream
+without settling carries `spend: 2 rounds have billed 1.2k up -- most of it
+this conversation re-sent every round, not new work; if the row holds more than
+one acceptance, split it (a adds a row)` -- once per window crossing, not once
+per round, because a row in its fortieth round does not need the same sentence
+forty times, and never on a stretch's first round, because a row the human
+resumed was born billed and the notice it earned before is still on the row.
+The total is the provider's own count across the row's rounds, and most of it
+is the conversation carried into every request rather than the row's own
+appetite -- the notice says so, because a total that read as the row's own
+spend would read as a lie to anyone who checked. The remedy named is the key
+that adds a row beside the one in hand: a row that ran past a window was most
+likely several rows' worth of work standing in one place.
 
 Two prices arrive without the row asking for them, and the row names both. A
 fold rewrites the head of the conversation, and a cache is a promise about
@@ -1343,7 +1348,11 @@ no summary, because nothing is lost — the log holds every output, and the mode
 can run the command again. The line moves in whole groups of sixteen outputs
 rather than every round, so the bytes before it are identical on two
 consecutive requests and a prefix cache still recognises them (ADR 36). The
-window is measured against what the request carries, not against the log.
+window is measured against what the request carries, not against the log. The
+row is told when the line moves during its own rounds; the folds a stretch is
+born into -- a row resumed, a queue restored -- are the run's shape, the notice
+that announced them is still on the row, and saying the count again at "round
+1" was the one line a long report did not need.
 
 A tool answer also carries a line the loop adds about the round itself:
 `[round N of M]`, because a budget the model can read is something it can plan

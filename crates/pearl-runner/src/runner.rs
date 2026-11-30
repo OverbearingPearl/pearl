@@ -631,6 +631,7 @@ impl<P: Provider + Sync> Runner<P> {
         usage: pearl_provider::Usage,
         ms: u64,
         note: String,
+        rounds: usize,
     ) {
         let billed = usage.prompt_tokens;
         self.gauge.spent_with_cache(billed, usage.cached_tokens);
@@ -644,7 +645,7 @@ impl<P: Provider + Sync> Runner<P> {
         };
         self.queue.charge(id, bill);
         self.gauge.charge(cost);
-        self.tell_the_spend(id);
+        self.tell_the_spend(id, rounds == 1);
         self.tell_the_rewrite(id, cost);
         self.tell_the_cache(id, added.is_some(), billed, cost.cached.min(billed));
         // The same basis the view is weighed on, calls included: a meter
@@ -668,12 +669,16 @@ impl<P: Provider + Sync> Runner<P> {
     ///
     /// The window is the number the human set for a conversation. A row that
     /// has sent more than that without settling is a row paid for twice over
-    /// -- every round re-reads what came before -- and the report already
-    /// carries the bill of each round; what it does not say is that the total
-    /// has crossed the line a person can act on. The notice is the fact (the
-    /// spend, the rounds) and the key that adds a row, said once per window
-    /// so the row carries the fact without burying its report in it.
-    fn tell_the_spend(&mut self, id: TaskId) {
+    /// -- every round re-sends the whole conversation -- and the report
+    /// already carries the bill of each round; what it does not say is that
+    /// the total has crossed the line a person can act on. The number is
+    /// what the endpoint billed across the row's rounds, and most of it is
+    /// the conversation re-sent, not new work: the notice says so, because a
+    /// total that reads like the row's own appetite reads as a lie to anyone
+    /// who checks. Said once per window, and never on a stretch's first
+    /// round: a row the human resumed was born billed, and the notice it
+    /// earned before is still on the row.
+    fn tell_the_spend(&mut self, id: TaskId, first_round: bool) {
         let window = u64::from(self.settings.window());
         if window == 0 {
             return;
@@ -689,15 +694,17 @@ impl<P: Provider + Sync> Runner<P> {
             return;
         }
         self.spend_told.insert(id, windows);
+        if first_round {
+            return;
+        }
         let _ = self.queue.notice(
             id,
             rounds as usize,
             format!(
-                "spend: {} up over {rounds} rounds -- {} whole window{} paid on one row; \
-                 if it holds more than one acceptance, split it (a adds a row)",
+                "spend: {rounds} rounds have billed {} up -- most of it this \
+                 conversation re-sent every round, not new work; if the row holds \
+                 more than one acceptance, split it (a adds a row)",
                 pearl_core::tokens(node.cost.up),
-                windows,
-                if windows == 1 { "" } else { "s" },
             ),
         );
     }
@@ -1007,15 +1014,32 @@ impl<P: Provider + Sync> Runner<P> {
                 RESULT_STEP,
             );
             if folded > self.stubbed.get() {
+                // A stretch is born into a conversation that may already hold
+                // folds -- a row the human resumed, a queue the window
+                // restored. Those are the run's shape, and the notice that
+                // announced them is still on the row; saying the count again
+                // at "round 1" is the one line a long report did not need.
+                // What this row's own rounds do to the conversation is the
+                // news.
                 self.stubbed.set(folded);
-                let _ = self.queue.notice(
-                    id,
-                    rounds,
-                    format!(
-                        "results: folded {folded} older tool outputs to a line each; \
-                         the log keeps them whole"
-                    ),
-                );
+                if rounds > 1 {
+                    // The fold prepares the round now starting, which the row
+                    // has not billed yet: its number is the charged rounds
+                    // plus one. A fresh row counts the same way from one.
+                    let said = self
+                        .queue
+                        .get(id)
+                        .map(|n| n.cost.rounds as usize + 1)
+                        .unwrap_or(rounds);
+                    let _ = self.queue.notice(
+                        id,
+                        said,
+                        format!(
+                            "results: folded {folded} older tool outputs to a line each; \
+                             the log keeps them whole"
+                        ),
+                    );
+                }
             }
             // The wait for the model is the longest silence the human sits
             // through, so the task says what it is waiting for. A note is
@@ -1126,6 +1150,7 @@ impl<P: Provider + Sync> Runner<P> {
                 completion.usage,
                 began.elapsed().as_millis() as u64,
                 note,
+                rounds,
             );
 
             if self.halted(id) {
@@ -1873,15 +1898,21 @@ async fn run_child<P: Provider>(
             RESULT_STEP,
         );
         if folded > stubbed {
+            // A child going on is born into a conversation that already holds
+            // folds, and the notice that announced them is still on the row;
+            // the stretch's first round sets the baseline and says nothing.
             stubbed = folded;
-            let _ = queue.notice(
-                id,
-                rounds,
-                format!(
-                    "results: folded {folded} older tool outputs to a line each; \
-                     the log keeps them whole"
-                ),
-            );
+            if rounds > 1 {
+                let said = queue.get(id).map(|n| n.cost.rounds as usize + 1).unwrap_or(rounds);
+                let _ = queue.notice(
+                    id,
+                    said,
+                    format!(
+                        "results: folded {folded} older tool outputs to a line each; \
+                         the log keeps them whole"
+                    ),
+                );
+            }
         }
         let _ = queue.note(id, "asking the model");
         let request = CompletionRequest {

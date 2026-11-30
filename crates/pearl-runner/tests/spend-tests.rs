@@ -114,10 +114,11 @@ async fn given_a_row_whose_rounds_have_paid_a_whole_window_when_it_settles_then_
         "one window crossed is one notice, got {said:?}"
     );
     assert!(
-        said[0].contains("spend: 1.2k up over 2 rounds")
-            && said[0].contains("1 whole window paid on one row")
-            && said[0].contains("if it holds more than one acceptance, split it (a adds a row)"),
-        "the notice does not say what was paid, in which rounds, or what to do: {:?}",
+        said[0].contains("spend: 2 rounds have billed 1.2k up")
+            && said[0].contains("most of it this conversation re-sent every round, not new work")
+            && said[0].contains("if the row holds more than one acceptance, split it (a adds a row)"),
+        "the notice does not say what was billed, in which rounds, what it mostly \
+         was, or what to do: {:?}",
         said[0]
     );
 }
@@ -163,8 +164,8 @@ async fn given_a_row_that_keeps_paying_windows_when_each_is_crossed_then_the_row
         "three windows crossed is three notices, once each, got {said:?}"
     );
     assert!(
-        said[2].contains("3 whole windows paid on one row"),
-        "the third crossing is not said in the plural it earned: {:?}",
+        said[2].contains("spend: 5 rounds have billed 3.0k up"),
+        "the third crossing is not said in the rounds it took: {:?}",
         said[2]
     );
 }
