@@ -35,6 +35,8 @@ pub enum Verb {
     Dissolve,
     /// Start a settled task again, with the words it already has.
     Retry,
+    /// Let this row and the ones after it go on, from a list a resume held.
+    Start,
 }
 
 /// A finished task: its answer is written, or its work was given up.
@@ -79,6 +81,7 @@ impl Verb {
                 // -- its entries move with the topic -- but a topic cannot
                 // join a topic: membership is one level deep.
                 Verb::Join => false,
+                Verb::Start => !settled(state),
                 _ => false,
             };
         }
@@ -105,6 +108,7 @@ impl Verb {
             Verb::Drop => settled(state),
             Verb::Dissolve => false,
             Verb::Retry => settled(state),
+            Verb::Start => !settled(state),
         }
     }
 
@@ -125,6 +129,7 @@ impl Verb {
             Verb::Dissolve => "a topic whose parts have not run",
             Verb::Join => "a row that has not run, or one that ran on the shared line",
             Verb::Retry => "a finished row",
+            Verb::Start => "a row that has not settled",
         }
     }
 
@@ -157,6 +162,7 @@ mod tests {
             Verb::Dissolve,
             Verb::Join,
             Verb::Retry,
+            Verb::Start,
         ] {
             let states = [
                 Queued,

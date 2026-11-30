@@ -80,6 +80,24 @@ gwt! {
 }
 
 gwt! {
+    given "one held part beside a ready part"
+    when "the next task is chosen"
+    then "the ready part goes and the held part waits" {
+        let q = Queue::new();
+        let (parent, _) = q.append("the whole");
+        let (held, _) = q.add_child(parent, "held part").unwrap();
+        let (ready, _) = q.add_child(parent, "ready part").unwrap();
+        q.hold(held, "stopped by hand").unwrap();
+        assert_eq!(
+            q.next_queued(),
+            Some(ready),
+            "a held part held its sibling back"
+        );
+        assert!(q.get(held).unwrap().held);
+    }
+}
+
+gwt! {
     given "a failed child"
     when "the next task is chosen"
     then "the parent still goes" {

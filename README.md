@@ -117,7 +117,8 @@ DEEPSEEK_API_KEY=... cargo run -p pearl -- run "summarize this repo"
 a flat list you edit by keyboard: `a` appends a task, `t` takes one into the
 hand, `p`/`P` places it after the focus or at the front, `r` rewrites a live
 task's objective in place, `s` steers the running one, `n` nests a part, `␠`
-pauses or starts it, `c` cancels it, `/` asks beside the work, and `q` leaves.
+pauses or starts it, `!` starts from the focused row on a resumed list, `c`
+cancels it, `/` asks beside the work, and `q` leaves.
 A prompt holds a paragraph: `⇧⏎` breaks the line (or `M-⏎`, `C-j` in emacs),
 `Tab` gives the keys back to the queue while the words wait, and `Esc` puts a
 draft down. `y` copies the focused task -- its words, its notices, its answer
@@ -134,8 +135,10 @@ that file is every run in that directory replayed on the next request -- so a
 second window, a driven test, or a human starting clean passes one of its own
 rather than shares the human's. A launch carries on with what the directory
 left: the list and the conversation come back, with every unfinished task held
-so nothing starts itself. `--fresh` begins again on purpose and writes the mark
-that puts the older runs out of the request's view.
+so nothing starts itself. Put the cursor on the row where you want to pick up
+and press `!`: that row and the rows after it go on, the earlier ones stay held,
+and the surface says how many rows it let go. `--fresh` begins again on purpose
+and writes the mark that puts the older runs out of the request's view.
 
 A task placed on the surface runs: the process starts one runner over the same
 queue, so the list stays editable while it works and a badge tells you what it

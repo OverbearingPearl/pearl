@@ -452,6 +452,14 @@ impl Queue {
         self.tree().retry(id)
     }
 
+    /// Let the focused row and every row after it go on from a list a resume
+    /// held. Earlier rows and their subtrees stay held, so the row the human
+    /// pointed at is where the work starts again. The place the row sits in
+    /// opens too: a held topic would otherwise keep all of its parts waiting.
+    pub fn start_from(&self, id: TaskId) -> Result<Vec<Event>> {
+        self.tree().start_from(id)
+    }
+
     /// Cancel a task and, recursively, its unfinished children.
     /// Forget a settled task and everything under it. A finished row is the
     /// human's reading material, but it is not a fact that must stay on the
@@ -1235,6 +1243,81 @@ impl Tree {
         Ok(events)
     }
 
+    /// The resume promise has a starting point: this row, then the rest of
+    /// the list below it. Nothing here starts a round -- that is the
+    /// runner's job -- and nothing earlier on the list is woken up.
+    fn start_from(&mut self, id: TaskId) -> Result<Vec<Event>> {
+        let node = self.node(id)?.clone();
+        let read = self.state_read(&node);
+        if !Verb::Start.accepts_form(read, node.held, node.form) {
+            return Err(Verb::Start.wrong_state(id, read));
+        }
+        let level = node.parent;
+        let side = match level {
+            Some(parent) => self.node(parent)?.children.clone(),
+            None => self.roots.clone(),
+        };
+        let at = side
+            .iter()
+            .position(|row| *row == id)
+            .ok_or(QueueError::Unknown(id))?;
+
+        let mut rows = Vec::new();
+        // A held place keeps every part inside it waiting, so open the path
+        // to the row before the row itself is offered to the scheduler.
+        let mut ancestor = level;
+        while let Some(parent) = ancestor {
+            rows.push(parent);
+            ancestor = self.node(parent)?.parent;
+        }
+        for row in side.into_iter().skip(at) {
+            self.collect_unsettled(row, &mut rows);
+        }
+
+        let mut events = Vec::new();
+        for row in rows {
+            events.extend(self.release(row)?);
+        }
+        Ok(events)
+    }
+
+    fn collect_unsettled(&self, id: TaskId, into: &mut Vec<TaskId>) {
+        let Some(node) = self.nodes.get(&id) else {
+            return;
+        };
+        if !node.is_settled() {
+            into.push(id);
+        }
+        for child in &node.children {
+            self.collect_unsettled(*child, into);
+        }
+    }
+
+    /// Make a row dispatchable without moving it or spending a round. A
+    /// question from an earlier process has no loop on this side of the
+    /// resume; the row goes back into line carrying what the human said.
+    fn release(&mut self, id: TaskId) -> Result<Vec<Event>> {
+        let node = self.node(id)?.clone();
+        let mut events = Vec::new();
+        if node.held {
+            self.node_mut(id)?.held = false;
+            events.push(Event::Resumed { id });
+        }
+        match node.state {
+            NodeState::Paused => {
+                events.push(self.set_state(id, NodeState::Queued)?);
+                events.push(Event::Resumed { id });
+            }
+            NodeState::AwaitingInput => {
+                self.node_mut(id)?.question = None;
+                events.push(self.set_state(id, NodeState::Queued)?);
+                events.push(Event::Resumed { id });
+            }
+            _ => {}
+        }
+        Ok(events)
+    }
+
     fn retry(&mut self, id: TaskId) -> Result<Vec<Event>> {
         let state = self.node(id)?.state;
         if !matches!(
@@ -1714,6 +1797,7 @@ impl Tree {
         if node.held && !node.children.is_empty() {
             return None;
         }
+        let mut waiting = false;
         for child in &node.children {
             let Some(c) = self.nodes.get(child) else {
                 continue;
@@ -1723,10 +1807,19 @@ impl Tree {
                 NodeState::Done | NodeState::Failed | NodeState::Cancelled
             );
             if !settled {
-                // A held part stops its whole subtree: the human paused that
-                // work, and a detail of it is still that work.
-                return if c.held { None } else { self.ready(*child) };
+                // A held part stops itself and everything under it, not the
+                // work beside it. The human can pick up one row of a resumed
+                // line without first releasing every row above it. If every
+                // unsettled part is held, the whole still waits for a part.
+                if c.held {
+                    waiting = true;
+                    continue;
+                }
+                return self.ready(*child);
             }
+        }
+        if waiting {
+            return None;
         }
         // A topic is a place to keep work: it has no model round of its own, so
         // the runner is never handed one.

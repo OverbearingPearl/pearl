@@ -393,6 +393,14 @@ const VERBS: &[Verb] = &[
     },
     Verb {
         group: "work",
+        keys: "!",
+        row: Some("! start here"),
+        tail: false,
+        en: "start this row and the ones after it on the list: the way to pick up a resumed list where you left off, leaving earlier rows held",
+        zh: "从这一行开始往下跑：resume 回来后指定起点的键，前面的行仍然保持停住",
+    },
+    Verb {
+        group: "work",
         keys: "c",
         row: Some("c cancel"),
         tail: false,
@@ -1836,6 +1844,18 @@ impl App {
                     self.did("retry", outcome);
                 }
             }
+            KeyCode::Char('!') => {
+                if let Some(id) = self.target("start here") {
+                    let outcome = self.queue.start_from(id);
+                    if let Some(events) = self.did("start here", outcome) {
+                        let rows = events
+                            .iter()
+                            .filter(|e| matches!(e, pearl_core::Event::Resumed { .. }))
+                            .count();
+                        self.notice = Some(format!("start here: {rows} row(s) will run"));
+                    }
+                }
+            }
             KeyCode::Enter => {
                 // `⏎` belongs to the queue's level group -- "go inside this
                 // task" -- and a lift does not borrow it: the hand renames
@@ -2930,6 +2950,7 @@ impl App {
                 }
             }
             "R" => self.queue.can(id, Act::Retry).then_some(row),
+            "!" => self.queue.can(id, Act::Start).then_some(row),
             _ => Some(row),
         };
         label.map(String::from)

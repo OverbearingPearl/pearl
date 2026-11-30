@@ -107,6 +107,14 @@ running restores the frame. One key toggles between them, because which of the
 two a press means is the node's state, not the human's to remember. Preempt is
 hold plus an urgent node pushed ahead.
 
+### Start from here
+
+The human's answer to a held list: `!` on the focused row lets that row and the
+ones after it on the row go, opens the place it sits in, and leaves earlier rows
+held. It starts no round itself; it only says which rows the runner may pick up.
+A paused row returns to line with its frame, and a row left waiting on a question
+from a process that ended returns with the answer still on it.
+
 ### Preempt
 
 Pushing an urgent node ahead of the running one, saving the running node's frame

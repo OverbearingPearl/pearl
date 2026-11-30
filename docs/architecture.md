@@ -50,10 +50,11 @@ tree directly (ADR 11).
 Nesting is a decomposition, so the scheduler is depth-first: a node's unsettled
 children run before the node itself, and the node's first request carries what
 each settled child found (`<title>: <result>`, a failure included). A held child
-holds its whole subtree — the human paused that work, and a detail of it is still
-that work. A failed child does not: the parent reads the failure and decides,
-rather than being stranded by a part that could not be done. `n` nests a part
-under the focused task.
+holds itself and what is under it, not the row beside it: the human paused that
+work, and a detail of it is still that work. The parent waits while any part is
+held, but a ready sibling can go. A failed child does not hold the parent: the
+parent reads the failure and decides, rather than being stranded by a part that
+could not be done. `n` nests a part under the focused task.
 
 Below the list is the report of the focused task: its reply, or its failure
 reason, or — while it runs — the act it is on, or `no report yet` if it has not
@@ -250,7 +251,7 @@ how many times you pressed the last one.
 `VERBS` is the single table: **start** (a add, A make the row a topic), **look**
 (`1|2|3` panes, then `v` read, which help names and the row leaves out; the
 style's motions live on the windows themselves), **work** (i first, t take,
-r rewrite, s steer, n nest, ␠ pause, R retry, c cancel, and the two readings
+r rewrite, s steer, n nest, ␠ pause, R retry, ! start here, c cancel, and the two readings
 the same key takes elsewhere -- `c dissolve` and `c drop`), **record** (f files,
 y copy, z undo), **ask** (/ btw, T reason), **set** (m/M model, e/E effort, w/W
 window, `\\` keyboard, S save, `:`, q quit). `key_groups()` and
@@ -730,7 +731,15 @@ entry carries the serialized tree whenever the list changes, and a launch puts
 the newest one *of its own conversation* back -- the newest before its launch
 mark belongs to a run `--fresh` put behind it -- with every unfinished task
 held, so coming back to a directory shows the work that was left and spends
-nothing until the human says which row goes on (ADR 29). No request ever reads those entries -- `replay()`
+nothing until the human says which row goes on (ADR 29). `!` is that saying:
+with the cursor on a row it lets that row and the ones after it on the same
+level go, opens the topic the row sits in, and leaves earlier rows held. A
+paused row goes back into line with its frame; a row left waiting on a question
+from the process that ended goes back with the answer the human already gave
+still on it. The surface names how many rows it let go, and the runner -- not
+the key -- starts the round. A held part holds itself and what is under it, not
+the row beside it, so one row of a resumed line can be picked up without first
+releasing every row above it. No request ever reads those entries -- `replay()`
 and `view()` drop them before budgeting -- so the list costs the model nothing.
 
 The snapshot carries the list and not the transcript: a row's answer, its
