@@ -2,7 +2,7 @@
 
 use pearl_core::{NodeState, Queue};
 use pearl_log::Store;
-use pearl_provider::{Completion, CompletionRequest, Provider, ProviderError};
+use pearl_provider::{Completion, CompletionRequest, Provider, ProviderError, Role};
 use pearl_runner::Runner;
 use rstest::rstest;
 use tempfile::TempDir;
@@ -662,4 +662,112 @@ async fn given_a_row_the_human_cancelled_when_the_next_row_asks_then_it_is_a_lin
         !seen.iter().any(|m| m.contains("WORKINGWORKING")),
         "the cancelled row's output came back on the next row's request"
     );
+}
+
+/// An endpoint with a window it never states: it refuses anything over `limit`
+/// characters of conversation, and answers everything else.
+///
+/// The point of it is that the window the human set has nothing to do with the
+/// one this will take, which is the ordinary case -- a model says 1M and the
+/// bill is refused at 92k.
+struct WillNotTakeMore {
+    limit: usize,
+    calls: AtomicUsize,
+    seen: Mutex<Vec<usize>>,
+    refused: AtomicUsize,
+}
+
+impl Provider for WillNotTakeMore {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        // A summarizer opens with the rules; a working request has no system
+        // message at all. Only the second kind is refused for length here,
+        // because answering the summarizer is how the loop gets out.
+        if request.messages.first().map(|m| m.role) == Some(Role::System) {
+            return Ok(Completion {
+                content: "the row read the file and found little".into(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![],
+                usage: Default::default(),
+            });
+        }
+        let size: usize = request.messages.iter().map(|m| m.content.len()).sum();
+        self.seen.lock().unwrap().push(size);
+        if size > self.limit {
+            self.refused.fetch_add(1, Ordering::SeqCst);
+            return Err(ProviderError::Refused {
+                status: 400,
+                message: "this model's maximum context length is exceeded".into(),
+            });
+        }
+        Ok(if n < 14 {
+            Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: format!("call_{n}"),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "read".into(),
+                        arguments: r#"{"path":"log.txt"}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            }
+        } else {
+            Completion {
+                content: "the log says little".into(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![],
+                usage: Default::default(),
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn given_an_endpoint_that_refuses_for_length_when_the_row_goes_on_then_it_asks_nothing_that_long_again()
+ {
+    let dir = TempDir::new().unwrap();
+    // A thousand characters a round: the conversation crosses a small window
+    // after a dozen rounds, which is the shape that has something to fold. A
+    // window too small to leave three entries behind it is one the fold cannot
+    // reach, and a row that asks at that size fails -- which is what the loop
+    // did before this, on every row that ever met the edge.
+    let lines: Vec<String> = (0..20).map(|_| "LOGENTRY".repeat(10)).collect();
+    std::fs::write(dir.path().join("log.txt"), lines.join("\n")).unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let queue = Queue::new();
+    queue.append("read the log");
+    let provider = WillNotTakeMore {
+        limit: 12_000,
+        calls: AtomicUsize::new(0),
+        seen: Mutex::new(Vec::new()),
+        refused: AtomicUsize::new(0),
+    };
+    let mut a = Runner::new(queue, provider, store, "mock")
+        .with_tools(dir.path(), pearl_tools::sandbox::Policy::ReadOnly);
+    a.run().await.unwrap();
+
+    let seen = a.provider().seen.lock().unwrap().clone();
+    let longest = *seen.iter().max().unwrap();
+    // The first refusal is the endpoint teaching the loop where its window is,
+    // and it costs one request. What must not happen is the second: the fold
+    // point is drawn under the refused size, so the conversation is folded
+    // before it is asked again.
+    assert_eq!(
+        a.provider().refused.load(Ordering::SeqCst),
+        1,
+        "the loop paid for the same refusal twice: {seen:?}"
+    );
+    assert!(
+        longest > 6_000,
+        "the story never reached the edge, so it proves nothing: {seen:?}"
+    );
+    // And the row still answered, which is the point of folding instead of
+    // failing: the prompt was paid for once, and the work came back.
+    assert!(a.log().read().unwrap().iter().any(|e| e.content.contains("the log says little")));
 }

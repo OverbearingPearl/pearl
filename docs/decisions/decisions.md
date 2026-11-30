@@ -55,4 +55,5 @@
 | 0054 | [Why the family's crates live in repositories of their own](0054-why-the-family-s-crates-live-in-repositories-of-their-own.md) |  |
 | 0055 | [Why a run may bind a loopback port](0055-why-a-run-may-bind-a-loopback-port.md) |  |
 | 0056 | [Why a settled row leaves a line, not its rounds](0056-why-a-settled-row-leaves-a-line.md) |  |
+| 0057 | [Why a refusal moves the fold point](0057-why-a-refusal-moves-the-fold-point.md) |  |
 

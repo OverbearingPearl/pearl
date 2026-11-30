@@ -128,6 +128,15 @@ pub struct Runner<P: Provider> {
     /// with the reading it was taken against: the view has grown since, and
     /// the growth is the part the endpoint has not seen yet.
     read_view: u32,
+    /// The smallest conversation the endpoint has refused for being too long,
+    /// in the meter's scale. `None` until one is refused.
+    ///
+    /// The window is the human's to set, and a number set too large is not a
+    /// preference the loop can honour: it is a request that comes back refused,
+    /// after the whole prompt has been paid for and none of it answered. The
+    /// refusal is the only trustworthy reading of the endpoint's real window,
+    /// so it is kept and the fold point is drawn under it.
+    ceiling: Option<u32>,
     /// How many older tool outputs the last request carried as a line. The
     /// line moves in steps, and the human is told once each time it moves --
     /// not once per round, which would bury the report in the same sentence.
@@ -160,6 +169,7 @@ impl<P: Provider + Sync> Runner<P> {
             billed: 0,
             read: None,
             read_view: 0,
+            ceiling: None,
             stubbed: std::cell::Cell::new(0),
             meter: Meter::new(),
         }
@@ -457,11 +467,34 @@ impl<P: Provider + Sync> Runner<P> {
     /// thousand tokens is right for a 128k window and impossible for a 2k one:
     /// without this, lowering the window could never reclaim anything.
     fn budget(&self) -> Budget {
-        let fold_at = self.settings.fold_at();
+        let fold_at = self.fold_at();
         let mut budget = self.fold.budget;
         budget.tail_tokens = budget.tail_tokens.min(fold_at / 2);
         budget.min_fold_tokens = budget.min_fold_tokens.min(fold_at / 4);
         budget
+    }
+
+    /// Where the conversation is folded, in the meter's own scale.
+    ///
+    /// The human sets a window for a model, and nothing in the loop can check
+    /// it against the model without spending a request. A refusal spends one:
+    /// it says the conversation that went out was too long, and it says so
+    /// after the prompt has been paid for and nothing came back. So a refusal
+    /// is remembered, and the fold point moves to half of it -- half, because
+    /// the reading that let the request out in the first place was the same
+    /// estimate, and it must not be trusted to land just under the edge.
+    ///
+    /// Before any refusal this is the human's number, which is the only
+    /// reading there is. A fold still keeps `tail_tokens` and calls a fold
+    /// worth making above `min_fold_tokens`, both drawn from whatever this
+    /// returns, so a smaller ceiling makes a tighter fold rather than one that
+    /// reclaims nothing.
+    fn fold_at(&self) -> u32 {
+        let set = self.settings.fold_at();
+        match self.ceiling {
+            Some(ceiling) => set.min(ceiling / 2),
+            None => set,
+        }
     }
 
     /// Whether the view is full enough to fold.
@@ -478,7 +511,7 @@ impl<P: Provider + Sync> Runner<P> {
             .read
             .map(|billed| billed.saturating_add(now.saturating_sub(self.read_view)))
             .unwrap_or(0);
-        now.max(known) >= self.settings.fold_at()
+        now.max(known) >= self.fold_at()
     }
 
     /// Teach the meter what the request actually cost, so the next estimate is
@@ -799,12 +832,32 @@ impl<P: Provider + Sync> Runner<P> {
                     overflowed = true;
                     let owners = self.queue.owners();
                     let shown = self.store.read_view(self.topic.as_deref(), &owners)?;
+                    // The conversation that went out was too long, and that is
+                    // the only reading of the endpoint's window that is not a
+                    // guess. Taken before the fold, so the fold is drawn under
+                    // it and the rounds after it are folded before they reach
+                    // it: a window the human set too large is a refusal the
+                    // loop would otherwise pay for once a row, forever.
+                    let sent = self.meter.total(shown.iter().flat_map(|e| e.weighed()));
+                    let learned = self.ceiling.map_or(sent, |seen| seen.min(sent));
+                    let was = self.ceiling;
+                    self.ceiling = Some(learned);
                     if self.fold(id, &shown).await? {
                         messages = self.messages()?;
                         let _ = self.queue.note(
                             id,
                             format!("the window was full ({status}): history folded, asking again"),
                         );
+                        if was != self.ceiling {
+                            let _ = self.queue.notice(
+                                id,
+                                format!(
+                                    "window: the endpoint would not take {} -- folding at {} from here",
+                                    Self::thousands_impl(learned),
+                                    Self::thousands_impl(self.fold_at()),
+                                ),
+                            );
+                        }
                         continue;
                     }
                     self.queue.fail(id, format!("provider: {message}"))?;

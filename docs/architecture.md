@@ -796,6 +796,31 @@ count. A row still in hand is left whole, since its rounds are what it is about
 to answer from, and a row the human holds or that ran out of rounds is waiting
 for an answer that is still unwritten.
 
+### A refusal moves the fold point
+
+The fold point is `window × trigger`, and the window is the human's to set for
+a model that cannot be asked how much it takes without spending a request on
+the question. So a window set too large is not a preference the loop can
+honour: it is a request that comes back refused, after the whole prompt has been
+paid for and none of it answered -- and a row that then folds and asks again
+pays for the first prompt twice.
+
+A refusal for length is therefore kept. It is the only reading of the endpoint's
+real window that is not a guess, so the fold point moves to half of it for
+the
+rest of the run (ADR 57), and the retry is drawn under it: half, because the
+estimate that let the request out in the first place is the same estimate, and
+it must not be trusted to land just under the edge. The task says so once, on
+the row that met it -- `window: the endpoint would not take 105.8k -- folding at
+52.9k from here` -- because a number the human set is now not the number in
+force, and the difference is theirs to fix.
+
+`min_fold_tokens` and `tail_tokens` are drawn from the same point, so a smaller
+ceiling makes a tighter fold rather than one that reclaims nothing. A window
+small enough to leave fewer than `keep_recent` entries behind it is one no fold
+can reach, and a row that asks at that size fails; that is not new, and the
+notice says which of the two happened.
+
 ### The ground is named on its own row
 
 The knobs and the bill share a row; the ground gets one of its own:
