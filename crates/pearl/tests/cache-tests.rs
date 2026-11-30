@@ -91,6 +91,14 @@ async fn given_a_task_of_many_rounds_when_each_request_is_compared_with_the_firs
     let mut runner = Runner::new(Queue::new(), Printer::new(40), store, "mock")
         .with_settings(Settings::new("mock"))
         .with_tools(dir.path(), Policy::WorkspaceWrite);
+    // The task reads one file thirty times over, which is the survey the
+    // loop holds at a dozen rounds; this story is about the history never
+    // moving, so the wall is taken down for it.
+    runner
+        .settings()
+        .apply("survey 0")
+        .expect("the survey line is a knob");
+
     runner.queue.append("read work.txt until you are sure");
 
     runner.run().await.unwrap();

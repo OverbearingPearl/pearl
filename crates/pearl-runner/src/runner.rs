@@ -61,6 +61,51 @@ fn out_of_budget(rounds: usize, paid: u32, budget: u32) -> String {
     )
 }
 
+/// What a row is told when its run of rounds that only looked reaches the
+/// survey line. A survey is the one run nothing in the work itself ends: no
+/// round of it changes a file, so the model that keeps finding one more
+/// thing to check has no signal but this.
+fn out_of_survey(looking: usize) -> String {
+    format!(
+        "stopped: {looking} rounds in a row have only looked and none changed a file -- \
+         space lets it look on, and a direction gives it something to change"
+    )
+}
+
+/// The files one tool call touches, as far as the loop can see them: a read
+/// or an edit names its path, and a shell command is scanned for tokens that
+/// look like paths in this tree. The scan over-matches nothing that matters
+/// -- a token without a known ending is not a file the loop speaks of.
+fn touched(name: &str, args: &str) -> Vec<String> {
+    const ENDS: &[&str] = &[
+        ".rs", ".md", ".toml", ".sh", ".lock", ".txt", ".json", ".yml", ".yaml", ".py", ".ts",
+        ".js", ".sql", ".html", ".css",
+    ];
+    let mut paths = Vec::new();
+    if let Ok(v) = serde_json::from_str::<Value>(args) {
+        if let Some(p) = v.get("path").and_then(Value::as_str) {
+            paths.push(String::from(p));
+        }
+    }
+    if name == "bash" {
+        let mut token = String::new();
+        for c in args.chars().chain(std::iter::once(' ')) {
+            if c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-') {
+                token.push(c);
+            } else {
+                if token.contains('.')
+                    && ENDS.iter().any(|e| token.ends_with(e))
+                    && !paths.contains(&token)
+                {
+                    paths.push(token.clone());
+                }
+                token.clear();
+            }
+        }
+    }
+    paths
+}
+
 /// What a child's row says when its rounds run out. The same key goes on:
 /// unlike a row of the human's, a child has a copy of the trunk and a log of
 /// its own still standing, and the key picks both up rather than starting it
@@ -1006,6 +1051,14 @@ impl<P: Provider + Sync> Runner<P> {
         // not.
         let mut reads: std::collections::HashMap<String, (usize, usize, String)> =
             std::collections::HashMap::new();
+        // The files this stretch has already looked at, and the round it
+        // looked at them: a look that touches a known path is a re-read, and
+        // the model that re-reads pays a full window to meet text it already
+        // had. The flag says the re-read was named once; naming it again on
+        // every round is noise, not signal. A fold empties the map -- after
+        // one, the old text is gone and a re-read is a first read.
+        let mut seen: std::collections::HashMap<String, (usize, bool)> =
+            std::collections::HashMap::new();
         // One correction per task. An endpoint that refuses the retry too is
         // refusing something else, and looping would spend the human's money
         // finding that out.
@@ -1055,6 +1108,16 @@ impl<P: Provider + Sync> Runner<P> {
                     return Ok(Some(id));
                 }
             }
+            let survey = self.settings.survey();
+            if survey > 0 && looking >= survey as usize {
+                // The wall that rounds and the bill cannot be: a run of
+                // rounds that only looked can stay inside both forever --
+                // each round is short and cheap -- and still spend a task
+                // changing nothing.
+                self.queue.note(id, out_of_survey(looking))?;
+                self.queue.hold(id, "")?;
+                return Ok(Some(id));
+            }
             // What the human said while the last round was running lands here,
             // at the boundary between rounds and never mid-token: the round is
             // over, so a correction reaches the model before the next request
@@ -1076,6 +1139,10 @@ impl<P: Provider + Sync> Runner<P> {
             // because the one in memory holds calls the fold may have taken.
             if self.fold_if_needed(id, rounds).await? {
                 messages = self.messages()?;
+                // What was read before the fold is, at best, a summary line
+                // now: a look at the same path again is the text's first
+                // reading as far as the model still knows it.
+                seen.clear();
             }
             // The older outputs are a line each. Four fifths of a long
             // request was the same tool output re-read every round, and the
@@ -1384,6 +1451,35 @@ impl<P: Provider + Sync> Runner<P> {
                             // tool, and a replay must not inherit it.
                             self.store.append_answered(call.id.clone(), output.content.clone())?;
                             let mut said = output.content;
+                            // A look at a file this stretch already read is
+                            // named once: the window was paid to carry the
+                            // text once, and paying again to meet the same
+                            // words is a re-read the loop can see and the
+                            // model cannot. A call that is not a look may
+                            // have written -- a file the row itself changed
+                            // is a file whose old text is gone, and a look
+                            // at it again is fresh.
+                            let is_look =
+                                a_look(&call.function.name, &call.function.arguments);
+                            for path in touched(&call.function.name, &call.function.arguments) {
+                                match seen.get(&path).copied() {
+                                    Some((at, false)) if is_look => {
+                                        seen.insert(path.clone(), (at, true));
+                                        said.push_str(&format!(
+                                            "\n[the loop: {path} was already read in round {at}]"
+                                        ));
+                                    }
+                                    Some(known) if is_look => {
+                                        seen.insert(path, known);
+                                    }
+                                    _ if is_look => {
+                                        seen.insert(path, (rounds, false));
+                                    }
+                                    _ => {
+                                        seen.remove(&path);
+                                    }
+                                }
+                            }
                             if looking >= 4 {
                                 // One remark, not two: a run of looks is
                                 // made of single calls, and the round count

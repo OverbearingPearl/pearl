@@ -441,3 +441,37 @@ fn given_a_budget_named_off_when_it_is_named_then_the_stretch_runs_to_its_rounds
     s.apply("budget 0").unwrap();
     assert_eq!(s.budget(), 0, "`0` turned the budget off");
 }
+
+#[rstest]
+fn given_no_survey_named_when_it_is_read_then_the_default_is_twelve() {
+    let s = Settings::new("deepseek-chat");
+    assert_eq!(s.survey(), 12, "a survey longer than a dozen looks is a wall");
+}
+
+#[rstest]
+fn given_a_survey_named_when_the_config_is_saved_then_it_comes_back() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("config");
+    let s = Settings::new("deepseek-chat");
+    s.apply("survey 8").unwrap();
+    s.save(&path).unwrap();
+
+    let back = Settings::new("deepseek-chat");
+    back.load(&path).unwrap();
+    assert_eq!(back.survey(), 8);
+}
+
+#[rstest]
+fn given_a_survey_named_zero_when_it_is_named_then_the_wall_is_gone() {
+    let s = Settings::new("deepseek-chat");
+    s.apply("survey 0").unwrap();
+    assert_eq!(s.survey(), 0, "`0` took the wall down");
+}
+
+#[rstest]
+fn given_a_survey_too_short_when_it_is_named_then_it_is_refused_and_nothing_changes() {
+    let s = Settings::new("deepseek-chat");
+    let said = s.apply("survey 2").unwrap_err();
+    assert!(said.contains("at least 4"), "{said}");
+    assert_eq!(s.survey(), 12, "a refused line changed the knob");
+}

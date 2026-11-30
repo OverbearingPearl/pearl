@@ -214,6 +214,7 @@ async fn given_a_row_that_reads_past_the_kept_results_when_the_older_fold_then_t
     }
     let plan = Plan::new(plan);
     let mut a = setup(&dir, plan);
+    a.settings().apply("survey 0").unwrap();
     let (id, _) = a.queue.append("read thirty files");
     a.run().await.unwrap();
     assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
@@ -249,6 +250,7 @@ async fn given_a_row_the_human_gave_another_stretch_when_the_older_outputs_refol
     let store = Store::open(dir.path().join("log.jsonl")).unwrap();
     let mut settings = Settings::new("mock");
     settings.apply("rounds 30").unwrap();
+    settings.apply("survey 0").unwrap();
     let mut a = Runner::new(Queue::new(), plan, store, "mock")
         .with_settings(settings)
         .with_tools(dir.path(), Policy::WorkspaceWrite);
@@ -400,5 +402,113 @@ async fn given_rounds_that_batched_their_reads_when_they_still_only_look_then_th
     assert!(
         last.contains("4 rounds in a row have only looked"),
         "batching the looking is still looking: {last}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_look_that_touches_a_file_already_read_when_the_answer_is_read_then_the_repeat_is_named()
+{
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("bash", r#"{"command":"cat a.txt"}"#)],
+        vec![("bash", r#"{"command":"grep -n alpha a.txt"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("look twice");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    let last = answers(&asked[2]).pop().expect("a tool answer");
+    assert!(
+        last.contains("a.txt") && last.contains("round 1"),
+        "a re-read went unnamed: {last}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_file_written_between_looks_when_the_look_comes_again_then_the_repeat_is_not_named()
+{
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("bash", r#"{"command":"cat a.txt"}"#)],
+        vec![("bash", r#"{"command":"echo wrote >> a.txt"}"#)],
+        vec![("bash", r#"{"command":"cat a.txt"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("read, write, read");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    let last = answers(&asked[3]).pop().expect("a tool answer");
+    assert!(
+        !last.contains("was already read"),
+        "a file the row itself wrote was called a re-read: {last}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_run_of_looks_that_reaches_the_survey_line_when_the_next_round_begins_then_the_row_holds_saying_why()
+{
+    let dir = TempDir::new().unwrap();
+    let rounds: Vec<Vec<(&str, &str)>> = (0..12)
+        .map(|n| {
+            (
+                "bash",
+                match n % 3 {
+                    0 => r#"{"command":"grep -n alpha a.txt"}"#,
+                    1 => r#"{"command":"sed -n '1,40p' b.txt"}"#,
+                    _ => r#"{"command":"wc -l c.txt"}"#,
+                },
+            )
+        })
+        .map(|(t, a)| vec![(t, a)])
+        .collect();
+    let mut a = setup(&dir, Plan::new(rounds));
+    let (id, _) = a.queue.append("survey the files");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Paused, "the survey was not a wall: {:?}", row.error);
+    assert!(row.error.is_none(), "a survey was reported as a failure");
+    let said = row.activity.clone().unwrap_or_default();
+    assert!(
+        said.contains("only looked"),
+        "the hold does not say what happened: {said:?}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_survey_turned_off_when_a_row_only_looks_then_it_never_stops_for_looking() {
+    let dir = TempDir::new().unwrap();
+    let rounds: Vec<Vec<(&str, &str)>> = (0..12)
+        .map(|n| {
+            (
+                "read",
+                match n % 2 {
+                    0 => r#"{"path":"a.txt"}"#,
+                    _ => r#"{"path":"b.txt"}"#,
+                },
+            )
+        })
+        .map(|(t, a)| vec![(t, a)])
+        .collect();
+    let mut rounds = rounds;
+    rounds.push(vec![]);
+    let mut a = setup(&dir, Plan::new(rounds));
+    a.settings().apply("survey 0").unwrap();
+    let (id, _) = a.queue.append("read all day");
+    a.run().await.unwrap();
+    assert_eq!(
+        a.queue.get(id).unwrap().state,
+        NodeState::Done,
+        "a knob the human turned off held the row"
     );
 }
