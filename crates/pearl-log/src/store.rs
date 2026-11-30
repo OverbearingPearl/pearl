@@ -514,6 +514,16 @@ impl Store {
         Self::read_view_at(&self.path, topic, owners)
     }
 
+    /// The same read, limited to the rows a request may carry.
+    pub fn read_view_scoped(
+        &self,
+        topic: Option<&str>,
+        owners: &std::collections::HashMap<String, String>,
+        allowed: Option<&std::collections::HashSet<String>>,
+    ) -> Result<Vec<Entry>> {
+        Self::read_view_at_scoped(&self.path, topic, owners, allowed)
+    }
+
     /// The same read, from a log this store does not own: a child's report is
     /// read without opening a window on that child.
     pub fn read_view_at(
@@ -521,10 +531,20 @@ impl Store {
         topic: Option<&str>,
         owners: &std::collections::HashMap<String, String>,
     ) -> Result<Vec<Entry>> {
+        Self::read_view_at_scoped(path, topic, owners, None)
+    }
+
+    /// The scoped read, from a log this store does not own.
+    pub fn read_view_at_scoped(
+        path: &Path,
+        topic: Option<&str>,
+        owners: &std::collections::HashMap<String, String>,
+        allowed: Option<&std::collections::HashSet<String>>,
+    ) -> Result<Vec<Entry>> {
         if !path.exists() {
             return Ok(vec![]);
         }
-        let (start, folds) = Self::skim(path, topic, owners)?;
+        let (start, folds) = Self::skim(path, topic, owners, allowed)?;
         let gone = crate::fold::Covered::of(&folds);
         let mut file = File::open(path)?;
         if start > 0 {
@@ -554,6 +574,7 @@ impl Store {
                 skimp.topic.as_deref(),
                 topic,
                 owners,
+                allowed,
             );
             if !keeps || gone.holds(skimp.seq) {
                 continue;
@@ -578,6 +599,7 @@ impl Store {
         path: &Path,
         topic: Option<&str>,
         owners: &std::collections::HashMap<String, String>,
+        allowed: Option<&std::collections::HashSet<String>>,
     ) -> Result<(u64, Vec<(u64, Coverage)>)> {
         let mut reader = BufReader::new(File::open(path)?);
         let mut line = Vec::new();
@@ -616,6 +638,7 @@ impl Store {
                 skimp.topic.as_deref(),
                 topic,
                 owners,
+                allowed,
             );
             if keeps {
                 folds.push((skimp.seq, covers));

@@ -11,6 +11,9 @@ looks the topic up from that task's place on the list, so a message moves with
 its row instead of staying in the topic it was written in. The stamp written
 at append time remains as the fallback for entries whose task is gone.
 
+Amended 2026-11-30: [ADR 60](0060-why-a-request-stops-at-the-row-in-hand.md)
+narrows the read to the rows at or above the one in hand, on its own line.
+
 ## Context
 
 One directory, two lines of work, one queue. A person runs "read the printer"
@@ -45,7 +48,7 @@ uncommitted edits. A tree would promise a return it cannot make.
 
 A topic is a root of `Form::Topic`. Each log entry carries `topic`, the id of
 the topic its messages belong to, or nothing for the shared line -- the flat list
-and every global entry, which all topics read. The runner stamps entries with
+and every global entry. The runner stamps entries with
 the topic of the task it is about to ask, and builds the wire conversation from
 that topic's own messages.
 
@@ -57,10 +60,11 @@ Membership may be edited only while a node has not run: `take` and `place` move
 unsent work freely, and a topic whose parts have run cannot be dissolved.
 
 
-A topic scopes the *conversation*, not the *results*: every task is handed the
-rows of the whole list -- what is done, in one sentence each, and what still
+A topic scopes the *conversation*, not the *results*: a task is handed the rows
+above it in its own line -- what is done, in one sentence each, and what still
 waits -- so a line of work that finished is read as a row and not as the talk
-that produced it.
+that produced it. [ADR 60](0060-why-a-request-stops-at-the-row-in-hand.md)
+settled where that line ends.
 ## Consequences
 
 Two topics in one directory stop quoting each other, and each folds its own

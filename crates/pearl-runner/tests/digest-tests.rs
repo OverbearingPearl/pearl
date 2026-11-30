@@ -98,3 +98,78 @@ async fn given_work_done_in_another_topic_when_a_task_runs_then_it_reads_the_row
         "another topic's talk reached the wire: {shown}"
     );
 }
+
+#[rstest]
+#[tokio::test]
+async fn given_a_finished_shared_row_when_a_task_in_a_topic_runs_then_the_shared_talk_stays_off_the_wire()
+{
+    let dir = TempDir::new().unwrap();
+    let mut store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let queue = Queue::new();
+
+    // A settled row on the shared line, with its own conversation in the log.
+    let (shared, _) = queue.append("shared row");
+    queue.start(shared).unwrap();
+    queue.complete(shared, "the shared row is settled").unwrap();
+    store.in_topic(None);
+    store.in_task(Some(shared.to_string()));
+    store
+        .append(Role::User, "SHARED-TALK: a long argument")
+        .unwrap();
+    store
+        .append(Role::Assistant, "SHARED-TALK: and its conclusion")
+        .unwrap();
+
+    // Another line of work, about to ask the model something.
+    let (topic, _) = queue.topic("console").unwrap();
+    let (part, _) = queue.add_child(topic, "the console question").unwrap();
+
+    let recorder = Recorder::new();
+    let mut runner = Runner::new(queue, recorder, store, "mock");
+    assert_eq!(runner.step().await.unwrap(), Some(part));
+
+    let shown = runner.provider().last_messages().join("\n");
+    assert!(
+        !shown.contains("SHARED-TALK"),
+        "the shared line's talk reached a topic's wire: {shown}"
+    );
+    assert!(
+        shown.contains("shared row"),
+        "the digest no longer names the settled row: {shown}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_queued_row_below_the_cursor_when_the_earlier_row_runs_then_the_later_row_is_not_uploaded()
+{
+    let dir = TempDir::new().unwrap();
+    let mut store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let queue = Queue::new();
+
+    let (topic, _) = queue.topic("console").unwrap();
+    let (earlier, _) = queue.add_child(topic, "earlier row").unwrap();
+    let (later, _) = queue.add_child(topic, "later queued row").unwrap();
+    store.in_topic(Some(topic.to_string()));
+    store.in_task(Some(later.to_string()));
+    store
+        .append(Role::User, "LATER-TALK: analysis of the later row")
+        .unwrap();
+    store
+        .append(Role::Assistant, "LATER-TALK: its conclusion")
+        .unwrap();
+
+    let recorder = Recorder::new();
+    let mut runner = Runner::new(queue, recorder, store, "mock");
+    assert_eq!(runner.step().await.unwrap(), Some(earlier));
+
+    let shown = runner.provider().last_messages().join("\n");
+    assert!(
+        !shown.contains("LATER-TALK"),
+        "a later row's talk reached the wire: {shown}"
+    );
+    assert!(
+        !shown.contains("later queued row"),
+        "a later row was named in the digest: {shown}"
+    );
+}

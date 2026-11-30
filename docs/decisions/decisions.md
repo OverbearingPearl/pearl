@@ -58,4 +58,5 @@
 | 0057 | [Why a refusal moves the fold point](0057-why-a-refusal-moves-the-fold-point.md) |  |
 | 0058 | [Why the loop may add a round mark to a tool answer](0058-why-the-loop-may-add-a-round-mark-to-a-tool-answer.md) |  |
 | 0059 | [Default scope honors gitignore](0059-default-scope-honors-gitignore.md) |  |
+| 0060 | [Why a request stops at the row in hand](0060-why-a-request-stops-at-the-row-in-hand.md) |  |
 

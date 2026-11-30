@@ -126,10 +126,12 @@ async fn given_a_task_whose_queue_changes_as_it_runs_when_a_request_is_read_then
     let mut runner = Runner::new(Queue::new(), Printer::new(6), store, "mock")
         .with_settings(Settings::new("mock"))
         .with_tools(dir.path(), Policy::WorkspaceWrite);
-    runner.queue.append("read work.txt until you are sure");
-    // A row the task in flight does not own, so the digest has something to
+    // A settled row above the one in flight, so the digest has something to
     // say: a lone task's digest is empty, and an empty one is not sent.
-    runner.queue.append("later: the other row's work");
+    let (earlier, _) = runner.queue.append("earlier: the other row's work");
+    runner.queue.start(earlier).unwrap();
+    runner.queue.complete(earlier, "the other row is done").unwrap();
+    runner.queue.append("read work.txt until you are sure");
 
     runner.run().await.unwrap();
 

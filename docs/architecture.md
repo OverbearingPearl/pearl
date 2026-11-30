@@ -522,17 +522,19 @@ level of topic is weight plus italic; a fence
 becomes a left edge with its language named; `>` becomes an edge too; a line of
 nothing but rule characters is a rule.
 
-**What travels between lines of work is the rows, not the talk.** A topic keeps
-its messages to itself, which is right while it runs and would leave a hole once
-it is over; the hole is closed by the list itself. Every request carries
-`Queue::digest` -- the line of work the task stands in, row by row, and every
-other line of the list named and counted with its last conclusion; each
-finished task's title and the first line of what it
-concluded, each failed one's error, each waiting task's title, topics grouped
-and a topic longer than eight parts counted rather than printed -- so a later
-task knows
-that "parser" happened and what it decided, without reading the dead ends that
-got it there.
+**What travels between lines of work is the rows, not the talk.** A request
+reads the rows at or above the one in hand, on its own line: the topic it sits
+under, or the shared line. `Queue::context_tasks` names them and the log view
+drops the rest, so a row written below the cursor is a plan the human has not
+asked about, and a settled row on the shared line is not talk a topic inherits
+(ADR 60). The hole a finished line leaves is closed by the list itself: every
+request carries `Queue::digest`, which stops at the row in hand, depth first --
+the line of work it stands in, row by row, and the other lines above it named
+and counted with their last conclusion; each finished task's title and the
+first line of what it concluded, each failed one's error, each waiting task's
+title, topics grouped and a topic longer than eight parts counted rather than
+printed. A title below the cursor is never printed: it is a request nobody put
+to this task.
 
 **A digest with nothing in it is not sent.** For a lone task the digest is
 empty, and the sentence introducing it -- rows, what they own, what not to redo

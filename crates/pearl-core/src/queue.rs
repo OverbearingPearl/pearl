@@ -342,6 +342,17 @@ impl Queue {
         self.tree().owners()
     }
 
+    /// The rows whose conversation may go into a request for `id`: those at
+    /// or above it in list order, on its own line -- the topic it sits under,
+    /// or the shared line when it sits under none.
+    ///
+    /// The list is edited while the model works, so a row written below the
+    /// one in hand is a plan the human has not asked about yet. A row on
+    /// another line is another conversation, even when it sits above.
+    pub fn context_tasks(&self, id: TaskId) -> std::collections::HashSet<String> {
+        self.tree().context_tasks(id)
+    }
+
     /// The topic this node's work belongs to, if any: the nearest ancestor
     /// that is a topic.
     pub fn topic_of(&self, id: TaskId) -> Option<TaskId> {
@@ -1632,6 +1643,46 @@ impl Tree {
         out
     }
 
+    /// The nearest topic ancestor of a node.
+    fn topic_of_node(&self, id: TaskId) -> Option<TaskId> {
+        let mut at = self.nodes.get(&id).and_then(|n| n.parent);
+        while let Some(parent) = at {
+            let node = self.nodes.get(&parent)?;
+            if node.form == Form::Topic {
+                return Some(parent);
+            }
+            at = node.parent;
+        }
+        None
+    }
+
+    /// The rows a request for `id` may read, as the ids the log stamps.
+    fn context_tasks(&self, id: TaskId) -> std::collections::HashSet<String> {
+        fn walk(tree: &Tree, at: TaskId, rows: &mut Vec<TaskId>) {
+            let Some(node) = tree.nodes.get(&at) else {
+                return;
+            };
+            rows.push(at);
+            for child in &node.children {
+                walk(tree, *child, rows);
+            }
+        }
+
+        let mut rows = Vec::new();
+        for root in &self.roots {
+            walk(self, *root, &mut rows);
+        }
+        let Some(at) = rows.iter().position(|row| *row == id) else {
+            return std::collections::HashSet::new();
+        };
+        let line = self.topic_of_node(id);
+        rows[..=at]
+            .iter()
+            .filter(|row| self.topic_of_node(**row) == line)
+            .map(|row| row.to_string())
+            .collect()
+    }
+
     fn view(&self) -> Vec<TaskNode> {
         let ids: &[TaskId] = match self.scope {
             None => &self.roots,
@@ -1661,6 +1712,10 @@ impl Tree {
     /// holds its parent too -- the human paused a part, and running the whole
     /// without it would answer a question they stopped asking.
     fn digest(&self, before: Option<TaskId>) -> String {
+        // The list tells the model what work is done, not what the human
+        // intends to ask next. A row below the one in hand carries its request
+        // in its title; printing it once is enough for a task to answer a
+        // question nobody put to it. Stop at the row in hand, depth first.
         fn collapsed(node: &TaskNode, tree: &Tree) -> String {
             let done = node
                 .children
@@ -1698,9 +1753,14 @@ impl Tree {
             id: TaskId,
             before: Option<TaskId>,
             depth: usize,
+            past: &mut bool,
             out: &mut Vec<String>,
         ) {
+            if *past {
+                return;
+            }
             if Some(id) == before {
+                *past = true;
                 return;
             }
             let Some(node) = tree.nodes.get(&id) else {
@@ -1748,10 +1808,11 @@ impl Tree {
                     *child,
                     before,
                     depth + usize::from(node.form == Form::Topic),
+                    past,
                     out,
                 );
             }
-            if rest > 0 {
+            if rest > 0 && !*past {
                 out.push(format!("{pad}  … and {rest} more"));
             }
         }
@@ -1767,9 +1828,13 @@ impl Tree {
             }
         }
         let mut out = Vec::new();
+        let mut past = false;
         for root in &self.roots {
+            if past {
+                break;
+            }
             if Some(*root) == before {
-                continue;
+                break;
             }
             if !chain.contains(root) {
                 if let Some(node) = self.nodes.get(root) {
@@ -1777,7 +1842,7 @@ impl Tree {
                 }
                 continue;
             }
-            walk(self, *root, before, 0, &mut out);
+            walk(self, *root, before, 0, &mut past, &mut out);
         }
         out.join("\n")
     }

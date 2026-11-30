@@ -99,6 +99,20 @@ pub fn view_in_owned(
     topic: Option<&str>,
     owners: &std::collections::HashMap<String, String>,
 ) -> Vec<Entry> {
+    view_in_owned_scoped(entries, topic, owners, None)
+}
+
+/// The view of one topic, limited to the rows a request may read.
+///
+/// `allowed` is the set of task ids at or above the row in hand on its own
+/// line. A row written below it is a plan the human has not asked about yet,
+/// and a row on another line is another conversation; neither belongs here.
+pub fn view_in_owned_scoped(
+    entries: &[Entry],
+    topic: Option<&str>,
+    owners: &std::collections::HashMap<String, String>,
+    allowed: Option<&std::collections::HashSet<String>>,
+) -> Vec<Entry> {
     // The roles a view drops are dropped before anything is copied. A night
     // of list snapshots is most of a long log, and copying them on the way to
     // throwing them away cost one question 48 MiB over a 21 MiB log.
@@ -111,6 +125,7 @@ pub fn view_in_owned(
                 entry.topic.as_deref(),
                 topic,
                 owners,
+                allowed,
             )
         })
         .cloned()
@@ -144,9 +159,15 @@ pub fn keeps(
     topic: Option<&str>,
     asked: Option<&str>,
     owners: &std::collections::HashMap<String, String>,
+    allowed: Option<&std::collections::HashSet<String>>,
 ) -> bool {
     if NOT_MESSAGES.contains(&role) {
         return false;
+    }
+    if let (Some(task), Some(allowed)) = (task, allowed) {
+        if !allowed.contains(task) {
+            return false;
+        }
     }
     match (here(task, topic, owners), asked) {
         (Some(own), Some(topic)) => own == topic,

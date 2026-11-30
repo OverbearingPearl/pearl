@@ -353,12 +353,15 @@ gwt! {
 }
 
 gwt! {
-    /// The row in flight is not told what it is about to do, and its parts are
-    /// not its business either: the digest leaves that whole subtree out.
+    /// The row in flight is not told what it is about to do, its parts are not
+    /// its business, and a row queued below it is a plan the human has not
+    /// asked about: a title there is a request nobody put to this task.
     given "a task with parts in flight"
+    given "a row queued below it"
     when "the digest is read"
-    then "it and its parts are left out" {
+    then "only the rows above it are named" {
         let q = Queue::new();
+        q.append("the row above");
         let (busy, _) = q.append("write the parser");
         let _ = q.add_child(busy, "read the tokens");
         q.append("write the docs");
@@ -374,8 +377,12 @@ gwt! {
             "the row read its own parts: {said}"
         );
         assert!(
-            said.contains("write the docs"),
-            "the other row is missing: {said}"
+            said.contains("the row above"),
+            "the row above is missing: {said}"
+        );
+        assert!(
+            !said.contains("write the docs"),
+            "a row below the cursor reached the context: {said}"
         );
     }
 }
@@ -503,5 +510,53 @@ gwt! {
             !q.get(topic).unwrap().held,
             "the topic stayed stopped, so the new work would never run"
         );
+    }
+}
+
+gwt! {
+    /// The rows a request may read are the ones at or above the row in hand,
+    /// on its own line. Another line is another conversation, and a row below
+    /// is a plan the human has not asked about.
+    given "rows above and below on two lines"
+    when "the context rows of a part are read"
+    then "only the rows above it on its own line are named" {
+        let q = Queue::new();
+        q.append("the row on the shared line");
+        let (topic, _) = q.topic("console").unwrap();
+        let (before, _) = q.add_child(topic, "the row above").unwrap();
+        let (cursor, _) = q.add_child(topic, "the row in hand").unwrap();
+        let (after, _) = q.add_child(topic, "the row below").unwrap();
+        let (other, _) = q.topic("parser").unwrap();
+        let (elsewhere, _) = q.add_child(other, "another line").unwrap();
+
+        let allowed = q.context_tasks(cursor);
+
+        assert!(!allowed.contains(&topic.to_string()));
+        assert!(allowed.contains(&before.to_string()));
+        assert!(allowed.contains(&cursor.to_string()));
+        assert!(!allowed.contains(&after.to_string()));
+        assert!(!allowed.contains(&elsewhere.to_string()));
+    }
+}
+
+gwt! {
+    /// The shared line is a line of its own: a task there reads the rows
+    /// above it there, and no part of a topic.
+    given "a shared row with a topic beside it"
+    when "the context rows of that row are read"
+    then "the topic's parts are left out" {
+        let q = Queue::new();
+        let (before, _) = q.append("the row above");
+        let (cursor, _) = q.append("the row in hand");
+        q.append("the row below");
+        let (topic, _) = q.topic("console").unwrap();
+        let (part, _) = q.add_child(topic, "a part of the topic").unwrap();
+
+        let allowed = q.context_tasks(cursor);
+
+        assert!(allowed.contains(&before.to_string()));
+        assert!(allowed.contains(&cursor.to_string()));
+        assert!(!allowed.contains(&topic.to_string()));
+        assert!(!allowed.contains(&part.to_string()));
     }
 }

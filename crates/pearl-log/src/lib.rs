@@ -12,7 +12,7 @@ pub mod tokens;
 pub use entry::{Coverage, Entry, Role};
 pub use fold::{
     Budget, Closing, Covered, FoldSummary, Projection, Split, Summarize, closing, fold_results,
-    project, split, view, view_in, view_in_owned,
+    project, split, view, view_in, view_in_owned, view_in_owned_scoped,
 };
 pub use store::{Store, StoreError};
 pub use tokens::{Meter, estimate_text};

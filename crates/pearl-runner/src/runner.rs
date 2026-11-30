@@ -373,11 +373,20 @@ impl<P: Provider + Sync> Runner<P> {
         &self.provider
     }
 
+    /// The conversation this task may read: the rows at or above it on its
+    /// own line. A row written below it is a plan the human has not asked
+    /// about, and a row on another line is another conversation.
+    fn view_for_task(&self) -> Result<Vec<pearl_log::Entry>, StoreError> {
+        let owners = self.queue.owners();
+        let allowed = self.task.map(|id| self.queue.context_tasks(id));
+        self.store
+            .read_view_scoped(self.topic.as_deref(), &owners, allowed.as_ref())
+    }
+
     /// The conversation as it would go on the wire: everything the log holds
     /// except what a summary already stands in for.
     fn messages(&self) -> Result<Vec<ChatMessage>, StoreError> {
-        let owners = self.queue.owners();
-        let mut view = self.store.read_view(self.topic.as_deref(), &owners)?;
+        let mut view = self.view_for_task()?;
         // A fold keeps the newest rounds and may take the request with them.
         // The rounds are answers, and an answer without its question leaves
         // the queue digest as the only user turn with something to say --
@@ -420,8 +429,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// replaced, so a resumed run shows the same view without paying for
     /// the same summary twice. The folded entries stay in the log.
     async fn fold_if_needed(&mut self, id: TaskId, round: usize) -> Result<bool, RunnerError> {
-        let owners = self.queue.owners();
-        let shown = self.store.read_view(self.topic.as_deref(), &owners)?;
+        let shown = self.view_for_task()?;
         // Weighed as the request will carry it, not as the log holds it: the
         // older outputs go out as a line each, and a window measured against
         // the whole log would fold a conversation that fits with room spare.
@@ -468,8 +476,7 @@ impl<P: Provider + Sync> Runner<P> {
         // none of it was billed to this task before the fold took it away.
         self.read = None;
         let after = self.meter.total(
-            self.store
-                .read_view(self.topic.as_deref(), &self.queue.owners())?
+            self.view_for_task()?
                 .iter()
                 .flat_map(|e| e.weighed()),
         );
@@ -650,7 +657,7 @@ impl<P: Provider + Sync> Runner<P> {
         if asked != id {
             return Ok(());
         }
-        let shown = self.store.read_view(self.topic.as_deref(), &self.queue.owners())?;
+        let shown = self.view_for_task()?;
         let budget = self.budget();
         let Some(closing) = pearl_log::closing(&shown, request, &budget, &self.meter) else {
             return Ok(());
@@ -881,8 +888,7 @@ impl<P: Provider + Sync> Runner<P> {
                     ref message,
                 }) if !overflowed && names_overflow(message) => {
                     overflowed = true;
-                    let owners = self.queue.owners();
-                    let shown = self.store.read_view(self.topic.as_deref(), &owners)?;
+                    let shown = self.view_for_task()?;
                     // The conversation that went out was too long, and that is
                     // the only reading of the endpoint's window that is not a
                     // guess. Taken before the fold, so the fold is drawn under
