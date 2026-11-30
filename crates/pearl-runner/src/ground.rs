@@ -1,12 +1,15 @@
 //! ground --- the words a task is born with, and where its work is allowed.
 //!
 //! The words name the root, what the policy allows, what to do about a file
-//! outside it, and the two rules a long task is lost without: the reads you
-//! already know you need belong in one message, and the message is the whole
-//! task. They live here, beside the loop, because a child is a task too and
-//! was born without them: `spawn` handed a child an empty log and the loop
-//! wrote the title and nothing else, so the one task that re-read the most
-//! was the one that was never told not to.
+//! outside it, which tool each kind of work belongs to, and the two rules a
+//! long task is lost without: the reads you already know you need belong in
+//! one message, and the message is the whole task. The tool rules are here
+//! because the log they were read from said the model reached for the shell
+//! for what the tools were built for: nearly every command carried a cd
+//! prefix the working directory had already made true, one command in three
+//! was a grep or a sed the search and read tools answer without paying a
+//! workspace baseline, and files were written by redirect when the write
+//! tool records a before-image of just that file.
 
 use pearl_tools::sandbox::Policy;
 use std::path::Path;
@@ -63,7 +66,12 @@ fn place(root: &Path, policy: Policy) -> String {
     };
     format!(
         "You work inside {}. {allows} To change a file outside that ground, say in your \
-         answer what should change there instead of trying to save it.",
+         answer what should change there instead of trying to save it.\n\n\
+         Commands already run in that root: a cd prefix is never needed.\n\n\
+         Reading a file and finding text belong to read and search: they skip the \
+         workspace baseline every shell command pays, and a read of an unchanged file \
+         answers in one line the second time. Writing a file belongs to write, not a \
+         shell redirect.",
         root.display()
     )
 }

@@ -287,6 +287,38 @@ fn given_a_new_conversation_when_the_ground_is_written_then_the_model_is_told_it
     );
 }
 
+#[rstest]
+fn given_a_new_conversation_when_the_ground_is_written_then_the_shell_is_named_the_wrong_tool_for_reading_and_writing() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("ground.jsonl");
+    let store = pearl::log(&path, false).unwrap();
+    let root = dir.path().join("work");
+    std::fs::create_dir_all(&root).unwrap();
+
+    pearl::ground(&store, &root, pearl::RUNNER_POLICY).unwrap();
+
+    let said = store
+        .read()
+        .unwrap()
+        .iter()
+        .find(|e| e.content.starts_with("You work inside"))
+        .map(|e| e.content.clone())
+        .expect("the conversation does not say where the work stands");
+    assert!(
+        said.contains("a cd prefix is never needed"),
+        "the model is not told the shell already runs in the root: {said}"
+    );
+    assert!(
+        said.contains("belong to read and search"),
+        "the model is not told reading and finding belong to the tools that \
+         skip the workspace baseline: {said}"
+    );
+    assert!(
+        said.contains("not a shell redirect"),
+        "the model is not told writing belongs to the write tool: {said}"
+    );
+}
+
 // One round is one request, and a request carries the whole conversation
 // again. A log of 655 rounds measured while this was being written had 225
 // rounds that carried exactly one tool call, and most of those calls were

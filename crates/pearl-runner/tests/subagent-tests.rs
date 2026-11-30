@@ -441,3 +441,50 @@ async fn given_a_child_when_it_asks_then_it_is_told_where_it_works_and_that_it_i
         ground.content
     );
 }
+
+#[rstest]
+#[tokio::test]
+async fn given_a_child_when_it_is_born_then_it_is_told_which_tool_each_kind_of_work_belongs_to() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("work.txt"), "abcdefghij\n".repeat(60)).unwrap();
+    let store = Store::open(dir.path().join("parent.jsonl")).unwrap();
+    let mut a = Runner::new(Queue::new(), ReadALot::new(), store, "mock")
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("read the file until you know it");
+    a.queue.start(parent).unwrap();
+    let spawned = a.spawn(parent, &["read it"]).unwrap();
+    a.run_children(&spawned).await.unwrap();
+
+    let asked = a.provider().asked.lock().unwrap();
+    let first = asked
+        .iter()
+        .find(|r| {
+            r.messages
+                .iter()
+                .any(|m| m.role == Role::User && m.content == "read it")
+        })
+        .expect("the child was never asked");
+    let ground = first
+        .messages
+        .first()
+        .filter(|m| m.role == Role::System)
+        .expect("the child was born without the words a task is born with");
+    assert!(
+        ground.content.contains("a cd prefix is never needed"),
+        "the child is not told the shell already runs in the root, so it pays \
+         for a cd prefix on every command: {}",
+        ground.content
+    );
+    assert!(
+        ground.content.contains("belong to read and search"),
+        "the child is not told the shell is the wrong tool for reading and \
+         finding: {}",
+        ground.content
+    );
+    assert!(
+        ground.content.contains("not a shell redirect"),
+        "the child is not told writing belongs to the write tool: {}",
+        ground.content
+    );
+}

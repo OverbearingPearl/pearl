@@ -1347,9 +1347,9 @@ window is measured against what the request carries, not against the log.
 
 A tool answer also carries a line the loop adds about the round itself:
 `[round N of M]`, because a budget the model can read is something it can plan
-against rather than a wall it meets; one nudge after four rounds in a row that
-each asked for a single reading, because three reads in one message are the
-round the ground asks for; and, for a file read again unchanged,
+against rather than a wall it meets; one nudge from the third round in a row
+that each asked for a single call, whatever the tool, because the calls one
+already knows about belong in one message; and, for a file read again unchanged,
 `[unchanged since round N]` instead of the same text a second time -- only while
 the first copy is still whole in the window, since a pointer to text that has
 been folded away is a lie. None of it is written to the log: it is the loop's
@@ -1457,6 +1457,18 @@ thing it had been told was where writes land. The words are compared on every
 launch, so a log carries one copy of the ground in force -- not the copy it was
 born with, which a fix to the sentence would never reach -- and a launch that
 finds the current sentence in force adds nothing.
+
+The ground also says which tool each kind of work belongs to: commands already
+run in the root, so a `cd` prefix is never needed; reading a file and finding
+text belong to `read` and `search`, which skip the workspace baseline every
+shell command pays, and a read of an unchanged file answers in one line the
+second time; writing belongs to `write`, not a shell redirect. The tool
+descriptions said why and the log showed the model reaching for the shell
+anyway -- 430 of 1190 commands on this repository's own log were a `grep` or a
+`sed` the tools answer cheaper, and nearly every command opened with a `cd` the
+working directory had already made true -- so the rule moved into the words the
+task is born with, where pi puts its own: `Use read to examine files instead of
+cat or sed`.
 
 **Looking is a tool, not a shell command.** `read` takes `offset` and `limit`
 and returns numbered lines under a budget of 2000 lines and 64 KiB, cutting any
