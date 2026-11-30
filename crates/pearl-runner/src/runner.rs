@@ -524,6 +524,14 @@ impl<P: Provider + Sync> Runner<P> {
     /// calls and ask again, then finish. Returns the task id, or `None` when
     /// the queue has nothing dispatchable.
     pub async fn step(&mut self) -> Result<Option<TaskId>, RunnerError> {
+        // A row settles without a round ending it too: the human cancels while
+        // the runner is between rounds, and then there is no last word to land
+        // on. So whatever was in hand is closed before the next row starts. A
+        // row already closed closes to nothing, which is what makes this safe
+        // to call on every step.
+        if let Some(last) = self.request.as_ref().map(|(id, _, _)| *id) {
+            self.close_the_row(last)?;
+        }
         let Some(id) = self.queue.next_queued() else {
             return Ok(None);
         };
@@ -532,8 +540,51 @@ impl<P: Provider + Sync> Runner<P> {
         // task: an answer, a refusal, a cancel, or the round limit.
         if ran.is_ok() {
             self.log_bills(id)?;
+            self.close_the_row(id)?;
         }
         ran
+    }
+
+    /// The rounds of a row that has settled, as one line.
+    ///
+    /// A row that has answered is a question and an answer to whoever reads
+    /// the conversation next; the rounds between them were the working, and
+    /// they say how the answer was reached. Nothing asks again once it has
+    /// been reached, but the window carries them into every request of every
+    /// row after it, and the endpoint charges for them again each time. On
+    /// this repository's own log a ten-row session spent nine tenths of its
+    /// prompt on work that had already been read as a conclusion -- the
+    /// largest single cost the loop has, and the one nothing was watching.
+    ///
+    /// The log keeps every round, so this is a projection and not a rewrite
+    /// (ADR 7): the conversation gets shorter, the record does not. A row still
+    /// in hand is left whole, and so is one the human has held or one that ran
+    /// out of rounds: those are waiting for an answer that is still unwritten,
+    /// and their rounds are what that answer will be made of.
+    fn close_the_row(&mut self, id: TaskId) -> Result<(), RunnerError> {
+        let settled = matches!(
+            self.queue.get(id).map(|node| node.state),
+            Some(NodeState::Done | NodeState::Failed | NodeState::Cancelled)
+        );
+        if !settled {
+            return Ok(());
+        }
+        // The request this row was given at its last start. A row can run more
+        // than once, and the second start's request is the seam this stretch
+        // begins at.
+        let Some((asked, request, _)) = self.request.clone() else {
+            return Ok(());
+        };
+        if asked != id {
+            return Ok(());
+        }
+        let shown = self.store.read_view(self.topic.as_deref(), &self.queue.owners())?;
+        let budget = self.budget();
+        let Some(closing) = pearl_log::closing(&shown, request, &budget, &self.meter) else {
+            return Ok(());
+        };
+        self.store.append_fold(closing.line, closing.covers)?;
+        Ok(())
     }
 
     /// Write the rounds this task has been billed for and the log has not

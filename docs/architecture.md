@@ -778,6 +778,24 @@ reading a report after the work stopped can see why the answer quotes its last
 round and not its first. The line outlives the activity note, which the answer
 replaces -- an answer shaped by a fold is not the whole record without it.
 
+### A finished row is a line
+
+The window fold fires when the window is nearly full, which is late: a row's
+rounds are read once and then carried by every request of every row after it.
+So a row folds when it settles, and not when the window notices (ADR 56). What
+is left is the request, the last word, and a count --
+`[folded: 12 rounds, 31 tool calls, 214k bytes of output] this task's working,
+kept in the log` -- because a finished row is a question and an answer to
+whoever reads the conversation next, and the rounds between them were the way
+there. The last word is the answer for a row that answered, and the note saying
+it was stopped for a row that was not, so a stopped row does not keep the rounds
+it happened to be in.
+
+The floor is the window fold's own: below it the row is cheaper to carry than to
+count. A row still in hand is left whole, since its rounds are what it is about
+to answer from, and a row the human holds or that ran out of rounds is waiting
+for an answer that is still unwritten.
+
 ### The ground is named on its own row
 
 The knobs and the bill share a row; the ground gets one of its own:

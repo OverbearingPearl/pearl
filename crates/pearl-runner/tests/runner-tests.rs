@@ -469,3 +469,197 @@ async fn given_a_question_when_the_human_answers_then_that_answer_is_the_message
         "the answer the model was promised never arrived: {seen:?}"
     );
 }
+
+// --- a settled row leaves one line, not its rounds ---------------------------
+
+/// A provider that reads a long file in the first row, then answers, then
+/// answers the second row -- recording what each request was handed.
+///
+/// The cost being pinned is not one row's: it is that a row's rounds stay in
+/// the window and are billed again by every request of every row after it. So
+/// the story reads the second row's request, which is the only place the first
+/// row's working would show up as money.
+struct ReadsThenAnswers {
+    calls: AtomicUsize,
+    seen: Mutex<Vec<String>>,
+}
+
+impl Provider for ReadsThenAnswers {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        *self.seen.lock().unwrap() =
+            request.messages.iter().map(|m| m.content.clone()).collect();
+        Ok(match n {
+            0 => Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "call_1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "read".into(),
+                        arguments: r#"{"path":"long.txt"}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            },
+            1 => Completion {
+                content: "the file is long".into(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![],
+                usage: Default::default(),
+            },
+            _ => Completion {
+                content: "noted".into(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![],
+                usage: Default::default(),
+            },
+        })
+    }
+}
+
+#[tokio::test]
+async fn given_a_row_that_read_a_long_file_when_the_next_row_asks_then_its_rounds_are_one_line() {
+    let dir = TempDir::new().unwrap();
+    // Ten lines of working, which the read tool shows whole.
+    let lines: Vec<String> = (0..10).map(|_| "WORKING".repeat(200)).collect();
+    std::fs::write(dir.path().join("long.txt"), lines.join("\n")).unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let queue = Queue::new();
+    queue.append("read the file");
+    queue.append("say what you found");
+    let mut a = Runner::new(
+        queue,
+        ReadsThenAnswers {
+            calls: AtomicUsize::new(0),
+            seen: Mutex::new(Vec::new()),
+        },
+        store,
+        "mock",
+    )
+    .with_tools(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+    a.run().await.unwrap();
+
+    let seen = a.provider().seen.lock().unwrap().clone();
+    // What the next row still needs: the question it was asked, the answer it
+    // was given, and the fact that there is a working behind that answer.
+    assert!(
+        seen.iter().any(|m| m == "say what you found"),
+        "the second request is not the second row's: {seen:?}"
+    );
+    assert!(
+        seen.iter().any(|m| m == "the file is long"),
+        "the answer of the row before was dropped, not counted: {seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|m| m.starts_with("[folded: 1 round, 1 tool call")),
+        "the first row's working is still on the wire: {seen:?}"
+    );
+    // And what it must not: the twelve thousand characters of the read, billed
+    // again for every round of every row that comes after.
+    assert!(
+        !seen.iter().any(|m| m.contains("WORKINGWORKING")),
+        "the first row's output came back on the next row's request"
+    );
+    // The record keeps every round (ADR 7): the conversation got shorter, the
+    // log did not.
+    let entries = a.log().read().unwrap();
+    assert!(
+        entries.iter().any(|e| e.content.contains("WORKINGWORKING")),
+        "the fold reached the log, where it must not"
+    );
+}
+
+/// A provider that reads, then cancels the row it is serving, then answers the
+/// next row -- which is the case where a row settles without a round ending it.
+struct CancelledWhileReading {
+    queue: Queue,
+    id: std::sync::Mutex<Option<TaskId>>,
+    calls: AtomicUsize,
+    seen: Mutex<Vec<String>>,
+}
+
+impl Provider for CancelledWhileReading {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        *self.seen.lock().unwrap() =
+            request.messages.iter().map(|m| m.content.clone()).collect();
+        if n == 1 {
+            // The human takes the row away between the call and the answer.
+            self.queue.cancel(self.id.lock().unwrap().unwrap()).unwrap();
+        }
+        Ok(match n {
+            0 => Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "call_1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "read".into(),
+                        arguments: r#"{"path":"long.txt"}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            },
+            1 => Completion {
+                content: "I was stopped".into(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![],
+                usage: Default::default(),
+            },
+            _ => Completion {
+                content: "noted".into(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![],
+                usage: Default::default(),
+            },
+        })
+    }
+}
+
+#[tokio::test]
+async fn given_a_row_the_human_cancelled_when_the_next_row_asks_then_it_is_a_line_too() {
+    let dir = TempDir::new().unwrap();
+    let lines: Vec<String> = (0..10).map(|_| "WORKING".repeat(200)).collect();
+    std::fs::write(dir.path().join("long.txt"), lines.join("\n")).unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let queue = Queue::new();
+    let (id, _) = queue.append("read the file");
+    queue.append("say what you found");
+    let mut a = Runner::new(
+        queue.clone(),
+        CancelledWhileReading {
+            queue,
+            id: std::sync::Mutex::new(Some(id)),
+            calls: AtomicUsize::new(0),
+            seen: Mutex::new(Vec::new()),
+        },
+        store,
+        "mock",
+    )
+    .with_tools(dir.path(), pearl_tools::sandbox::Policy::ReadOnly);
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Cancelled);
+
+    let seen = a.provider().seen.lock().unwrap().clone();
+    // A cancelled row has no answer to stand for it, so its working becomes the
+    // line -- and the output it had already read stops being billed to the row
+    // that comes next.
+    assert!(
+        seen.iter().any(|m| m.starts_with("[folded: 1 round, 1 tool call")),
+        "a cancelled row's rounds are still on the next row's request: {seen:?}"
+    );
+    assert!(
+        !seen.iter().any(|m| m.contains("WORKINGWORKING")),
+        "the cancelled row's output came back on the next row's request"
+    );
+}
