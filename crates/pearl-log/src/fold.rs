@@ -300,6 +300,102 @@ fn stub(content: &str) -> String {
     format!("[folded: {} bytes, {lines} {word}] {head}", content.len())
 }
 
+/// What a settled row leaves in the conversation: one line, and the stretch it
+/// stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Closing {
+    pub line: String,
+    pub covers: Coverage,
+}
+
+/// The stretch of a settled row that can stand behind one line.
+///
+/// A row that has answered is a question and an answer to whoever reads the
+/// conversation next. The rounds between them were the working: they say how
+/// the answer was reached, and once it has been reached nobody asks again.
+/// The window, though, carries them into every request of every row that
+/// follows. On this repository's own log, a ten-row session spent nine tenths
+/// of its prompt on work that had already been read as a conclusion.
+///
+/// So a settled row keeps the words it was given and the last thing it said,
+/// and the middle becomes a count. The line says what is behind it and that
+/// the log still holds it, which is what a reader needs: nothing here is
+/// missing, it is just not worth the bytes.
+///
+/// The last word of the row stays outside the fold, and which entry that is
+/// depends on how the row ended. A row that answered ends on its answer. A row
+/// that was cancelled or failed ends on the note saying so, and the rounds
+/// before it are working like any other -- they are not an answer, and nobody
+/// reads them twice. A row cut off mid-tool ends on the call it was making,
+/// with its output beside it, because a fold that took the call and left the
+/// output would build a request the endpoint refuses.
+///
+/// So the fold ends at the last entry the row spoke to the human with, and
+/// everything after it -- the outputs of the last round, if the row never got
+/// to speak -- stays.
+pub fn closing(view: &[Entry], request: u64, budget: &Budget, meter: &Meter) -> Option<Closing> {
+    let at = view.iter().position(|e| e.seq == request)?;
+    let task = view[at].task.as_deref()?;
+    // The row's own entries in the order they were written. Another row may
+    // have spoken between them -- the human is not held to one task at a time
+    // -- so the row is picked out by name rather than by contiguity.
+    let own: Vec<&Entry> = view[at..]
+        .iter()
+        .filter(|e| e.task.as_deref() == Some(task))
+        .collect();
+    // `own[0]` is the request. The last entry spoken to the human -- an answer,
+    // or the note that says the row was stopped -- is the one worth keeping
+    // whole; everything between the two is what it took to get there.
+    let end = own
+        .iter()
+        .rposition(|e| matches!(e.role, Role::Assistant | Role::User))?;
+    if end < 2 {
+        return None;
+    }
+    let fold = &own[1..end];
+    // The same floor a window fold uses: below it the row is cheaper to carry
+    // than to count, and a line per one-round task is a conversation of lines.
+    if meter.total(fold.iter().flat_map(|e| e.weighed())) < budget.min_fold_tokens {
+        return None;
+    }
+    Some(Closing {
+        line: counted(fold),
+        covers: Coverage {
+            first: fold[0].accounts_from(),
+            last: fold[fold.len() - 1].seq,
+        },
+    })
+}
+
+/// What stands for a row's working: how much of it there was.
+///
+/// Written from the entries alone, so the same row always folds to the same
+/// bytes and a request built twice is a request the prefix cache has seen.
+fn counted(fold: &[&Entry]) -> String {
+    let rounds = fold.iter().filter(|e| e.role == Role::Assistant).count();
+    // One result per call that ran, which is the count the human's report shows
+    // too: a round that asked two tools did two things.
+    let calls = fold
+        .iter()
+        .filter(|e| e.role == Role::Tool && e.call.is_some())
+        .count();
+    let bytes: usize = fold.iter().map(|e| e.content.len()).sum();
+    let mut said = format!(
+        "[folded: {rounds} {}, ",
+        if rounds == 1 { "round" } else { "rounds" }
+    );
+    if calls > 0 {
+        said.push_str(&format!(
+            "{calls} {}, ",
+            if calls == 1 { "tool call" } else { "tool calls" }
+        ));
+    }
+    said.push_str(&format!(
+        "{bytes} bytes of output] this task's working, kept in the log"
+    ));
+    said
+}
+
 /// Choose a cut, or `None` when folding would not be worth a request.
 ///
 /// The tail is as large as the token budget allows but never smaller than

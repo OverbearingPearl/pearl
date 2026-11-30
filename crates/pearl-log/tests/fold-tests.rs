@@ -1,8 +1,8 @@
 //! Stories for fold: a view over the log, priced in tokens.
 
 use pearl_log::{
-    Budget, Coverage, Entry, FoldSummary, Meter, Role, estimate_text, project, split, view,
-    view_in, view_in_owned,
+    Budget, Coverage, Entry, FoldSummary, Meter, Role, closing, estimate_text, project, split,
+    view, view_in, view_in_owned,
 };
 use rstest::rstest;
 
@@ -298,4 +298,127 @@ fn given_a_fold_in_one_topic_when_the_other_is_read_then_its_entries_are_still_t
         ["b one"],
         "the other topic's fold swallowed this one: {words:?}"
     );
+}
+
+// --- a row that has settled leaves one line, not its rounds ----------------
+
+/// An entry spoken for a task, as the store writes it.
+fn for_task(entry: Entry, task: &str) -> Entry {
+    Entry {
+        task: Some(task.into()),
+        ..entry
+    }
+}
+
+/// A row that read a file and answered from it: four entries, three of them the
+/// working.
+fn answered_row() -> Vec<Entry> {
+    vec![
+        for_task(user(1, "read the printer"), "t1"),
+        for_task(Entry::asked(2, r#"[{"name":"read"}]"#, ""), "t1"),
+        for_task(Entry::answered(3, "call_1", &"x".repeat(4_000)), "t1"),
+        for_task(Entry::new(4, Role::Assistant, "the printer is fine"), "t1"),
+    ]
+}
+
+#[rstest]
+fn given_a_row_that_has_answered_when_it_is_closed_then_its_rounds_become_one_line() {
+    let log = answered_row();
+    let closing = closing(&log, 1, &budget(3, 100), &Meter::new()).expect("a row worth counting");
+    // The words it was given and the answer it gave are outside the range:
+    // what a reader of the conversation needs from a finished row is the
+    // question and the conclusion, and the middle was only ever the way there.
+    assert_eq!(closing.covers, Coverage { first: 2, last: 3 });
+    assert_eq!(
+        closing.line,
+        "[folded: 1 round, 1 tool call, 4000 bytes of output] this task's working, kept in the log"
+    );
+}
+
+#[rstest]
+fn given_a_row_that_failed_when_it_is_closed_then_the_round_that_failed_is_kept_whole() {
+    let log = vec![
+        for_task(user(1, "run the tests"), "t1"),
+        for_task(Entry::asked(2, r#"[{"name":"read"}]"#, ""), "t1"),
+        for_task(Entry::answered(3, "call_1", &"y".repeat(4_000)), "t1"),
+        for_task(Entry::asked(4, r#"[{"name":"bash"}]"#, ""), "t1"),
+        for_task(Entry::answered(5, "call_2", "sandbox: Operation not permitted"), "t1"),
+    ];
+    let closing = closing(&log, 1, &budget(3, 100), &Meter::new()).expect("a row worth counting");
+    // A row that failed has no answer to keep, so the round it was in is what
+    // stands for it: the fold stops at the call, and the output that failed --
+    // the one line that says what went wrong -- travels with it. Stopping one
+    // entry later would leave the output without its call, which is a request
+    // the endpoint refuses.
+    assert_eq!(closing.covers, Coverage { first: 2, last: 3 });
+}
+
+#[rstest]
+fn given_a_correction_in_the_middle_of_a_row_when_it_is_closed_then_the_correction_is_working() {
+    let log = vec![
+        for_task(user(1, "parse the config"), "t1"),
+        for_task(Entry::asked(2, "[]", ""), "t1"),
+        for_task(Entry::answered(3, "call_1", &"z".repeat(4_000)), "t1"),
+        // The human, two rounds in. It is not a request: the request is the
+        // words the row started from, and this one is answerable only in the
+        // light of the rounds it interrupted.
+        for_task(user(4, "use serde instead"), "t1"),
+        for_task(Entry::new(5, Role::Assistant, "serde it is"), "t1"),
+    ];
+    let closing = closing(&log, 1, &budget(3, 100), &Meter::new()).expect("a row worth counting");
+    assert_eq!(closing.covers, Coverage { first: 2, last: 4 });
+}
+
+#[rstest]
+fn given_a_row_too_small_to_be_worth_a_line_when_it_is_closed_then_nothing_is_taken() {
+    let log = vec![
+        for_task(user(1, "hello"), "t1"),
+        for_task(Entry::new(2, Role::Assistant, "hi"), "t1"),
+    ];
+    // The answer is the first thing the row did: there is no middle to count,
+    // and a line per greeting is a conversation made of lines.
+    assert!(closing(&log, 1, &budget(3, 100), &Meter::new()).is_none());
+}
+
+#[rstest]
+fn given_a_row_that_ran_twice_when_the_second_stretch_ends_then_only_that_stretch_is_counted() {
+    let mut log = answered_row();
+    // The row was given another stretch after it answered: a second request, a
+    // second round, a second answer -- and the first stretch closed already.
+    log.insert(3, Entry::fold(5, "the first stretch", Coverage { first: 2, last: 3 }));
+    log.push(for_task(user(6, "and the tray"), "t1"));
+    log.push(for_task(Entry::asked(7, r#"[{"name":"read"}]"#, ""), "t1"));
+    log.push(for_task(Entry::answered(8, "call_9", &"w".repeat(4_000)), "t1"));
+    log.push(for_task(Entry::new(9, Role::Assistant, "the tray is empty"), "t1"));
+
+    let closing = closing(&log, 6, &budget(3, 100), &Meter::new()).expect("a row worth counting");
+
+    // Seam to seam: the second stretch starts at the second request, and the
+    // first stretch's line is not counted twice.
+    assert_eq!(closing.covers, Coverage { first: 7, last: 8 });
+}
+
+#[rstest]
+fn given_another_row_between_the_rounds_when_the_row_is_closed_then_it_is_still_the_row_that_folds() {
+    let mut log = answered_row();
+    // The human started a second task while the first was waiting on a tool.
+    log.insert(3, for_task(user(9, "also rename it"), "t2"));
+    let closing = closing(&log, 1, &budget(3, 100), &Meter::new()).expect("a row worth counting");
+    assert_eq!(closing.covers, Coverage { first: 2, last: 3 });
+}
+#[rstest]
+fn given_a_row_that_was_stopped_when_it_is_closed_then_the_note_is_kept_and_the_round_is_counted() {
+    let log = vec![
+        for_task(user(1, "read the printer"), "t1"),
+        for_task(Entry::asked(2, r#"[{"name":"read"}]"#, ""), "t1"),
+        for_task(Entry::answered(3, "call_1", &"v".repeat(4_000)), "t1"),
+        // What the runner writes when the human takes the row away: the row has
+        // no answer, so this note is the last thing it says to anyone.
+        for_task(user(4, "[the human cancelled this task while the read was running]"), "t1"),
+    ];
+    let closing = closing(&log, 1, &budget(3, 100), &Meter::new()).expect("a row worth counting");
+    // The note stands for the row, and the round it interrupted is working:
+    // a stopped row that kept its rounds would be the most expensive kind,
+    // because it was stopped precisely when there was most to read.
+    assert_eq!(closing.covers, Coverage { first: 2, last: 3 });
 }

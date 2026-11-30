@@ -11,8 +11,8 @@ pub mod tokens;
 
 pub use entry::{Coverage, Entry, Role};
 pub use fold::{
-    Budget, FoldSummary, Projection, Split, Summarize, fold_results, project, split, view, view_in,
-    view_in_owned,
+    Budget, Closing, FoldSummary, Projection, Split, Summarize, closing, fold_results, project,
+    split, view, view_in, view_in_owned,
 };
 pub use store::{Store, StoreError};
 pub use tokens::{Meter, estimate_text};
