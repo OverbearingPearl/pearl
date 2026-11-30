@@ -9,7 +9,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use pearl_core::Queue;
-use pearl_tui::{App, caret, screen};
+use pearl_tui::{App, caret, cell_style, screen};
 use rstest::rstest;
 
 fn key(code: KeyCode) -> KeyEvent {
@@ -473,5 +473,73 @@ fn given_a_terminal_that_tells_control_j_apart_when_a_draft_opens_then_the_hint_
         app.draft_note().is_empty(),
         "a reachable key was reported: {}",
         app.draft_note()
+    );
+}
+
+#[test]
+fn given_vim_keys_when_a_range_is_marked_then_the_screen_names_the_marked_letters() {
+    let mut app = App::new(Queue::new());
+    app.settings.apply("keys vim").unwrap();
+    app.handle_key(key(KeyCode::Char('a')));
+    typing(&mut app, "one");
+    app.handle_key(key(KeyCode::Esc));
+    app.handle_key(key(KeyCode::Char('0')));
+    app.handle_key(key(KeyCode::Char('v')));
+    app.handle_key(key(KeyCode::Char('l')));
+
+    let (at, row) = caret(&app, 60, 14).expect("a caret in the draft");
+    let (_, marked) = cell_style(&app, 60, 14, (at - 1, row));
+    assert!(
+        marked.contains(ratatui::style::Modifier::REVERSED),
+        "the marked letter is drawn like the words around it: {marked:?}"
+    );
+    let (_, after) = cell_style(&app, 60, 14, (at, row));
+    assert!(
+        !after.contains(ratatui::style::Modifier::REVERSED),
+        "the mark ran past the character it was moved to"
+    );
+}
+
+/// The rows a mark is drawn on, as the surface's frame has them: the row the
+/// caret is on and the rows above it, each one a line of the draft.
+fn drawn_marked_rows(app: &App, width: u16, height: u16, rows: &[u16]) -> Vec<bool> {
+    rows.iter()
+        .map(|row| {
+            (0..width).any(|x| {
+                cell_style(app, width, height, (x, *row))
+                    .1
+                    .contains(ratatui::style::Modifier::REVERSED)
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn given_vim_keys_when_two_lines_are_marked_then_the_screen_names_both_and_d_takes_them_whole() {
+    let mut app = App::new(Queue::new());
+    app.settings.apply("keys vim").unwrap();
+    app.handle_key(key(KeyCode::Char('a')));
+    typing(&mut app, "one");
+    app.handle_key(key(KeyCode::Esc));
+    app.handle_key(key(KeyCode::Char('o')));
+    typing(&mut app, "two");
+    app.handle_key(key(KeyCode::Esc));
+    app.handle_key(key(KeyCode::Char('V')));
+    app.handle_key(key(KeyCode::Char('k')));
+
+    let (_, row) = caret(&app, 60, 14).expect("a caret in the draft");
+    let marked = drawn_marked_rows(&app, 60, 14, &[row.saturating_sub(1), row]);
+    assert_eq!(
+        marked,
+        vec![true, true],
+        "the two marked lines are not drawn apart from the words around them:\n{}",
+        screen(&app, 60, 14)
+    );
+
+    app.handle_key(key(KeyCode::Char('d')));
+    assert_eq!(
+        app.prompt_line(),
+        "append: ",
+        "the marked lines were not taken whole"
     );
 }

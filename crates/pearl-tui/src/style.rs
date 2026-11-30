@@ -43,6 +43,14 @@ pub fn cursor() -> Style {
     Style::default().add_modifier(Modifier::BOLD)
 }
 
+/// The words a mark has chosen, in the terminal's own two colours swapped: a
+/// run of them reads as one thing, and the caret inside it is still the caret.
+/// The same two colours carry a failed task's badge, which is the one place
+/// where being mistaken for something else is worse than being plain.
+pub fn chosen() -> Style {
+    Style::default().add_modifier(Modifier::REVERSED)
+}
+
 /// The badge of a task that ended badly, in the terminal's own two colours
 /// swapped: the one state that must not be mistaken for `Done`.
 pub fn marked() -> Style {

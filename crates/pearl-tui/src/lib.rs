@@ -473,11 +473,11 @@ fn draw_screen(app: &App, frame: &mut ratatui::Frame) {
                         height: 1,
                         ..chunks[row]
                     };
-                    if focused {
-                        lit(frame, line.clone(), at);
-                    } else {
-                        dim(frame, line.clone(), at);
-                    }
+                    // A mark is drawn while the keys are in the draft and not
+                    // after: a selection the human cannot act on is a rule on
+                    // words they have stopped writing.
+                    let spans = draft_spans(line, i, &placed.marked, focused);
+                    frame.render_widget(Paragraph::new(Line::from(spans)), at);
                 }
                 if focused {
                     // `caret` is (row within the draft, column of cells): the
@@ -595,6 +595,56 @@ fn pearl_tui_wordmark_len() -> usize {
 }
 
 /// One dim row of furniture.
+/// One row of a draft as spans: the marked characters in the terminal's own
+/// two colours swapped, the rest as the row is otherwise drawn. `marked` is
+/// counted in characters of the row, which is what `draft::place` keeps.
+fn draft_spans(
+    line: &str,
+    row: usize,
+    marked: &[(usize, usize, usize)],
+    focused: bool,
+) -> Vec<Span<'static>> {
+    if !focused {
+        return vec![Span::styled(line.to_string(), style::dim())];
+    }
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut at = 0;
+    for &(marked_row, from, to) in marked {
+        if marked_row != row {
+            continue;
+        }
+        plain(&mut spans, line, at, from);
+        let words: String = line.chars().skip(from).take(to.saturating_sub(from)).collect();
+        spans.push(Span::styled(words, style::chosen()));
+        at = to;
+    }
+    plain(&mut spans, line, at, line.chars().count());
+    spans
+}
+
+fn plain(spans: &mut Vec<Span<'static>>, line: &str, from: usize, to: usize) {
+    if to > from {
+        let words: String = line.chars().skip(from).take(to - from).collect();
+        spans.push(Span::raw(words));
+    }
+}
+
+/// The style of one cell of a drawn frame, so a story can say what a single
+/// character looks like: weight, dimness and the two colours the terminal
+/// swapped, and nothing about a palette this surface does not own.
+pub fn cell_style(
+    app: &App,
+    width: u16,
+    height: u16,
+    at: (u16, u16),
+) -> (ratatui::style::Color, ratatui::style::Modifier) {
+    let mut terminal = test_terminal(width, height);
+    terminal.draw(|frame| draw(app, frame)).expect("draw");
+    let buffer = terminal.backend().buffer().clone();
+    let cell = &buffer[at];
+    (cell.fg, cell.modifier)
+}
+
 fn dim(frame: &mut ratatui::Frame, text: String, at: Rect) {
     let widget = Paragraph::new(text).style(style::dim());
     frame.render_widget(widget, at);
