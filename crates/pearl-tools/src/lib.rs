@@ -14,7 +14,9 @@ pub mod sandbox;
 pub mod search;
 pub mod tool;
 
-pub use baseline::{Baseline, Own, Seen, copy_workspace, copy_workspace_except};
+pub use baseline::{
+    Baseline, Own, Seen, copy_workspace, copy_workspace_except, copy_workspace_hashed,
+};
 pub use fs::{Window, Workspace};
 pub use images::{Image, Images};
 pub use ops::Ops;

@@ -310,7 +310,7 @@ pub fn restore_queue(store: &Store, queue: &Queue) -> Result<Option<usize>, pear
         if node.parent.is_none() || node.result.is_some() {
             continue;
         }
-        let beside = store.dir().join(format!("parent-{}.jsonl", node.id));
+        let beside = child_log(&store.dir(), node.id);
         if let Ok(entries) = Store::read_restore_at(&beside) {
             for (_, report) in reports_in(last_run(&entries)) {
                 queue.rehydrate(node.id, report);
@@ -318,6 +318,19 @@ pub fn restore_queue(store: &Store, queue: &Queue) -> Result<Option<usize>, pear
         }
     }
     Ok(held)
+}
+
+/// Where a child's log is: in a directory of its own under the parent's, and
+/// in the parent's own directory for logs written before that directory
+/// existed. Both are read, so a session that predates the move keeps its
+/// children's reports.
+fn child_log(dir: &std::path::Path, child: pearl_core::TaskId) -> std::path::PathBuf {
+    let shelf = dir.join(pearl_runner::spawn::CHILD_LOGS);
+    let there = shelf.join(format!("parent-{child}.jsonl"));
+    if there.exists() {
+        return there;
+    }
+    dir.join(format!("parent-{child}.jsonl"))
 }
 
 /// The stretch of a log the last launch began.

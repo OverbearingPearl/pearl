@@ -1168,9 +1168,10 @@ impl<P: Provider + Sync> Runner<P> {
 
         let mut settled = 0;
         for (child, result) in outcomes {
+            let spawn = spawned.iter().find(|s| s.child == child);
             match result {
                 Ok(text) => {
-                    if let Some(s) = spawned.iter().find(|s| s.child == child) {
+                    if let Some(s) = spawn {
                         match self.land(s) {
                             Ok(Some(said)) => {
                                 let _ = self.queue.notice(child, said);
@@ -1182,14 +1183,49 @@ impl<P: Provider + Sync> Runner<P> {
                         }
                     }
                     self.queue.complete(child, text)?;
+                    // Its work has landed in the trunk, so the copy is a second
+                    // workspace that belongs to nobody. A copy left behind is
+                    // not free: it is the whole tree, one per child, for as
+                    // long as the machine keeps it.
+                    if let Some(s) = spawn {
+                        Self::unmake(&s.workspace);
+                    }
                 }
                 Err(why) => {
-                    self.queue.fail(child, why)?;
+                    let kept = spawn
+                        .filter(|s| !s.workspace.as_os_str().is_empty())
+                        .map(|s| s.workspace.display().to_string());
+                    // A child that failed has not landed, so what it wrote is
+                    // still only in its copy -- and that copy is the only
+                    // record of the attempt. It is named and kept, and the
+                    // human throws it away when they are done with it.
+                    let said = match kept {
+                        Some(dir) => format!("{why} (its work is in {dir})"),
+                        None => why,
+                    };
+                    self.queue.fail(child, said)?;
                 }
             }
             settled += 1;
         }
         Ok(settled)
+    }
+
+    /// Throw a child's copy away, and the shelf it stood on if it is the last.
+    ///
+    /// Only ever called on a path this run made, and only once nothing reads
+    /// it: a copy is the whole workspace, and a fan-out of ten leaves ten of
+    /// them beside the parent if nobody puts them back.
+    fn unmake(workspace: &std::path::Path) {
+        if workspace.as_os_str().is_empty() || !workspace.exists() {
+            return;
+        }
+        let _ = std::fs::remove_dir_all(workspace);
+        if let Some(shelf) = workspace.parent() {
+            // Fails while another child is still in it, which is the answer
+            // wanted: the shelf goes when the last copy does.
+            let _ = std::fs::remove_dir(shelf);
+        }
     }
 
     /// Put a child's files into the trunk as one op. What differs from the

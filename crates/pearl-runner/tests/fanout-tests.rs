@@ -7,7 +7,9 @@
 
 use pearl_core::{NodeState, Queue, Settings};
 use pearl_log::Store;
-use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
+use pearl_provider::{
+    Completion, CompletionRequest, Function, Provider, ProviderError, Role, ToolCall, Usage,
+};
 use pearl_runner::Runner;
 use pearl_tools::sandbox::Policy;
 use rstest::rstest;
@@ -144,7 +146,7 @@ async fn given_children_that_answered_when_the_parent_continues_then_it_sees_the
 
 #[rstest]
 #[tokio::test]
-async fn given_a_child_when_it_runs_then_it_works_in_its_own_copy() {
+async fn given_a_fan_out_when_it_settles_then_the_workspace_is_as_the_human_left_it() {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();
     let store = Store::open(dir.path().join("s.jsonl")).unwrap();
@@ -160,22 +162,45 @@ async fn given_a_child_when_it_runs_then_it_works_in_its_own_copy() {
     .with_tools(dir.path(), Policy::WorkspaceWrite);
     a.queue.append("split the work");
     a.run().await.unwrap();
-    let beside = dir.path().parent().unwrap().join(".pearl-children");
-    let copies: Vec<String> = std::fs::read_dir(&beside)
-        .map(|d| {
-            d.flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
-    assert!(
-        copies.len() >= 2,
-        "each child needs its own copy beside the workspace: {copies:?}"
-    );
+    // Nothing of the fan-out is left standing: not a copy inside the tree
+    // (which would copy itself and pollute the parent's baseline), and not the
+    // shelf beside it either. Where the copies stand while they are needed is
+    // the subject of the story below.
     assert!(
         !dir.path().join(".pearl-children").exists(),
         "a copy inside the workspace copies itself and pollutes the parent's baseline"
     );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("seed.txt")).unwrap(),
+        "seed",
+        "the fan-out changed a file in the human's tree"
+    );
+    let mut names: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    // One directory of the store's own, holding one log per child. The logs
+    // are the record and stay -- a child's report is read back from them when
+    // the directory is reopened -- but they are the store's, not the human's,
+    // and a fan-out of ten must not look like ten files of litter in `ls`.
+    assert_eq!(
+        names,
+        vec![
+            "children".to_string(),
+            "s.jsonl".to_string(),
+            "s.lock".to_string(),
+            "seed.txt".to_string()
+        ],
+        "the fan-out left something in the human's directory"
+    );
+    let logs: Vec<String> = std::fs::read_dir(dir.path().join("children"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(logs.len(), 2, "one log per child, and no more: {logs:?}");
 }
 
 /// Records what each request carried, and answers plainly.
@@ -445,5 +470,90 @@ async fn given_a_suite_that_passes_when_a_child_settles_then_the_change_lands() 
         std::fs::read_to_string(dir.path().join("painted.txt")).unwrap_or_default(),
         "child was here",
         "a green suite still refused the landing"
+    );
+}
+
+/// Writes one file, then answers: the smallest child whose work can land.
+struct Writes {
+    calls: AtomicUsize,
+}
+
+impl Provider for Writes {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        // A summarizer opens with the rules; the child is asked plainly.
+        if request.messages.first().map(|m| m.role) == Some(Role::System) {
+            return Ok(Completion::text("it wrote a file", "mock"));
+        }
+        Ok(if n == 0 {
+            Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![pearl_provider::ToolCall {
+                    id: "1".into(),
+                    kind: "function".into(),
+                    function: pearl_provider::Function {
+                        name: "write".into(),
+                        arguments: r#"{"path":"part.txt","content":"a part"}"#.into(),
+                    },
+                }],
+                usage: Usage::default(),
+            }
+        } else {
+            Completion::text("wrote part.txt", "mock")
+        })
+    }
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_child_that_landed_when_it_settles_then_its_copy_is_thrown_away() {
+    let outer = TempDir::new().unwrap();
+    let dir = outer.path().join("work");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("readme.txt"), "the human's file").unwrap();
+    let store = Store::open(outer.path().join("s.jsonl")).unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        Writes {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(&dir, Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("split the work");
+    a.queue.start(parent).unwrap();
+    let spawned = a.spawn(parent, &["write the part"]).unwrap();
+
+    // While it is being prepared, the copy stands beside the workspace -- a
+    // copy inside the workspace would copy itself and pollute the baseline.
+    let copy = spawned[0].workspace.clone();
+    assert!(
+        copy.starts_with(outer.path().join(".pearl-children")),
+        "the copy is not beside the workspace: {}",
+        copy.display()
+    );
+    assert!(copy.join("readme.txt").exists(), "the child got no copy");
+
+    a.run_children(&spawned).await.unwrap();
+
+    // Its work landed in the trunk, so the copy is a second workspace that
+    // belongs to nobody, and the shelf it stood on goes with it.
+    assert!(
+        !copy.exists(),
+        "the copy is still there after the child landed: {}",
+        copy.display()
+    );
+    assert!(
+        !outer.path().join(".pearl-children").exists(),
+        "an empty shelf is still standing after the last copy went"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("part.txt")).unwrap(),
+        "a part",
+        "the copy was thrown away before its work landed in the trunk"
     );
 }

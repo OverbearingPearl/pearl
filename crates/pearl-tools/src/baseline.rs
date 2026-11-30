@@ -328,6 +328,24 @@ pub fn copy_workspace_except(
     dest: impl AsRef<Path>,
     own: &Own,
 ) -> io::Result<usize> {
+    Ok(copy_workspace_hashed(src, dest, own)?.len())
+}
+
+/// Copy a workspace for a child and read every file once on the way.
+///
+/// A child needs two things from the human's tree: a copy to work in, and a
+/// before-image of every file so its own edits can be undone. Taking them in
+/// one pass is the difference between reading the workspace once and reading it
+/// twice -- and the second read is pure waste, because the bytes are already in
+/// hand when the copy is made.
+///
+/// Returns the before-image of everything copied, by path relative to the root,
+/// which is the shape a `Baseline` for the child is built from.
+pub fn copy_workspace_hashed(
+    src: impl AsRef<Path>,
+    dest: impl AsRef<Path>,
+    own: &Own,
+) -> io::Result<Vec<(PathBuf, Image)>> {
     let src = src.as_ref();
     let dest = dest.as_ref();
     // A copy inside the thing it copies recurses into itself until the path
@@ -342,9 +360,9 @@ pub fn copy_workspace_except(
         ));
     }
     fs::create_dir_all(dest)?;
-    let mut copied = 0;
-    copy_dir(&abs_src, &abs_src, dest, own, &mut copied)?;
-    Ok(copied)
+    let mut images = Vec::new();
+    copy_dir(&abs_src, &abs_src, dest, own, Some(&mut images))?;
+    Ok(images)
 }
 
 /// The absolute path of a destination that does not exist yet: canonicalize
@@ -373,7 +391,13 @@ fn resolve_unborn(dest: &Path) -> std::path::PathBuf {
 }
 
 /// Copy one directory level, recursing into the directories a baseline keeps.
-fn copy_dir(root: &Path, dir: &Path, dest: &Path, own: &Own, copied: &mut usize) -> io::Result<()> {
+fn copy_dir(
+    root: &Path,
+    dir: &Path,
+    dest: &Path,
+    own: &Own,
+    mut images: Option<&mut Vec<(PathBuf, Image)>>,
+) -> io::Result<()> {
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
         // A workspace may hold an unreadable directory; a copy is best effort
@@ -396,7 +420,7 @@ fn copy_dir(root: &Path, dir: &Path, dest: &Path, own: &Own, copied: &mut usize)
         };
         if meta.is_dir() {
             fs::create_dir_all(&target)?;
-            copy_dir(root, &path, dest, own, copied)?;
+            copy_dir(root, &path, dest, own, images.as_deref_mut())?;
         } else if meta.is_file() {
             if own.holds(&path) || OWN_PREFIXES.iter().any(|p| name.starts_with(p)) {
                 continue;
@@ -404,8 +428,24 @@ fn copy_dir(root: &Path, dir: &Path, dest: &Path, own: &Own, copied: &mut usize)
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::copy(&path, &target)?;
-            *copied += 1;
+            match images.as_deref_mut() {
+                Some(images) => {
+                    // The bytes are wanted twice -- written once, hashed
+                    // once -- and reading them once is what makes this the
+                    // cheaper half of a child's start.
+                    let bytes = match fs::read(&path) {
+                        Ok(b) => b,
+                        // A copy is best effort where the tree is unreadable:
+                        // the child can still work on everything else.
+                        Err(_) => continue,
+                    };
+                    fs::write(&target, &bytes)?;
+                    images.push((rel.to_path_buf(), Image::of(&bytes)));
+                }
+                None => {
+                    fs::copy(&path, &target)?;
+                }
+            }
         }
     }
     Ok(())
