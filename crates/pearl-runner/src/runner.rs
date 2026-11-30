@@ -840,7 +840,7 @@ impl<P: Provider + Sync> Runner<P> {
         // How many rounds in a row have asked for exactly one read. A run of
         // them is a task reading instead of working, and the loop says so in
         // the round's own answer rather than letting it stay silent.
-        let mut single_reads = 0usize;
+        let mut single_calls = 0usize;
         // A read the model already made: the arguments, how many tool answers
         // the conversation held when it was answered, the round, and the text.
         // The count is what makes the answer findable again after a fold: the
@@ -1104,16 +1104,15 @@ impl<P: Provider + Sync> Runner<P> {
                             let call = &completion.tool_calls[*at];
                             let _ = self.queue.note(id, act(&call.function.name, args, Some(&root)));
                         }
-                        // Three reads in one message are the round the ground
-                        // asks for; one read is a round that re-sends the whole
-                        // conversation to learn one file. The count is what the
-                        // loop says out loud once it has seen four in a row.
-                        let one_read = asked.len() == 1
-                            && matches!(
-                                completion.tool_calls[asked[0].0].function.name.as_str(),
-                                "read" | "search"
-                            );
-                        single_reads = if one_read { single_reads + 1 } else { 0 };
+                        // Three calls in one message are the round the ground
+                        // asks for; one call is a round that re-sends the whole
+                        // conversation to do one thing. The count is what the
+                        // loop says out loud once it has seen three in a row,
+                        // whatever the tool: a read is where it shows first,
+                        // but a shell command asked for alone is the same
+                        // round-trip in slower clothes.
+                        let single_call = asked.len() == 1;
+                        single_calls = if single_call { single_calls + 1 } else { 0 };
                         let readings = asked.len() > 1
                             && asked.iter().all(|(at, _)| {
                                 matches!(
@@ -1183,12 +1182,12 @@ impl<P: Provider + Sync> Runner<P> {
                             // tool, and a replay must not inherit it.
                             self.store.append_answered(call.id.clone(), output.content.clone())?;
                             let mut said = output.content;
-                            if one_read && single_reads >= 4 {
-                                said.push_str(
-                                    "\n[the loop: this is the fourth round in a row that asked \
-                                     for one read; the reads you already know you need belong in \
-                                     one message]",
-                                );
+                            if single_calls >= 3 {
+                                said.push_str(&format!(
+                                    "\n[the loop: {single_calls} rounds in a row have each \
+                                     asked for one call; the calls you already know you \
+                                     need belong in one message]"
+                                ));
                             }
                             said.push_str(&format!(
                                 "\n[round {rounds} of {}]",

@@ -102,26 +102,49 @@ async fn given_a_round_that_ran_a_tool_when_the_next_is_asked_then_the_answer_na
 
 #[rstest]
 #[tokio::test]
-async fn given_four_rounds_in_a_row_that_each_asked_for_one_read_when_the_next_is_asked_then_the_loop_says_so()
+async fn given_three_rounds_in_a_row_that_each_asked_for_one_read_when_the_next_is_asked_then_the_loop_says_so()
  {
     let dir = TempDir::new().unwrap();
     let plan = Plan::new(vec![
         vec![("read", r#"{"path":"a.txt"}"#)],
         vec![("read", r#"{"path":"b.txt"}"#)],
         vec![("read", r#"{"path":"c.txt"}"#)],
-        vec![("read", r#"{"path":"d.txt"}"#)],
     ]);
     let asked = plan.asked.clone();
     let mut a = setup(&dir, plan);
-    let (id, _) = a.queue.append("read four files");
+    let (id, _) = a.queue.append("read three files");
     a.run().await.unwrap();
     assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
 
     let asked = asked.lock().unwrap();
-    let last = answers(&asked[4]).pop().expect("a tool answer");
+    let last = answers(&asked[3]).pop().expect("a tool answer");
     assert!(
-        last.contains("fourth round in a row"),
-        "four single reads in a row went unremarked: {last}"
+        last.contains("3 rounds in a row have each asked for one call"),
+        "three single reads in a row went unremarked: {last}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_three_rounds_in_a_row_that_each_ran_one_command_when_the_next_is_asked_then_the_loop_says_so()
+ {
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("bash", r#"{"command":"ls"}"#)],
+        vec![("bash", r#"{"command":"ls"}"#)],
+        vec![("bash", r#"{"command":"ls"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("run three commands");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    let last = answers(&asked[3]).pop().expect("a tool answer");
+    assert!(
+        last.contains("3 rounds in a row have each asked for one call"),
+        "a command asked for alone is the same round-trip and went unremarked: {last}"
     );
 }
 
@@ -145,6 +168,10 @@ async fn given_a_round_that_asked_for_two_reads_when_they_are_answered_then_both
     assert_eq!(got.len(), 2, "one of the two readings is missing: {got:?}");
     assert!(got[0].contains("alpha"), "the first answer is not a's: {got:?}");
     assert!(got[1].contains("bravo"), "the second answer is not b's: {got:?}");
+    assert!(
+        !got[1].contains("the loop:"),
+        "a round that asked for two calls was told it asked for one: {got:?}"
+    );
 }
 
 #[rstest]
