@@ -410,9 +410,9 @@ fn dependency_direction(cfg: &Config, root: &Path) -> Vec<Finding> {
 fn msrv(cfg: &Config, root: &Path, suite: &Path) -> Vec<Finding> {
     let mut out = Vec::new();
     let floor = parse_ver(&cfg.msrv);
-    // The suite is judged by its own floor. `ci/` is a subtree with manifests of
-    // its own, and a project that needs a newer compiler than the suite does is
-    // not a fact about the suite: `ci/tools` is built by the suite, not by this
+    // The suite is judged by its own floor. `ci/` is a subtree with manifests
+    // of its own, and a project needing a newer compiler than the suite is not
+    // a fact about the suite: `ci/tools` is built by the suite, not by the
     // repository's build.
     let inside_suite = |f: &str| {
         let rel = suite
