@@ -453,3 +453,75 @@ fn given_no_folds_when_the_ranges_are_put_together_then_nothing_is_covered() {
     assert!(!held.holds(0));
     assert!(!held.holds(41));
 }
+
+#[rstest]
+fn given_a_row_that_read_two_files_when_it_is_closed_then_the_line_names_them() {
+    let log = vec![
+        for_task(user(1, "look at the printer"), "t1"),
+        for_task(
+            Entry::asked(
+                2,
+                r#"[{"function":{"name":"read","arguments":"{\"path\":\"src/b.rs\"}"}}]"#,
+                "",
+            ),
+            "t1",
+        ),
+        for_task(Entry::answered(3, "call_1", &"x".repeat(4_000)), "t1"),
+        for_task(
+            Entry::asked(
+                4,
+                r#"[{"function":{"name":"read","arguments":"{\"path\":\"src/a.rs\"}"}}]"#,
+                "",
+            ),
+            "t1",
+        ),
+        for_task(Entry::answered(5, "call_2", "the end"), "t1"),
+        for_task(Entry::new(6, Role::Assistant, "both are fine"), "t1"),
+    ];
+    let closing = closing(&log, 1, &budget(3, 100), &Meter::new()).expect("a row worth counting");
+    // Named, sorted, and deduplicated: the next row can go straight to the two
+    // files instead of reading the tree again, and a request built twice is
+    // built the same way.
+    assert!(
+        closing.line.ends_with("; it touched src/a.rs, src/b.rs"),
+        "{}",
+        closing.line
+    );
+}
+
+#[rstest]
+fn given_a_row_that_read_many_files_when_it_is_closed_then_the_line_names_a_few_and_counts_the_rest() {
+    let mut log = vec![for_task(user(1, "read everything"), "t1")];
+    let mut seq = 2;
+    for i in 0..12 {
+        log.push(for_task(
+            Entry::asked(
+                seq,
+                format!(
+                    r#"[{{"function":{{"name":"read","arguments":"{{\"path\":\"f{i:02}.txt\"}}"}}}}]"#
+                ),
+                "",
+            ),
+            "t1",
+        ));
+        log.push(for_task(Entry::answered(seq + 1, "c", &"y".repeat(400)), "t1"));
+        seq += 2;
+    }
+    log.push(for_task(Entry::new(seq, Role::Assistant, "twelve files"), "t1"));
+    let closing = closing(&log, 1, &budget(3, 100), &Meter::new()).expect("a row worth counting");
+    // Eight named, the rest counted: the line is a signpost back into the log,
+    // and a manifest of every file a long row read is the bytes a fold exists
+    // to stop carrying.
+    assert!(
+        closing
+            .line
+            .ends_with("f07.txt, +4 more"),
+        "{}",
+        closing.line
+    );
+    assert!(
+        !closing.line.contains("f11.txt"),
+        "the line is a signpost, not a manifest: {}",
+        closing.line
+    );
+}

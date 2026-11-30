@@ -421,6 +421,76 @@ pub fn closing(view: &[Entry], request: u64, budget: &Budget, meter: &Meter) -> 
 ///
 /// Written from the entries alone, so the same row always folds to the same
 /// bytes and a request built twice is a request the prefix cache has seen.
+/// The paths a row's working was about, as the line names them.
+///
+/// A folded row leaves its conclusion on the wire and its rounds in the log, so
+/// the row after it cannot see what it read -- and the cheapest thing that
+/// answers "what did that row touch" is the list itself. Paths and not
+/// contents: a path is a few dozen bytes, and reading the file is the decision
+/// the next row is entitled to make for itself.
+///
+/// Sorted and deduplicated, because the line is written from the entries alone
+/// and a request built twice has to be the request the prefix cache has seen.
+const NAMED: usize = 8;
+
+fn touched(fold: &[&Entry]) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    for entry in fold {
+        let Some(calls) = entry.calls.as_deref() else {
+            continue;
+        };
+        let Ok(calls) = serde_json::from_str::<serde_json::Value>(calls) else {
+            continue;
+        };
+        // Called and answered both carry the arguments: a call carries them
+        // under `function`, and the shape is walked rather than assumed so a
+        // tool that names its file differently is not silently dropped.
+        collect_paths(&calls, &mut paths);
+    }
+    paths.sort_unstable();
+    paths.dedup();
+    let extra = paths.len().saturating_sub(NAMED);
+    paths.truncate(NAMED);
+    if extra > 0 {
+        paths.push(format!("+{extra} more"));
+    }
+    paths
+}
+
+fn collect_paths(value: &serde_json::Value, into: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, held) in map {
+                match (key.as_str(), held) {
+                    ("path" | "file", serde_json::Value::String(path)) => {
+                        into.push(path.clone());
+                    }
+                    // A tool's arguments are a JSON string inside the JSON, so
+                    // the shape is two deep and not one.
+                    (_, serde_json::Value::String(inner))
+                        if inner.starts_with('{') || inner.starts_with('[') =>
+                    {
+                        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(inner) {
+                            collect_paths(&parsed, into);
+                        }
+                    }
+                    // A file's contents are the one thing this must never copy
+                    // into the line: it is the bytes the fold exists to stop
+                    // carrying.
+                    ("content" | "text" | "old" | "new", _) => {}
+                    _ => collect_paths(held, into),
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                collect_paths(item, into);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn counted(fold: &[&Entry]) -> String {
     let rounds = fold.iter().filter(|e| e.role == Role::Assistant).count();
     // One result per call that ran, which is the count the human's report shows
@@ -443,6 +513,11 @@ fn counted(fold: &[&Entry]) -> String {
     said.push_str(&format!(
         "{bytes} bytes of output] this task's working, kept in the log"
     ));
+    let paths = touched(fold);
+    if !paths.is_empty() {
+        said.push_str("; it touched ");
+        said.push_str(&paths.join(", "));
+    }
     said
 }
 
