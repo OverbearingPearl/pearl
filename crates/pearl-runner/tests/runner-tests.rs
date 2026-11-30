@@ -736,7 +736,13 @@ impl Provider for WillNotTakeMore {
                     kind: "function".into(),
                     function: Function {
                         name: "read".into(),
-                        arguments: r#"{"path":"log.txt"}"#.into(),
+                        // A different window each round: the same file read
+                        // again is answered with a line, and this story is
+                        // about a conversation that grows.
+                        arguments: format!(
+                            r#"{{"path":"log.txt","offset":{},"limit":10}}"#,
+                            n + 1
+                        ),
                     },
                 }],
                 usage: Default::default(),

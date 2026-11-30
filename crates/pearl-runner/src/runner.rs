@@ -718,6 +718,17 @@ impl<P: Provider + Sync> Runner<P> {
         let specs = self.all_specs();
 
         let mut rounds = 0;
+        // How many rounds in a row have asked for exactly one read. A run of
+        // them is a task reading instead of working, and the loop says so in
+        // the round's own answer rather than letting it stay silent.
+        let mut single_reads = 0usize;
+        // A read the model already made: the arguments, how many tool answers
+        // the conversation held when it was answered, the round, and the text.
+        // The count is what makes the answer findable again after a fold: the
+        // messages are rebuilt and renumbered, the number of tool answers is
+        // not.
+        let mut reads: std::collections::HashMap<String, (usize, usize, String)> =
+            std::collections::HashMap::new();
         // One correction per task. An endpoint that refuses the retry too is
         // refusing something else, and looping would spend the human's money
         // finding that out.
@@ -951,26 +962,121 @@ impl<P: Provider + Sync> Runner<P> {
                         // question, and the reason a cancel reaches inside a
                         // command rather than waiting for the round to end.
                         tools.for_row(self.queue.clone(), id);
-                        for call in &completion.tool_calls {
-                            if call.function.name == FANOUT {
-                                continue;
+                        let root = tools.root().to_path_buf();
+                        // The calls of this round, in the order the model asked
+                        // for them. Only the readings are gathered into a list
+                        // that may be answered at once: a write and a command
+                        // are a sequence, and answering them in a different
+                        // order would be a different workspace.
+                        let asked: Vec<(usize, Value)> = completion
+                            .tool_calls
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, call)| call.function.name != FANOUT)
+                            .filter(|(_, call)| call.function.name != ASK)
+                            .map(|(at, call)| {
+                                (
+                                    at,
+                                    serde_json::from_str(&call.function.arguments)
+                                        .unwrap_or(Value::Null),
+                                )
+                            })
+                            .collect();
+                        for (at, args) in &asked {
+                            let call = &completion.tool_calls[*at];
+                            let _ = self.queue.note(id, act(&call.function.name, args, Some(&root)));
+                        }
+                        // Three reads in one message are the round the ground
+                        // asks for; one read is a round that re-sends the whole
+                        // conversation to learn one file. The count is what the
+                        // loop says out loud once it has seen four in a row.
+                        let one_read = asked.len() == 1
+                            && matches!(
+                                completion.tool_calls[asked[0].0].function.name.as_str(),
+                                "read" | "search"
+                            );
+                        single_reads = if one_read { single_reads + 1 } else { 0 };
+                        let readings = asked.len() > 1
+                            && asked.iter().all(|(at, _)| {
+                                matches!(
+                                    completion.tool_calls[*at].function.name.as_str(),
+                                    "read" | "search"
+                                )
+                            });
+                        let mut outputs: Vec<pearl_tools::ToolOutput> =
+                            Vec::with_capacity(asked.len());
+                        if readings {
+                            // A read changes nothing, so the round's readings
+                            // do not depend on each other: asking them together
+                            // is one wait instead of three. Their answers are
+                            // kept in the order they were asked for.
+                            let futures = asked.iter().map(|(at, args)| {
+                                let call = &completion.tool_calls[*at];
+                                tools.inspect(&call.function.name, args.clone())
+                            });
+                            for output in futures::future::join_all(futures).await {
+                                outputs.push(
+                                    output.unwrap_or_else(|| {
+                                        pearl_tools::ToolOutput::err("not a reading tool")
+                                    }),
+                                );
                             }
-                            if call.function.name == ASK {
-                                continue;
+                        } else {
+                            for (at, args) in &asked {
+                                let call = &completion.tool_calls[*at];
+                                outputs.push(tools.call(&call.function.name, args.clone()).await);
                             }
-                            let args: Value = serde_json::from_str(&call.function.arguments)
-                                .unwrap_or(Value::Null);
-                            let _ = self
-                                .queue
-                                .note(id, act(&call.function.name, &args, Some(tools.root())));
-                            let output = tools.call(&call.function.name, args).await;
+                        }
+                        for ((at, _), mut output) in asked.iter().zip(outputs) {
+                            let call = &completion.tool_calls[*at];
                             if let Some(notice) = output.notice.clone() {
                                 let _ = self.queue.notice(id, rounds, notice);
                             }
-                            self.store
-                                .append_answered(call.id.clone(), output.content.clone())?;
-                            messages
-                                .push(ChatMessage::tool_result(call.id.clone(), output.content));
+                            // A file read twice, unchanged, is the same text
+                            // paid for twice. Said as a line when the first
+                            // copy is still in the window: once it has been
+                            // folded away, the model would be told to look at
+                            // text it can no longer see.
+                            if call.function.name == "read" {
+                                let held = messages
+                                    .iter()
+                                    .filter(|m| m.tool_call_id.is_some())
+                                    .count();
+                                match reads.get(&call.function.arguments) {
+                                    Some((at, round, body))
+                                        if *body == output.content
+                                            && held.saturating_sub(*at) <= KEEP_RESULTS =>
+                                    {
+                                        output.content = format!(
+                                            "[unchanged since round {round}: the file has not \
+                                             changed, and the text you read then is above]"
+                                        );
+                                    }
+                                    _ => {
+                                        reads.insert(
+                                            call.function.arguments.clone(),
+                                            (held, rounds, output.content.clone()),
+                                        );
+                                    }
+                                }
+                            }
+                            // The log keeps the answer as the tool gave it:
+                            // the round number is the loop talking, not the
+                            // tool, and a replay must not inherit it.
+                            self.store.append_answered(call.id.clone(), output.content.clone())?;
+                            let mut said = output.content;
+                            if one_read && single_reads >= 4 {
+                                said.push_str(
+                                    "\n[the loop: this is the fourth round in a row that asked \
+                                     for one read; the reads you already know you need belong in \
+                                     one message]",
+                                );
+                            }
+                            said.push_str(&format!(
+                                "\n[round {rounds} of {}]",
+                                self.settings.rounds()
+                            ));
+                            messages.push(ChatMessage::tool_result(call.id.clone(), said));
                         }
                         // The round's line is one round-trip: the model's wait
                         // and the tools it asked for.
@@ -985,7 +1091,10 @@ impl<P: Provider + Sync> Runner<P> {
                     let _ = self.queue.note(id, "fanning out");
                     let text = self.fanout(id, &call.function.arguments).await;
                     self.store.append_answered(call.id.clone(), text.clone())?;
-                    messages.push(ChatMessage::tool_result(call.id.clone(), text));
+                    messages.push(ChatMessage::tool_result(
+                        call.id.clone(),
+                        format!("{text}\n[round {rounds} of {}]", self.settings.rounds()),
+                    ));
                 }
                 continue;
             }

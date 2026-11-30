@@ -1,0 +1,172 @@
+//! Stories for what a round tells the model about the round: which one it is,
+//! that the last four each asked for one read, that the same file read twice
+//! is one read, and that two readings asked for together are answered
+//! together.
+
+use pearl_core::{NodeState, Queue, Settings};
+use pearl_log::Store;
+use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
+use pearl_runner::{Policy, Runner};
+use rstest::rstest;
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tempfile::TempDir;
+
+/// A provider that reads a plan of tool calls, one round at a time, and
+/// answers when the plan runs out. Every request it was asked is kept, so a
+/// story can read what the model would have read.
+struct Plan {
+    asked: Arc<Mutex<Vec<CompletionRequest>>>,
+    round: AtomicUsize,
+    plan: Vec<Vec<(&'static str, &'static str)>>,
+}
+
+impl Plan {
+    fn new(plan: Vec<Vec<(&'static str, &'static str)>>) -> Self {
+        Self {
+            asked: Arc::new(Mutex::new(Vec::new())),
+            round: AtomicUsize::new(0),
+            plan,
+        }
+    }
+}
+
+impl Provider for Plan {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        self.asked.lock().unwrap().push(request);
+        let n = self.round.fetch_add(1, Ordering::SeqCst);
+        let Some(calls) = self.plan.get(n) else {
+            return Ok(Completion::text("answered", "mock"));
+        };
+        let tool_calls = calls
+            .iter()
+            .enumerate()
+            .map(|(i, (name, args))| ToolCall {
+                id: format!("c{n}_{i}"),
+                kind: "function".into(),
+                function: Function {
+                    name: (*name).into(),
+                    arguments: (*args).into(),
+                },
+            })
+            .collect();
+        Ok(Completion {
+            content: String::new(),
+            reasoning: None,
+            model: "mock".into(),
+            tool_calls,
+            usage: Default::default(),
+        })
+    }
+}
+
+fn answers(request: &CompletionRequest) -> Vec<String> {
+    request
+        .messages
+        .iter()
+        .filter(|m| m.role == pearl_provider::Role::Tool)
+        .map(|m| m.content.clone())
+        .collect()
+}
+
+fn setup(dir: &TempDir, plan: Plan) -> Runner<Plan> {
+    std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
+    std::fs::write(dir.path().join("b.txt"), "bravo\n").unwrap();
+    std::fs::write(dir.path().join("c.txt"), "charlie\n").unwrap();
+    std::fs::write(dir.path().join("d.txt"), "delta\n").unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    Runner::new(Queue::new(), plan, store, "mock")
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::WorkspaceWrite)
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_round_that_ran_a_tool_when_the_next_is_asked_then_the_answer_names_the_round() {
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![vec![("read", r#"{"path":"a.txt"}"#)]]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("read it");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    let want = format!("[round 1 of {}]", Settings::new("mock").rounds());
+    let last = answers(&asked[1]).pop().expect("a tool answer");
+    assert!(
+        last.ends_with(&want),
+        "the answer does not say which round it was: {last}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_four_rounds_in_a_row_that_each_asked_for_one_read_when_the_next_is_asked_then_the_loop_says_so()
+ {
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("read", r#"{"path":"a.txt"}"#)],
+        vec![("read", r#"{"path":"b.txt"}"#)],
+        vec![("read", r#"{"path":"c.txt"}"#)],
+        vec![("read", r#"{"path":"d.txt"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("read four files");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    let last = answers(&asked[4]).pop().expect("a tool answer");
+    assert!(
+        last.contains("fourth round in a row"),
+        "four single reads in a row went unremarked: {last}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_round_that_asked_for_two_reads_when_they_are_answered_then_both_are_there_in_order()
+{
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![vec![
+        ("read", r#"{"path":"a.txt"}"#),
+        ("read", r#"{"path":"b.txt"}"#),
+    ]]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("read two files");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    let got = answers(&asked[1]);
+    assert_eq!(got.len(), 2, "one of the two readings is missing: {got:?}");
+    assert!(got[0].contains("alpha"), "the first answer is not a's: {got:?}");
+    assert!(got[1].contains("bravo"), "the second answer is not b's: {got:?}");
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_the_same_file_read_twice_when_nothing_changed_then_the_second_answer_says_so() {
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("read", r#"{"path":"a.txt"}"#)],
+        vec![("read", r#"{"path":"a.txt"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("read it twice");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    let got = answers(&asked[2]);
+    assert_eq!(got.len(), 2, "the second read is missing: {got:?}");
+    assert!(
+        got[1].starts_with("[unchanged since round 1"),
+        "the same words were paid for twice: {}",
+        got[1]
+    );
+}

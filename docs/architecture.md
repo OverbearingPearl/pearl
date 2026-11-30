@@ -1252,7 +1252,12 @@ time (ADR 15), and what each one found returns as the tool result, so the parent
 reads its children's answers in the same round. A
 child settles as a queue event, and the parent finishes only when every child has
 settled — the nesting invariant. The human keeps one focus while the children
-run. A child works with the hands its parent has: its copy keeps two children
+run. A child opens with the ground for its own copy -- where it works, what the
+policy allows there, and the rule that the reads it already knows it needs
+belong in one message -- said without the `subagent` tool it does not have
+(`crates/pearl-runner/src/ground.rs`). It was born without any of it before,
+which made the task that re-read the most the one nobody had told. A child works
+with the hands its parent has: its copy keeps two children
 from colliding, and what it changed lands in the trunk as one op when it
 settles — every path in one entry of the ledger, so one undo takes the landing
 back whole. A file the trunk moved on from since the child started refuses the
