@@ -9,7 +9,7 @@
 use crate::spawn::{Spawned, SubagentPool};
 use crate::summary::ModelSummary;
 use crate::tools::ToolRegistry;
-use pearl_core::{Gauge, NodeState, Queue, Settings, TaskId};
+use pearl_core::{Event, Gauge, NodeState, Queue, Scheduler, Settings, TaskId};
 use pearl_log::{Budget, Entry, Meter, Role as EntryRole, Store, StoreError};
 use pearl_provider::wire::{Width, refusal_width};
 use pearl_provider::{
@@ -639,6 +639,16 @@ impl<P: Provider + Sync> Runner<P> {
                 self.queue.hold(id, "")?;
                 return Ok(Some(id));
             }
+            // What the human said while the last round was running lands here,
+            // at the boundary between rounds and never mid-token: the round is
+            // over, so a correction reaches the model before the next request
+            // instead of waiting for the task to be resumed -- which for most
+            // tasks never happens. A task the human has corrected is a task
+            // with a direction, and a direction that arrives after the answer
+            // is not a correction at all.
+            for text in self.read_steering(id)? {
+                messages.push(ChatMessage::new(Role::User, text));
+            }
             // The clock starts before the fold and before any retry, because
             // it is the human's wait that the line reports, not the length of
             // the call that finally answered.
@@ -878,6 +888,25 @@ impl<P: Provider + Sync> Runner<P> {
                 _ => return String::from("ask: the task ended before the question was answered"),
             }
         }
+    }
+
+    /// Move what the human said while the task worked into the conversation.
+    ///
+    /// The scheduler decides where the boundary is; this only carries out what
+    /// it drained. Each drained message is written to the log in the human's
+    /// name and handed back for the wire, in that order, so a resumed task
+    /// reads it from the record rather than being told it twice. A task whose
+    /// state has moved on drains nothing: the words stay on the row for
+    /// whoever picks the work up next.
+    fn read_steering(&mut self, id: TaskId) -> Result<Vec<String>, RunnerError> {
+        let mut read = Vec::new();
+        for event in Scheduler::new().at_boundary(&mut self.queue, id) {
+            if let Event::SteeringInjected { text, .. } = event {
+                self.store.append(EntryRole::User, text.clone())?;
+                read.push(text);
+            }
+        }
+        Ok(read)
     }
 
     /// Whether the human has taken this task away from the runner.

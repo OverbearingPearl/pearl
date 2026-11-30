@@ -297,3 +297,175 @@ async fn given_a_file_edit_when_reverted_then_the_original_returns() {
         "changed"
     );
 }
+
+// --- the correction arrives at the boundary, not only at the start ----------
+
+use pearl_core::TaskId;
+use std::sync::Mutex;
+
+/// A provider that corrects the task while a round is being answered, which is
+/// the moment the human is really in: `s` on a row that is running. The words
+/// have nowhere to go mid-token, so the next boundary is the only place they
+/// can be read -- and the story says they are read there, not left for a resume
+/// that most tasks never get.
+struct CorrectedWhileAsking {
+    calls: AtomicUsize,
+    queue: Queue,
+    id: TaskId,
+    /// What the second round was handed: the record can hold a correction the
+    /// wire never carried, and it is the wire the model reads.
+    seen: Mutex<Vec<String>>,
+}
+
+impl Provider for CorrectedWhileAsking {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        if n == 0 {
+            // The human, mid-round. Steering a running task is legal, and it
+            // used to be a promise kept only if the task were resumed.
+            self.queue.steer(self.id, "use serde instead").unwrap();
+            Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "call_1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "write".into(),
+                        arguments: r#"{"path":"a.txt","content":"hello"}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            })
+        } else {
+            *self.seen.lock().unwrap() =
+                request.messages.iter().map(|m| m.content.clone()).collect();
+            Ok(Completion {
+                content: "finished".into(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![],
+                usage: Default::default(),
+            })
+        }
+    }
+}
+
+#[tokio::test]
+async fn given_a_correction_while_a_round_runs_when_the_next_round_asks_then_the_wire_carries_it() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let queue = Queue::new();
+    let (id, _) = queue.append("parse the config");
+    let provider = CorrectedWhileAsking {
+        calls: AtomicUsize::new(0),
+        queue: queue.clone(),
+        id,
+        seen: Mutex::new(Vec::new()),
+    };
+    let mut a = Runner::new(queue, provider, store, "mock")
+        .with_tools(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+    a.run().await.unwrap();
+
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+    let seen = a.provider().seen.lock().unwrap().clone();
+    assert!(
+        seen.iter().any(|m| m == "use serde instead"),
+        "the correction never reached the next request: {seen:?}"
+    );
+    // Taken off the row and written down once, so a resumed task reads it from
+    // the record instead of being told it twice.
+    assert!(a.queue.get(id).unwrap().steering.is_empty());
+    let entries = a.log().read().unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|e| e.content == "use serde instead")
+            .count(),
+        1
+    );
+}
+
+/// A provider that asks the human one question, then answers. The second round
+/// is where the answer has to be, because that is what the tool result told the
+/// model to expect.
+struct AsksFirst {
+    calls: AtomicUsize,
+    seen: Mutex<Vec<String>>,
+}
+
+impl Provider for AsksFirst {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        if n == 0 {
+            Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "call_1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "ask".into(),
+                        arguments: r#"{"question":"which serialiser?"}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            })
+        } else {
+            *self.seen.lock().unwrap() =
+                request.messages.iter().map(|m| m.content.clone()).collect();
+            Ok(Completion {
+                content: "finished".into(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![],
+                usage: Default::default(),
+            })
+        }
+    }
+}
+
+#[tokio::test]
+async fn given_a_question_when_the_human_answers_then_that_answer_is_the_message_they_were_promised(
+) {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let queue = Queue::new();
+    let (id, _) = queue.append("pick a serialiser");
+    let theirs = queue.clone();
+    let mut a = Runner::new(
+        queue,
+        AsksFirst {
+            calls: AtomicUsize::new(0),
+            seen: Mutex::new(Vec::new()),
+        },
+        store,
+        "mock",
+    );
+    // The human is the only one who can end the wait, and the queue is shared,
+    // so the answer lands while the loop is inside it -- exactly as it does
+    // from the surface.
+    let answering = async move {
+        loop {
+            if theirs.get(id).map(|n| n.state) == Some(NodeState::AwaitingInput) {
+                theirs.answer(id, "use serde").unwrap();
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    let (ran, ()) = tokio::join!(a.run(), answering);
+    ran.unwrap();
+
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+    let seen = a.provider().seen.lock().unwrap().clone();
+    // The tool result told the model the answer would be the next message. A
+    // model told to look for a message that never comes answers from a guess
+    // and never says so.
+    assert!(
+        seen.iter().any(|m| m == "use serde"),
+        "the answer the model was promised never arrived: {seen:?}"
+    );
+}
