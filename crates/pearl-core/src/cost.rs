@@ -230,7 +230,7 @@ impl From<Cost> for Bill {
 
 /// Tokens with a `k` once they are worth one, so a five-figure count does not
 /// push the title off the screen.
-fn tokens(n: u32) -> String {
+pub fn tokens(n: u32) -> String {
     if n >= ROUNDS_TO_A_MILLION {
         million(n)
     } else if n >= 1000 {

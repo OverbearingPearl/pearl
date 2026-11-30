@@ -792,6 +792,16 @@ reading a report after the work stopped can see why the answer quotes its last
 round and not its first. The line outlives the activity note, which the answer
 replaces -- an answer shaped by a fold is not the whole record without it.
 
+A fold says what the window did to the task; the spend notice says what the task
+did to the window. A row that has paid a whole window upstream without settling
+carries `spend: 1.2k up over 2 rounds -- 1 whole window paid on one row; if it
+holds more than one acceptance, split it (a adds a row)` -- once per window
+crossing, not once per round, because a row in its fortieth round does not need
+the same sentence forty times. The total is the provider's own count, the line
+to act on is the window the human set, and the remedy named is the key that
+adds a row beside the one in hand: a row that spent a window was most likely
+several rows' worth of work standing in one place.
+
 ### A finished row is a line
 
 The window fold fires when the window is nearly full, which is late: a row's

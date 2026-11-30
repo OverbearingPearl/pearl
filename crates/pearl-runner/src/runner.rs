@@ -173,6 +173,10 @@ pub struct Runner<P: Provider> {
     /// line moves in steps, and the human is told once each time it moves --
     /// not once per round, which would bury the report in the same sentence.
     stubbed: std::cell::Cell<usize>,
+    /// How many whole windows each row has been told it paid. The notice is
+    /// a fact about the row's spend, said once per window rather than once
+    /// per round, so a long row carries the fact without burying its report.
+    spend_told: std::collections::HashMap<TaskId, u32>,
 }
 
 /// How many of the newest tool outputs a request carries whole. They are the
@@ -203,6 +207,7 @@ impl<P: Provider + Sync> Runner<P> {
             read_view: 0,
             ceiling: None,
             stubbed: std::cell::Cell::new(0),
+            spend_told: std::collections::HashMap::new(),
             meter: Meter::new(),
         }
     }
@@ -623,6 +628,7 @@ impl<P: Provider + Sync> Runner<P> {
         };
         self.queue.charge(id, bill);
         self.gauge.charge(cost);
+        self.tell_the_spend(id);
         // The same basis the view is weighed on, calls included: a meter
         // calibrated on the prose alone would learn a weight inflated by
         // everything it could not see, and then count the calls twice.
@@ -638,6 +644,44 @@ impl<P: Provider + Sync> Runner<P> {
                 .chain(calls.iter().map(|c| c.as_str())),
         );
         self.meter.observe(estimated, billed);
+    }
+
+    /// Tell the human what a row has paid, once per whole window.
+    ///
+    /// The window is the number the human set for a conversation. A row that
+    /// has sent more than that without settling is a row paid for twice over
+    /// -- every round re-reads what came before -- and the report already
+    /// carries the bill of each round; what it does not say is that the total
+    /// has crossed the line a person can act on. The notice is the fact (the
+    /// spend, the rounds) and the key that adds a row, said once per window
+    /// so the row carries the fact without burying its report in it.
+    fn tell_the_spend(&mut self, id: TaskId) {
+        let window = u64::from(self.settings.window());
+        if window == 0 {
+            return;
+        }
+        let Some(node) = self.queue.get(id) else {
+            return;
+        };
+        let paid = u64::from(node.cost.up);
+        let rounds = node.cost.rounds;
+        let windows = (paid / window) as u32;
+        let told = self.spend_told.get(&id).copied().unwrap_or(0);
+        if windows == 0 || windows <= told {
+            return;
+        }
+        self.spend_told.insert(id, windows);
+        let _ = self.queue.notice(
+            id,
+            rounds as usize,
+            format!(
+                "spend: {} up over {rounds} rounds -- {} whole window{} paid on one row; \
+                 if it holds more than one acceptance, split it (a adds a row)",
+                pearl_core::tokens(node.cost.up),
+                windows,
+                if windows == 1 { "" } else { "s" },
+            ),
+        );
     }
 
     /// Run one task to completion: dispatch, ask the model, execute any tool
