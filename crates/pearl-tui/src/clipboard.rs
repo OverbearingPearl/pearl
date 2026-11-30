@@ -38,7 +38,7 @@ pub fn osc52(text: &str) -> String {
 /// Hand the text over, and say what happened.
 pub fn deliver(text: &str) -> Delivery {
     if blind() {
-        return std::fs::write(&store_path(), text)
+        return std::fs::write(store_path(), text)
             .map(|_| Delivery::Filed(store_path()))
             .unwrap_or(Delivery::Copied);
     }
@@ -48,7 +48,7 @@ pub fn deliver(text: &str) -> Delivery {
         .and_then(|_| out.flush())
         .is_err()
     {
-        return std::fs::write(&store_path(), text)
+        return std::fs::write(store_path(), text)
             .map(|_| Delivery::Filed(store_path()))
             .unwrap_or(Delivery::Copied);
     }

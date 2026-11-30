@@ -1299,3 +1299,47 @@ fn given_the_row_when_its_keys_are_offered_then_each_one_carries_the_group_the_s
         );
     }
 }
+
+#[rstest]
+fn given_the_verbs_when_the_keys_are_offered_then_the_moves_are_offered_under_the_names_the_log_counts() {
+    // `pearl --usage` reads the log, and the log counts `M-1`; the help screen
+    // writes `Alt+1` for the same key. One table, both spellings, so a key can
+    // never be offered in one and missing from the other.
+    let offered = pearl_tui::offered_keys(pearl_core::Keys::Plain, true);
+    for name in ["M-1", "M-2", "M-3"] {
+        assert!(
+            offered.iter().any(|(group, key)| *group == "work" && key == name),
+            "{name} is not offered: {offered:?}"
+        );
+    }
+}
+
+#[rstest]
+#[case::plain(Keys::Plain, "Alt+1|2|3")]
+#[case::vim(Keys::Vim, "M-1|M-2|M-3")]
+#[case::emacs(Keys::Emacs, "M-1|M-2|M-3")]
+fn given_a_style_when_the_help_is_read_then_the_moves_row_is_spelled_the_way_that_hand_reads_meta(
+    #[case] style: Keys,
+    #[case] spelled: &str,
+) {
+    // The help and the report have to agree about a key, and the two editors
+    // write meta as `M-` while a plain keyboard has no such key written on it.
+    // One code all the same: what is pressed does not change with the spelling.
+    let app = reading_app(style);
+    let row = app
+        .help_groups()
+        .into_iter()
+        .flat_map(|(_, _, rows)| rows)
+        .find(|row| row.keys == spelled)
+        .unwrap_or_else(|| panic!("the help does not name {spelled}"));
+    assert!(
+        row.en.contains("line you send from"),
+        "the row does not say where the move lands: {}",
+        row.en
+    );
+    assert!(
+        row.zh.contains("待发送"),
+        "the row says nothing in Chinese: {}",
+        row.zh
+    );
+}

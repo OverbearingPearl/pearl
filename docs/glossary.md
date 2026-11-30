@@ -95,6 +95,17 @@ nothing, because there are no words to keep and no row to come back to. A
 question waiting for an answer is the one line that stays: the line is the
 whole of the question, so a draft holding it is a draft with something in it.
 
+### Move
+
+One of up to three next steps a model offers at the end of its answer, in the
+fenced `next` block the ground asks for: its answer is the words without that
+block, its moves are the block's lines with their markers taken off. `M-1`,
+`M-2`, `M-3` -- a digit under `Alt`; the bare digit is the layout -- puts that
+sentence in the line the human sends from, which is the whole of the offer:
+taking a move is not sending it, and `⏎`, the editor's keys and `Esc` are still
+the human's. An answer with no block is an answer, and a move nobody offers
+costs a notice, not a broken key.
+
 ### Request
 
 A task not yet placed: a title, a `Form` (`Task` or `Steering`), and an optional

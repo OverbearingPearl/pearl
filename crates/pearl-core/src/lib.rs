@@ -12,6 +12,7 @@ pub mod dialect;
 pub mod event;
 pub mod gauge;
 pub mod id;
+pub mod next;
 pub mod node;
 pub mod queue;
 pub mod scheduler;

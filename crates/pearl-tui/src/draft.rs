@@ -76,15 +76,14 @@ pub fn place(
             rows.push((String::new(), 0));
             col_in_row = 0;
         }
-        if let Some((from, to)) = selection {
-            if i >= from && i < to {
+        if let Some((from, to)) = selection
+            && i >= from && i < to {
                 let row_at = rows.len() - 1;
                 match marked.last_mut() {
                     Some(run) if run.0 == row_at && run.2 == col_in_row => run.2 += 1,
                     _ => marked.push((row_at, col_in_row, col_in_row + 1)),
                 }
             }
-        }
         let row = rows.last_mut().expect("a row is always there");
         row.0.push(c);
         row.1 += cell;

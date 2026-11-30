@@ -251,7 +251,7 @@ pub fn run_with_save(
 /// The whole surface, with every bridge it can ask through: an answerer for
 /// side questions, an undo, a save, and the ledger of what a task touched.
 pub fn run_with_files(
-    mut app: &mut App,
+    app: &mut App,
     mut answer: impl FnMut(&str) -> Result<String, String>,
     mut undo: impl FnMut() -> Result<String, String>,
     mut save: impl FnMut() -> Result<String, String>,
@@ -259,7 +259,7 @@ pub fn run_with_files(
 ) -> io::Result<()> {
     let nothing = |_: &App| {};
     run_with_usage(
-        &mut app,
+        app,
         &mut answer,
         &mut undo,
         &mut save,
@@ -272,7 +272,7 @@ pub fn run_with_files(
 /// run pressed. Written here because this is the one place that still
 /// holds the app after the loop has finished.
 pub fn run_with_usage(
-    mut app: &mut App,
+    app: &mut App,
     mut answer: impl FnMut(&str) -> Result<String, String>,
     mut undo: impl FnMut() -> Result<String, String>,
     mut save: impl FnMut() -> Result<String, String>,
@@ -293,7 +293,7 @@ pub fn run_with_usage(
     let mut log = event_log();
     let result = event_loop(
         &mut terminal,
-        &mut app,
+        app,
         &mut log,
         &mut answer,
         &mut undo,
@@ -303,7 +303,7 @@ pub fn run_with_usage(
     disable_raw_mode()?;
     restore(terminal.backend_mut(), asked);
     terminal.show_cursor()?;
-    done(&app);
+    done(app);
     result
 }
 
@@ -997,8 +997,8 @@ fn event_loop(
             app.read_at = 0;
         }
         // Settle an asking aside through the answerer; the surface shows it.
-        if let Some(aside) = &mut app.aside {
-            if aside.state == pearl_core::AsideState::Asking {
+        if let Some(aside) = &mut app.aside
+            && aside.state == pearl_core::AsideState::Asking {
                 let question = aside.question.clone();
                 match answer(&question) {
                     Ok(text) => {
@@ -1009,7 +1009,6 @@ fn event_loop(
                     }
                 }
             }
-        }
     }
     Ok(())
 }

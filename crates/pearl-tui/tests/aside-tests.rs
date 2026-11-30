@@ -79,3 +79,24 @@ fn given_an_aside_when_escape_then_it_is_dismissed(mut surface: App) {
     assert!(surface.aside.is_none());
     assert!(surface.aside_line().is_none());
 }
+
+#[rstest]
+fn given_an_aside_answered_with_a_block_of_moves_when_the_line_is_read_then_only_the_words_are_shown(
+    mut surface: App,
+) {
+    // A side question is asked with the same ground as a task, so the model
+    // may end it with the moves' block -- but a side question has no queue
+    // entry, no report and no keys, so a fence there is something to read.
+    surface.handle_key(key(KeyCode::Char('/')));
+    type_text(&mut surface, "why?");
+    surface
+        .aside
+        .as_mut()
+        .unwrap()
+        .answer("because it moved\n\n```next\n1. read the borrow\n2. run it\n```")
+        .unwrap();
+    let line = surface.aside_line().unwrap();
+    assert!(line.contains("because it moved"));
+    assert!(!line.contains("```"), "the block was shown as a fence: {line}");
+    assert!(!line.contains("read the borrow"), "unpressable moves were shown: {line}");
+}

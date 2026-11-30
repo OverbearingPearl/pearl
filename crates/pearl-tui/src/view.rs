@@ -6,7 +6,7 @@
 
 use crate::app::{App, Panes};
 use crate::style;
-use pearl_core::{Bill, NodeState, Queue};
+use pearl_core::{Bill, Keys, NodeState, Queue};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -78,6 +78,39 @@ pub fn wrap(text: &str, cols: usize) -> Vec<String> {
 /// The work yields first -- `…` says it did -- because the bill is the reason
 /// the line is printed at all, and a round whose note ate the numbers says it
 /// was expensive without saying how.
+/// One move and the key that takes it.
+///
+/// The key is written where the eye looks for a beginning, and the sentence
+/// wraps under itself rather than under the key: a move is read as one thing to
+/// do, and a second line that starts at the margin reads as a second move.
+fn move_rows(number: usize, said: &str, width: usize, dim: Style, keys: Keys) -> Vec<Line<'static>> {
+    let lead = format!("{}{number}  ", key_name(keys));
+    let hang = crate::fit::width_of(&lead);
+    let room = width.saturating_sub(hang).max(1);
+    wrap(said, room)
+        .into_iter()
+        .enumerate()
+        .map(|(i, line)| {
+            let pad = match i {
+                0 => lead.clone(),
+                _ => " ".repeat(hang),
+            };
+            Line::styled(format!("{pad}{line}"), dim)
+        })
+        .collect()
+}
+
+/// What the surface calls the modifier on the glass: `M-` where the human chose
+/// an editor that writes meta that way, `Alt-` where they chose the plain
+/// keyboard, whose own keys say `Alt`. The same key either way -- `Alt+1` and
+/// `M-1` are one code -- so this is spelling, not behaviour.
+pub fn key_name(keys: Keys) -> &'static str {
+    match keys {
+        Keys::Vim | Keys::Emacs => "M-",
+        Keys::Plain => "Alt-",
+    }
+}
+
 fn bill_line(number: usize, paid: &Bill, width: usize) -> String {
     /// The least daylight between the work and its bill. Part of the chrome,
     /// not of the slack: a note long enough to fill its room used to end
@@ -226,6 +259,10 @@ pub fn report_lines(app: &App, width: usize) -> std::sync::Arc<Vec<Line<'static>
         let mut digest = 0xcbf2_9ce4_8422_2325;
         digest = fold(digest, &width.to_le_bytes());
         digest = fold(digest, &[u8::from(app.show_thinking)]);
+        // The moves are drawn on their keys, and the keys are spelled the way
+        // the human's editor spells meta: a style changed mid-run changes the
+        // rows, or the pane would keep `Alt-1` under an emacs hand.
+        digest = fold(digest, crate::view::key_name(app.settings.keys()).as_bytes());
         if let Some(n) = node {
             digest = fold(digest, n.title.as_bytes());
             digest = fold(digest, badge(n.state).as_bytes());
@@ -245,11 +282,10 @@ pub fn report_lines(app: &App, width: usize) -> std::sync::Arc<Vec<Line<'static>
             }
         }
         let laid = app.report.borrow();
-        if let Some(laid) = laid.as_ref() {
-            if laid.digest == digest {
+        if let Some(laid) = laid.as_ref()
+            && laid.digest == digest {
                 return std::sync::Arc::clone(&laid.lines);
             }
-        }
         let (lines, answer) = lay_out(app, node, width);
         let lines = std::sync::Arc::new(lines);
         drop(laid);
@@ -269,15 +305,21 @@ fn lay_out(
     width: usize,
 ) -> (Vec<Line<'static>>, Option<usize>) {
     let thought = node.and_then(|n| n.reasoning.clone());
-    let answer = match node {
-        Some(n) => n
-            .result
-            .clone()
-            .or_else(|| n.error.clone())
-            .or_else(|| n.activity.clone())
-            .unwrap_or_else(|| String::from("no report yet")),
-        None => String::from("no report yet"),
+    // The model's answer ends with the block naming its moves, and the block is
+    // not part of the answer: it is read out here, so the words are drawn as
+    // the model meant them and the moves are drawn as keys instead of as a code
+    // block nobody can press.
+    let (said, moves) = match node.and_then(|n| n.result.as_deref()) {
+        Some(result) => {
+            let (said, moves) = pearl_core::next::split(result);
+            (Some(said.to_string()), moves)
+        }
+        None => (None, Vec::new()),
     };
+    let answer = said
+        .or_else(|| node.and_then(|n| n.error.clone()))
+        .or_else(|| node.and_then(|n| n.activity.clone()))
+        .unwrap_or_else(|| String::from("no report yet"));
     // Thinking reads before the answer and dimmer than it: it is how the
     // answer was reached, not the answer, and the eye lands on the answer.
     let dim = style::dim();
@@ -295,8 +337,8 @@ fn lay_out(
     // What the environment did to this task: a write the sandbox refused, a
     // history folded to fit the window. Neither is the model's words, and an
     // answer shaped by them is not the whole record without them.
-    if let Some(n) = node {
-        if !n.notices.is_empty() {
+    if let Some(n) = node
+        && !n.notices.is_empty() {
             lines.push(Line::styled(String::from("noted"), dim));
             for notice in &n.notices {
                 // The bullet hangs two cells in, the way the round bills do, so
@@ -306,7 +348,6 @@ fn lay_out(
             }
             lines.push(Line::default());
         }
-    }
     let mut answer_at = lines.len();
     if let (Some(t), true) = (&thought, app.show_thinking) {
         lines.push(Line::styled(String::from("thinking"), dim));
@@ -339,6 +380,16 @@ fn lay_out(
     // A running task has no answer to rest on: its activity line is the news,
     // and the window keeps following the bottom until the task settles.
     let settled = node.is_some_and(|n| n.is_settled());
+    // The moves come after the answer because that is where the reading ends:
+    // the human finishes the words and the next thing on the page is what to do
+    // with them. Each one sits on its key, so the offer is visible before it
+    // is pressed. A task still running offers nothing -- no answer is written.
+    if settled && !moves.is_empty() {
+        lines.push(Line::default());
+        for (i, mv) in moves.iter().enumerate() {
+            lines.extend(move_rows(i + 1, mv, width, dim, app.settings.keys()));
+        }
+    }
     (lines, settled.then_some(answer_at))
 }
 
@@ -356,11 +407,10 @@ pub fn report_offset(app: &App, height: usize, len: usize) -> usize {
     // long answer opens in the middle of it. Following the task while it runs
     // still means the bottom, because there is no answer yet and the newest
     // line is the news.
-    if app.report_held() == 0 && !app.report_moved {
-        if let Some(answer) = report_answer(app) {
+    if app.report_held() == 0 && !app.report_moved
+        && let Some(answer) = report_answer(app) {
             return answer.min(room);
         }
-    }
     len.saturating_sub(app.report_held().min(room))
         .saturating_sub(height)
 }
@@ -652,8 +702,7 @@ fn render_list(app: &App, frame: &mut Frame, area: Rect) {
         .iter()
         .skip(start)
         .take(rows)
-        .enumerate()
-        .map(|(_, (id, text))| {
+        .map(|(id, text)| {
             let node = id.and_then(|id| queue.get(id));
             let style = match &node {
                 // Exactly one row is the cursor, and it is the only row drawn

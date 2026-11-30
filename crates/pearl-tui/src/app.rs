@@ -198,8 +198,11 @@ pub fn offered_keys(style: Keys, capable: bool) -> Vec<(&'static str, String)> {
     let mut offered: Vec<(&'static str, String)> = Vec::new();
     for verb in VERBS {
         let (group, _) = group_names(verb.group);
-        for key in verb.keys.split('|') {
-            offered.push((group, String::from(key.trim())));
+        // Through `counted`, because a verb's row is written for a hand too:
+        // `Alt+1|2|3` is the screen's way of saying the three keys the log
+        // counts as `M-1`, `M-2`, `M-3`, and `--usage` reads the log.
+        for name in counted(verb.keys) {
+            offered.push((group, name));
         }
     }
     // `?` is the row's too, though the table does not carry it: `tail_items`
@@ -220,6 +223,19 @@ pub fn offered_keys(style: Keys, capable: bool) -> Vec<(&'static str, String)> {
         offered.push(("look", String::from(arrow)));
     }
     offered
+}
+
+/// A verb's keys as the chosen keyboard spells them.
+///
+/// An editor's hand reads `M-`; a plain keyboard has no such key written on it
+/// and says `Alt`. It is one code either way, so this is only which letters the
+/// screen uses -- and the row must use the same ones the report does, or the
+/// help would teach a key the pane beside it spells differently.
+fn verb_keys(verb: &Verb, style: Keys) -> String {
+    match (style, verb.keys.starts_with("Alt+")) {
+        (Keys::Plain, _) | (_, false) => String::from(verb.keys),
+        (_, true) => counted(verb.keys).join("|"),
+    }
 }
 
 /// The names `named()` writes for the keys a rule spells the screen's way.
@@ -270,11 +286,10 @@ fn pieces(key: &str) -> Vec<String> {
         return key.chars().map(|c| c.to_string()).collect();
     }
     let mut chars = key.chars();
-    if let (Some(a), Some(b), None) = (chars.next(), chars.next(), chars.next()) {
-        if a == b && a.is_ascii_alphabetic() {
+    if let (Some(a), Some(b), None) = (chars.next(), chars.next(), chars.next())
+        && a == b && a.is_ascii_alphabetic() {
             return vec![a.to_string()];
         }
-    }
     vec![String::from(key)]
 }
 
@@ -407,6 +422,17 @@ const VERBS: &[Verb] = &[
         en: "the row names it for the row at hand: `c cancel` stops a live task and everything inside it, `c dissolve` takes a topic apart while none of its parts has run, `c drop` takes a finished row off the list",
         zh: "底行按当前那一行换词：`c cancel` 停掉还在的任务（含子任务），`c dissolve` 把还没跑过任何一部分的话题拆开，`c drop` 把已结束的那一行从列表去掉",
     },
+    // The moves are the answer's, not the row's: the report prints each one on
+    // its key directly under the words it belongs to, so the tail does not
+    // repeat them and a row with no answer yet offers nothing.
+    Verb {
+        group: "work",
+        keys: "Alt+1|2|3",
+        row: None,
+        tail: false,
+        en: "take a move the answer ended with: the sentence goes into the line you send from, where enter sends it, the editor's keys change it, and Esc drops it",
+        zh: "取答案结尾给出的下一步动作：这句话进入待发送的行，按 ⏎ 直接发送，按键编辑，按 Esc 放弃",
+    },
     Verb {
         group: "record",
         keys: "z",
@@ -420,8 +446,8 @@ const VERBS: &[Verb] = &[
         keys: "y",
         row: Some("y copy"),
         tail: false,
-        en: "copy the focused task to the system clipboard: its words, what the environment noted about it, and the answer, without the bills the report adds",
-        zh: "把当前任务复制到系统剪贴板：任务内容、环境提示和答案，不含报告里那些计量",
+        en: "copy the focused task to the system clipboard: its words, what the environment noted about it, and the answer, without the bills the report adds or the block that offered the moves",
+        zh: "把当前任务复制到系统剪贴板：任务内容、环境提示和答案，不含报告里那些计量，也不含给出下一步动作的那一块",
     },
     Verb {
         group: "ask",
@@ -676,16 +702,16 @@ fn named(key: KeyEvent) -> String {
         name.push_str("M-");
     }
     match key.code {
-        KeyCode::Char(' ') => name.push_str("␠"),
+        KeyCode::Char(' ') => name.push('␠'),
         KeyCode::Char(c) => name.push(c),
-        KeyCode::Enter => name.push_str("⏎"),
+        KeyCode::Enter => name.push('⏎'),
         KeyCode::Tab => name.push_str("Tab"),
-        KeyCode::Esc => name.push_str("␛"),
-        KeyCode::Backspace => name.push_str("⌫"),
-        KeyCode::Up => name.push_str("⇧"),
-        KeyCode::Down => name.push_str("⇩"),
-        KeyCode::Left => name.push_str("⇦"),
-        KeyCode::Right => name.push_str("⇨"),
+        KeyCode::Esc => name.push('␛'),
+        KeyCode::Backspace => name.push('⌫'),
+        KeyCode::Up => name.push('⇧'),
+        KeyCode::Down => name.push('⇩'),
+        KeyCode::Left => name.push('⇦'),
+        KeyCode::Right => name.push('⇨'),
         // The row and the help write `PgUp` because that is the word on the
         // key; the counter writes the same word, so a report cannot call one
         // key two names.
@@ -1384,6 +1410,16 @@ impl App {
             self.help_at = 0;
             return;
         }
+        // `M-1`..`M-3`: the moves the answer offered, put in the line the human
+        // sends from. Answered here rather than in `handle_normal_key` because
+        // the offer is the surface's own, like `C-c` and `Tab`: it means the
+        // same thing whether the human is reading the queue or half-way through
+        // a sentence, and a key that only worked from one of those would be a
+        // key nobody learns.
+        if let Some(n) = move_key(key) {
+            self.take_move(n);
+            return;
+        }
         match &mut self.mode {
             Mode::Input(input) if input.focused => self.handle_input_key(key),
             _ => self.handle_normal_key(key),
@@ -1406,9 +1442,12 @@ impl App {
         let qpage = self.queue_page.get() as isize;
         let rpage = self.report_page.get() as isize;
         match key.code {
-            KeyCode::Char('1') => return self.take_layout(Panes::Queue),
-            KeyCode::Char('2') => return self.take_layout(Panes::Report),
-            KeyCode::Char('3') => return self.take_layout(Panes::Split),
+            // Plain, these are the three panes; under Alt they are the three
+            // moves the answer ended with, which is a different question: the
+            // layout is where you look, a move is what you say next.
+            KeyCode::Char('1') if !alt => return self.take_layout(Panes::Queue),
+            KeyCode::Char('2') if !alt => return self.take_layout(Panes::Report),
+            KeyCode::Char('3') if !alt => return self.take_layout(Panes::Split),
             KeyCode::Down if !alt => return self.queue_line(1),
             KeyCode::Up if !alt => return self.queue_line(-1),
             KeyCode::Down if alt => return self.report_line(1),
@@ -2036,7 +2075,7 @@ impl App {
         }
         let text = input.draft.text();
         let caret = input.draft.caret();
-        let Some(mut open) = crate::completion::Completion::offer(&text, caret, &self.workspace)
+        let Some(mut open) = crate::completion::Completion::offer(text, caret, &self.workspace)
         else {
             return false;
         };
@@ -2155,6 +2194,119 @@ impl App {
         }
     }
 
+    /// The moves the focused task's answer ends with, in the order it named
+    /// them: what the report draws on `M-1`..`M-3`.
+    ///
+    /// Read from the answer each time rather than kept in a field beside it: a
+    /// second copy of the same three sentences would go stale the moment the
+    /// task it belongs to changed, and `pearl_core::next::split` is the one
+    /// reading of the block, for the drawing and for the key.
+    /// Whether the focused task has an answer of its own: what a move has to be
+    /// taken from, and what a refusal is worth saying about.
+    fn has_answer(&self) -> bool {
+        match self.queue.focus() {
+            Some(id) => self
+                .queue
+                .with_task(id, |node| node.and_then(|n| n.result.as_ref()).is_some()),
+            None => false,
+        }
+    }
+
+    pub fn next_moves(&self) -> Vec<String> {
+        let answer = self.queue.focus().and_then(|id| {
+            self.queue
+                .with_task(id, |node| node.and_then(|n| n.result.clone()))
+        });
+        match answer {
+            Some(answer) => pearl_core::next::split(&answer).1,
+            None => Vec::new(),
+        }
+    }
+
+    /// `M-<number>`: take the move the answer offered on that key into the line
+    /// the human sends from.
+    ///
+    /// It is appended rather than sent, because the human decides what to do
+    /// with it: `⏎` sends it as it stands, the keys of the editor edit it, and
+    /// `␛` drops the whole line. Taking a move is the offer accepted, not the
+    /// request made -- a key that sent would take the one decision the human
+    /// asked to keep.
+    fn take_move(&mut self, number: usize) {
+        // Spelled the way the human's own keyboard spells it: `M-3` under an
+        // editor, `Alt-3` on a plain keyboard, one key either way.
+        let key = format!("{}{number}", crate::view::key_name(self.settings.keys()));
+        let moves = self.next_moves();
+        let Some(said) = moves.get(number - 1).cloned() else {
+            self.notice = Some(match (moves.is_empty(), self.has_answer()) {
+                // A row with no answer yet is the ordinary case: the work has
+                // not finished, so there is nothing it could have offered.
+                (true, false) => format!(
+                    "nothing to take on {key}: the focused task has no answer yet"
+                ),
+                (true, true) => format!(
+                    "nothing to take on {key}: this answer ended without naming any moves"
+                ),
+                (false, _) => format!(
+                    "nothing on {key}: this answer named {} move{} ({})",
+                    moves.len(),
+                    if moves.len() == 1 { "" } else { "s" },
+                    (1..=moves.len())
+                        .map(|n| format!("{}{n}", crate::view::key_name(self.settings.keys())))
+                        .collect::<Vec<String>>()
+                        .join(" "),
+                ),
+            });
+            return;
+        };
+        match &mut self.mode {
+            // A line the human is already writing takes the move at its end,
+            // on a line of its own: two sentences joined by a space become one
+            // request, and the human would be sending them both.
+            Mode::Input(input) if takes_a_move(&input.kind) => {
+                let end = input.draft.len_chars();
+                input.draft.set_caret(end);
+                if !input.draft.text().trim().is_empty() {
+                    input.draft.break_line();
+                }
+                input.draft.insert(&said);
+                self.completion = None;
+                // Focus is left as it was. A human who pressed Tab gave the
+                // keys back to the work on purpose, and a move taken while
+                // reading is not the surface's cue to take them again.
+                self.notice = Some(match input.focused {
+                    true => String::from(
+                        "the move is in the line after your words: ⏎ sends it, ␛ drops the line",
+                    ),
+                    false => String::from("the move is in the draft: Tab back to it, ␛ drops it"),
+                });
+            }
+            // A draft open for something else -- a knob, an address, a title --
+            // is not a place a request can go, and appending to it would be the
+            // surface answering a question nobody asked.
+            Mode::Input(_) => {
+                self.notice = Some(format!(
+                    "this line answers the surface, not the model: ␛ drops it, then {key} takes the move"
+                ));
+            }
+            Mode::Normal => {
+                // A move is the next thing to ask for, so it opens the line a
+                // task is written on: appending it after the row under the
+                // cursor, where the human was pointing when they asked.
+                let mut input = Input::new(InputKind::Append, said);
+                // The caret goes after the sentence rather than in front of
+                // it: a move taken is a move about to be sent, and a hand that
+                // changes a word should not first walk past the words it is
+                // keeping.
+                let end = input.draft.len_chars();
+                input.draft.set_caret(end);
+                self.mode = Mode::Input(input);
+                self.notice = Some(String::from(
+                    "the move is in the line: ⏎ sends it, Tab takes the keys to the work",
+                ));
+            }
+        }
+    }
+
     /// Copy the focused task as the document a human would paste: its words,
     /// what the environment noted about it, and the answer -- without the round
     /// bills, which measure the work instead of being it, and without any of
@@ -2176,7 +2328,10 @@ impl App {
         }
         if let Some(result) = &node.result {
             doc.push('\n');
-            doc.push_str(result);
+            // The moves' block is the surface's, not the answer's: the human
+            // pastes this document somewhere that has no keys to press, where
+            // three lines in a fence would be read as the model's words.
+            doc.push_str(pearl_core::next::split(result).0);
             doc.push('\n');
         }
         self.pending_copy = Some(doc);
@@ -3117,15 +3272,16 @@ impl App {
         let mut groups: Vec<(&'static str, &'static str, Vec<HelpRow>)> = Vec::new();
         for verb in VERBS {
             let (en, zh) = group_names(verb.group);
+            let keys = verb_keys(verb, self.settings.keys());
             match groups.iter_mut().find(|(name, _, _)| *name == en) {
-                Some((_, _, rows)) => rows.push(row(verb.keys, verb.en, verb.zh)),
+                Some((_, _, rows)) => rows.push(row(&keys, verb.en, verb.zh)),
                 None => {
                     let mut rows = if en == "look" {
                         look.clone()
                     } else {
                         Vec::new()
                     };
-                    rows.push(row(verb.keys, verb.en, verb.zh));
+                    rows.push(row(&keys, verb.en, verb.zh));
                     groups.push((en, zh, rows));
                 }
             }
@@ -3493,7 +3649,16 @@ impl App {
     pub fn aside_line(&self) -> Option<String> {
         let aside = self.aside.as_ref()?;
         Some(match &aside.answer {
-            Some(text) => format!("btw: {} -- {}", aside.question, text),
+            // A side question is asked with the same ground as a task, so its
+            // answer may end with the moves' block -- and a side question has
+            // no queue entry, no report and no keys, so there is nothing the
+            // keys could take. The words are the whole of what can be shown;
+            // the block would be a fence the human reads and cannot press.
+            Some(text) => format!(
+                "btw: {} -- {}",
+                aside.question,
+                pearl_core::next::split(text).0
+            ),
             None => format!("btw: {} (asking...)", aside.question),
         })
     }
@@ -3653,6 +3818,42 @@ fn shifted(c: char) -> Option<char> {
         '`' => '~',
         _ => return None,
     })
+}
+
+/// The moves' keys: `M-1`, `M-2`, `M-3` -- the same three digits that choose a
+/// pane, wearing the modifier that says "about the answer" rather than "about
+/// the screen". A digit with a control on it is a chord somewhere else.
+fn move_key(key: KeyEvent) -> Option<usize> {
+    if !meta(key.modifiers) || key.modifiers.contains(KeyModifiers::CONTROL) {
+        return None;
+    }
+    match key.code {
+        KeyCode::Char('1') => Some(1),
+        KeyCode::Char('2') => Some(2),
+        KeyCode::Char('3') => Some(3),
+        _ => None,
+    }
+}
+
+/// Whether a line already open is one a move can be appended to.
+///
+/// A line is one of two things: words for the model, or the answer to a
+/// question the surface asked (`: e high` bills a knob, `s` to an endpoint row
+/// bills an address). A move is the first kind, so it goes in a line the model
+/// will read and not in one that is filling in a field -- a sentence about what
+/// to do next pasted into a model id is an answer to nothing.
+fn takes_a_move(kind: &InputKind) -> bool {
+    matches!(
+        kind,
+        InputKind::Append
+            | InputKind::InsertNow
+            | InputKind::Topic
+            | InputKind::Steer(_)
+            | InputKind::Answer(_)
+            | InputKind::Nest(_)
+            | InputKind::Redirect(_)
+            | InputKind::Aside
+    )
 }
 
 fn meta(modifiers: KeyModifiers) -> bool {

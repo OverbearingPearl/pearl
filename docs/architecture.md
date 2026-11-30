@@ -522,6 +522,43 @@ level of topic is weight plus italic; a fence
 becomes a left edge with its language named; `>` becomes an edge too; a line of
 nothing but rule characters is a rule.
 
+### An answer ends by naming the next three moves
+
+A model that has just read the file, the failing test or the diff knows what the
+next act is better than the person watching the screen fill up, so the ground
+asks every answer to end with a fenced block of up to three moves, and the
+surface offers each one on a key:
+
+```
+M-1  apply the fix to the loop
+M-2  run the failing test
+M-3  show the diff
+```
+
+`pearl_core::next::split` is the one reading of that block, and it reads the
+*text*, not the glass: the report draws the words without the block and the
+moves under them; `M-1`..`M-3` take the sentence into the line the human sends
+from; `y` copies the answer without it, and so does an aside's line, which has
+no keys to offer anyone. An answer with no block, a block with
+prose after it, a block shown inside another fence -- all are answers, and the
+split costs nothing. Only `words()` asks for the block, not `child_words()`: a
+child's answer is read by the tree that placed it, and three sentences of moves
+in a parent's context would be chrome paid for on every later round.
+
+**Taking a move is not sending it.** A digit under `Alt` -- `M-1` in the two
+editors, `Alt-1` on the plain keyboard, one key in all three, because the bare
+digit is already the layout -- puts the sentence in the draft, appending it on a
+line of its own when the human has already written something: two sentences
+joined by a space become one request, and they would be sending both. From there
+it is a request like any other -- `⏎` sends it, the editor's keys edit it, `Esc`
+puts the line down and a second `Esc` drops it. A line open for a knob or an
+address is answering the surface rather than the model, so nothing goes into it
+and the notice says why; an answer that offered no moves, or fewer than the key
+pressed, says how many there were rather than pressing in silence. The moves are
+drawn in the dimmer weight the bills use, and a wrapped one hangs under itself
+rather than under the key, because a second line starting at the margin reads as
+a second move (ADR 62).
+
 **What travels between lines of work is the rows, not the talk.** A request
 reads the rows at or above the one in hand, on its own line: the topic it sits
 under, or the shared line. `Queue::context_tasks` names them and the log view

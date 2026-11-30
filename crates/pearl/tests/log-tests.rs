@@ -628,3 +628,29 @@ async fn given_children_that_answered_in_their_own_logs_when_the_window_is_reope
         );
     }
 }
+
+// An answer ends with the moves the model would make next, and the surface
+// offers them on `M-1`..`M-3` -- but only a human has keys. A child's answer is
+// read by the tree that placed it, so a child that wrote three sentences of
+// moves would be writing chrome into a parent's context, paid for on every
+// later round. The ground is where that difference is written: `words` asks for
+// the block, `child_words` does not.
+#[rstest]
+fn given_a_task_and_a_child_when_the_ground_is_written_then_only_the_human_is_asked_for_moves() {
+    let dir = TempDir::new().unwrap();
+    let told = pearl_runner::ground::words(dir.path(), pearl::RUNNER_POLICY);
+    let child = pearl_runner::ground::child_words(dir.path(), pearl::RUNNER_POLICY);
+
+    assert!(
+        told.contains("```next"),
+        "the model is not told how an answer ends with moves: {told}"
+    );
+    assert!(
+        told.contains("the line they send from"),
+        "the model is not told what the surface does with the moves: {told}"
+    );
+    assert!(
+        !child.contains("```next"),
+        "a child was asked for moves nobody can press: {child}"
+    );
+}

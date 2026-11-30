@@ -25,9 +25,10 @@ pub fn words(root: &Path, policy: Policy) -> String {
          asks for no work -- a greeting, a question about this window -- is answered \
          in words, in one round, with no tool called. read, search and bash are for \
          work the message asks for, not for getting your bearings: nothing in this \
-         directory is yours to fix, tidy or survey unless the message says so.",
+         directory is yours to fix, tidy or survey unless the message says so.{}",
         place(root, policy),
-        hand_off()
+        hand_off(),
+        moves(),
     )
 }
 
@@ -74,6 +75,24 @@ fn place(root: &Path, policy: Policy) -> String {
          shell redirect.",
         root.display()
     )
+}
+
+/// How an answer a human will read ends: with the moves the model would make
+/// next, in a block the surface reads out and offers one key at a time.
+///
+/// A child's answer is read by the tree that asked for it rather than by a
+/// human, so a child is not asked for a block: three sentences of moves in a
+/// parent's context would be chrome with nothing to press. That is why this
+/// belongs to `words()` and not to `child_words()`.
+fn moves() -> &'static str {
+    "\n\nEnd every answer a human will read with the moves you would make next, and let \
+     nothing follow them: a line that says ```next, then one move per line -- the three \
+     you would take, in the order you would take them -- then a line that says ```. Each \
+     move is a sentence the human could send as it stands: something you know how to do \
+     now, not a menu of things you might. The surface reads the block out of the answer, \
+     so the human never reads it as words; every move it names gets a key, and the human \
+     presses one to have that sentence in the line they send from -- or ignores all three \
+     and types their own."
 }
 
 /// The move a task may make when its own window would fill: hand the reading
