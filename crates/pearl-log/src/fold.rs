@@ -164,10 +164,18 @@ pub fn keeps(
     if NOT_MESSAGES.contains(&role) {
         return false;
     }
-    if let (Some(task), Some(allowed)) = (task, allowed) {
-        if !allowed.contains(task) {
-            return false;
-        }
+    // A summary is the line's, not the row's that happened to ask for it. The
+    // stretch it stands in for was read before the row in hand existed, and a
+    // later row is exactly who needs it; filtering it by the row in hand drops
+    // the summary and the ranges it covers together, and the next request buys
+    // the same summary a second time.
+    let row = if role == Role::Fold {
+        None
+    } else {
+        task.zip(allowed)
+    };
+    if row.is_some_and(|(task, allowed)| !allowed.contains(task)) {
+        return false;
     }
     match (here(task, topic, owners), asked) {
         (Some(own), Some(topic)) => own == topic,
