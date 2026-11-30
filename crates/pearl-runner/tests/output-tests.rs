@@ -26,17 +26,49 @@ async fn given_a_long_answer_in_chinese_when_it_is_read_back_then_the_head_arriv
     let out = tools.call("bash", json!({"command": SHOW})).await;
     assert!(!out.is_error, "the command failed: {}", out.content);
     assert!(
-        out.content.contains("truncated"),
+        out.content.contains("bytes omitted"),
         "a cut answer says it was cut: {}",
         out.content
     );
     assert!(
-        out.content.contains(&"中".repeat(2000)),
+        out.content.contains(&"中".repeat(1000)),
         "the head of the answer is what the human reads"
     );
     assert!(
         !out.content.contains('\u{fffd}'),
         "no half a character reached the screen"
+    );
+}
+
+/// The error a command was run to find is its last line, and a cut that keeps
+/// only the head throws exactly that away: the model then ran the command
+/// again with a pipe to `tail`, which is another round, another baseline and
+/// the same bytes a second time.
+#[rstest]
+#[tokio::test]
+async fn given_a_long_answer_whose_last_line_is_the_point_when_it_is_read_back_then_the_end_survives()
+{
+    let dir = TempDir::new().unwrap();
+    let mut text = String::new();
+    for n in 0..4000 {
+        text.push_str(&format!("compiling crate number {n}\n"));
+    }
+    text.push_str("error[E0308]: the last line is the reason the command ran\n");
+    fs::write(dir.path().join("long.txt"), &text).unwrap();
+    let mut tools = ToolRegistry::new(dir.path(), Policy::Full);
+
+    let out = tools.call("bash", json!({"command": SHOW})).await;
+
+    assert!(!out.is_error, "the command failed: {}", out.content);
+    assert!(
+        out.content.contains("the last line is the reason the command ran"),
+        "the end of the answer was thrown away: {}",
+        out.content
+    );
+    assert!(
+        out.content.contains("compiling crate number 0"),
+        "keeping the end dropped the start: {}",
+        out.content
     );
 }
 

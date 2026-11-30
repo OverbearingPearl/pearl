@@ -251,19 +251,10 @@ impl ToolRegistry {
     /// Call a tool by name with JSON arguments. An unknown tool or a failed
     /// call returns an error output the model can read and recover from.
     pub async fn call(&mut self, name: &str, args: Value) -> ToolOutput {
+        if let Some(output) = self.inspect(name, args.clone()).await {
+            return output;
+        }
         match name {
-            "read" => ReadTool {
-                workspace: &self.workspace,
-            }
-            .call(args)
-            .await
-            .unwrap_or_else(err),
-            "search" => SearchTool {
-                workspace: &self.workspace,
-            }
-            .call(args)
-            .await
-            .unwrap_or_else(err),
             "edit" | "write" => self.file_tool(&name, args).await,
             "bash" => self.bash_revertible(args).await,
             "revert_bash" => {
@@ -303,17 +294,28 @@ impl ToolRegistry {
         let _ = std::fs::remove_file(&capture);
         self.ops.record(op, self.task.clone(), command, baseline);
 
+        // The output is a budget in bytes, and a byte is not a character:
+        // cutting at 8000 landed inside a Chinese character and took the whole
+        // window down with the answer the human was waiting for, so each cut
+        // moves onto a whole character.
+        //
+        // Both ends are kept. A head-only cut threw away the last lines, and
+        // the last lines are what a command was run for: a build's first
+        // error, a test's summary, a compiler's note. A model shown the start
+        // of a log and not its end ran the command again with a pipe to tail,
+        // which is another round, another workspace baseline and the same
+        // bytes a second time.
         const LIMIT: usize = 8000;
+        const EDGE: usize = 3200;
         let text = if text.len() > LIMIT {
-            // The limit is a budget in bytes, and a byte is not a character.
-            // Cutting at 8000 landed inside a Chinese character and took the
-            // whole window down with the answer the human was waiting for, so
-            // the cut moves back to the last whole character it can afford.
-            let mut cut = LIMIT;
-            while !text.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            format!("{}\n… truncated", &text[..cut])
+            let head = floor(&text, EDGE);
+            let tail = ceil(&text, text.len() - EDGE);
+            format!(
+                "{}\n… {} bytes omitted …\n{}",
+                &text[..head],
+                tail.saturating_sub(head),
+                &text[tail..]
+            )
         } else {
             text
         };
@@ -407,6 +409,32 @@ impl ToolRegistry {
     /// Returns the number of paths restored; the baseline is consumed.
     pub fn revert_bash(&mut self, op: u64) -> std::io::Result<usize> {
         self.ops.revert(op)
+    }
+
+    /// Call a tool that only reads, taking the registry by shared reference so
+    /// a round that asks for several of them can run them at once. `None`
+    /// means the name is not one of these: a write, a shell command and a
+    /// revert change the workspace, and their order is part of what they mean.
+    pub async fn inspect(&self, name: &str, args: Value) -> Option<ToolOutput> {
+        match name {
+            "read" => Some(
+                ReadTool {
+                    workspace: &self.workspace,
+                }
+                .call(args)
+                .await
+                .unwrap_or_else(err),
+            ),
+            "search" => Some(
+                SearchTool {
+                    workspace: &self.workspace,
+                }
+                .call(args)
+                .await
+                .unwrap_or_else(err),
+            ),
+            _ => None,
+        }
     }
 
     /// Run the command with its output captured to `capture`, a name relative
@@ -589,4 +617,22 @@ const BASH_ABOUT: &str = "Run a shell command in the workspace (sh on Unix), con
 
 fn err(e: pearl_tools::ToolError) -> ToolOutput {
     ToolOutput::err(e.to_string())
+}
+
+/// The largest whole-character boundary at or below `at`.
+fn floor(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while at > 0 && !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+/// The smallest whole-character boundary at or above `at`.
+fn ceil(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while at < text.len() && !text.is_char_boundary(at) {
+        at += 1;
+    }
+    at
 }
