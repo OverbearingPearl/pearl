@@ -224,6 +224,7 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
     // One ledger of takeable writes: the runner records, the keyboard undoes.
     let ops = pearl_tools::Ops::new();
     let halter = pearl::spawn_runner_with_scope(
+        root.clone(),
         queue.clone(),
         houses(&settings),
         store.clone(),

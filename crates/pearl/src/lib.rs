@@ -186,11 +186,18 @@ pub fn log(path: &std::path::Path, resumed: bool) -> Result<Store, pearl_log::St
 /// The caller passes the queue it keeps, not a copy: the surface edits the
 /// tree the runner drains, and the failure mode this signature makes
 /// impossible is two queues that never see each other's work.
+///
+/// It passes the root as well, for the same reason: the ground a row's tools
+/// see is the tree the launch named, and a runner that read it from the
+/// process's directory instead worked in the shell's tree while the surface,
+/// the log and the human's screen all named another. `pearl -C ../other`
+/// grepped this repository for a question about that one.
 /// The confinement every runner works under. One declaration, so the surface
 /// names the same ground the runner is held to.
 pub const RUNNER_POLICY: Policy = Policy::WorkspaceWrite;
 
 pub fn spawn_runner<P: Provider + Send + Sync + 'static>(
+    root: PathBuf,
     queue: Queue,
     provider: P,
     store: Store,
@@ -201,13 +208,23 @@ pub fn spawn_runner<P: Provider + Send + Sync + 'static>(
     tokio::sync::watch::Sender<bool>,
     tokio::task::JoinHandle<Result<usize, RunnerError>>,
 ) {
-    spawn_runner_with_scope(queue, provider, store, settings, ops, gauge, Scope::default())
+    spawn_runner_with_scope(
+        root,
+        queue,
+        provider,
+        store,
+        settings,
+        ops,
+        gauge,
+        Scope::default(),
+    )
 }
 
 /// The same launch with the surface's discovery scope. A key that puts an
 /// ignored path back into reach reaches the runner's next search this way.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_runner_with_scope<P: Provider + Send + Sync + 'static>(
+    root: PathBuf,
     queue: Queue,
     provider: P,
     store: Store,
@@ -222,11 +239,7 @@ pub fn spawn_runner_with_scope<P: Provider + Send + Sync + 'static>(
     let model = settings.model();
     let mut runner = Runner::new(queue, provider, store, model)
         .with_settings(settings)
-        .with_tools_scoped(
-            std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            RUNNER_POLICY,
-            scope,
-        )
+        .with_tools_scoped(root, RUNNER_POLICY, scope)
         .with_ops(ops)
         .with_gauge(gauge);
     let (halt, rx) = tokio::sync::watch::channel(false);
