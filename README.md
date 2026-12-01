@@ -128,9 +128,12 @@ Keys are ASCII. With an input method in full-width punctuation `:` arrives as
 PEARL does not guess an input method's state, and adds no full-width aliases.
 
 `pearl run` is the one task you fire and forget; `pearl queue` is the same
-surface as the default, kept as a name. `--log` names the file either one
+surface as the default, kept as a name. `-C`/`--root` names the tree the tools
+read and write in, and a relative `--log` lands in it: `pearl -C ../other`
+works on another project without the shell standing in it, which is what a
+script driving two directories needs. `--log` names the file either entry point
 writes: the surface keeps the conversation it carries in
-`pearl-log.jsonl` in the working directory unless it is told otherwise, and
+`pearl-log.jsonl` in the root unless it is told otherwise, and
 that file is every run in that directory replayed on the next request -- so a
 second window, a driven test, or a human starting clean passes one of its own
 rather than shares the human's. A launch carries on with what the directory

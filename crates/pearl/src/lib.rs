@@ -22,6 +22,8 @@ pub enum Plan {
     Surface {
         /// Where the conversation the surface carries is written and read.
         log: PathBuf,
+        /// The tree the tools work in and a relative log lands in.
+        root: PathBuf,
         /// Whether the launch kept the conversation the last run left off
         /// instead of beginning one of its own.
         resumed: bool,
@@ -40,6 +42,8 @@ pub enum Plan {
         model: String,
         /// Where the log is written.
         log: PathBuf,
+        /// The tree the tools work in and a relative log lands in.
+        root: PathBuf,
         /// Whether the launch kept the conversation the last run left off.
         resumed: bool,
     },
@@ -55,6 +59,11 @@ struct Cli {
     /// What to do. With no subcommand, `pearl` opens the surface.
     #[command(subcommand)]
     command: Option<Command>,
+    /// The tree the tools read and write in. A relative `--log` lands here
+    /// too, because a person naming the tree they mean is not also naming a
+    /// file in the directory they happen to be standing in.
+    #[arg(long, short = 'C', default_value = ".", global = true)]
+    root: PathBuf,
     /// Where the conversation is written and read.
     // A log is every run in a directory: each launch opens this file, the
     // log is replayed on every request, and fold only folds at the
@@ -107,23 +116,38 @@ pub fn plan(args: impl IntoIterator<Item = String>) -> Result<Plan, clap::Error>
     if cli.usage {
         return Ok(Plan::Usage { log: cli.log });
     }
+    let root = cli.root;
+    let log = log_in(&root, cli.log);
     Ok(match cli.command {
         Some(Command::Run { task, model }) => Plan::Run {
             task,
             model,
-            log: cli.log,
+            log,
+            root,
             resumed,
         },
-        Some(Command::Usage { log }) => Plan::Usage { log },
-        Some(Command::Queue {}) => Plan::Surface {
-            log: cli.log,
-            resumed,
+        Some(Command::Usage { log }) => Plan::Usage {
+            log: log_in(&root, log),
         },
-        None => Plan::Surface {
-            log: cli.log,
-            resumed,
-        },
+        Some(Command::Queue {}) => Plan::Surface { log, root, resumed },
+        None => Plan::Surface { log, root, resumed },
     })
+}
+
+/// The log a launch opens, read against the tree it works in.
+///
+/// `--log` is a path a human types, so it can be either: an absolute one is
+/// the file they named, and a relative one is the file in the tree `--root`
+/// names. Without this, `pearl -C ../other` would read and write the log of
+/// the shell's directory -- the one place the person was not looking.
+fn log_in(root: &std::path::Path, log: PathBuf) -> PathBuf {
+    // The default root is the shell's own directory, and joining it would
+    // print `./pearl-log.jsonl` where the human wrote `pearl-log.jsonl`.
+    if log.is_absolute() || root == std::path::Path::new(".") {
+        log
+    } else {
+        root.join(log)
+    }
 }
 
 /// Open the log this launch records.

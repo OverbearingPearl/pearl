@@ -29,9 +29,10 @@ async fn main() -> Result<()> {
             task,
             model,
             log,
+            root,
             resumed,
-        } => run(task, model, log, resumed).await,
-        pearl::Plan::Surface { log, resumed } => surface(log, resumed),
+        } => run(task, model, log, root, resumed).await,
+        pearl::Plan::Surface { log, root, resumed } => surface(log, root, resumed),
         pearl::Plan::Usage { log } => usage(&log),
     }
 }
@@ -152,7 +153,7 @@ fn usage(path: &std::path::Path) -> Result<()> {
 /// terminal and the same queue. The aside answerer is a second handle on the
 /// log -- a reader, never a writer -- because a side question must not
 /// wait behind the task in flight.
-fn surface(path: PathBuf, resumed: bool) -> Result<()> {
+fn surface(path: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
     let queue = Queue::new();
     // One set of knobs for the surface, the runner and the aside: a change at
     // the keyboard is in force for the next request, not the next process.
@@ -160,7 +161,6 @@ fn surface(path: PathBuf, resumed: bool) -> Result<()> {
     let settings = pearl::knobs("deepseek-chat", &house);
     let cred = credential();
     let gauge = pearl_core::Gauge::new();
-    let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let scope = Scope::new(&root);
     let mut app = App::new(queue.clone())
         .with_scope(scope.clone())
@@ -316,7 +316,7 @@ fn credential() -> Option<pearl_provider::auth::Credential> {
     pearl_provider::auth::resolve(&host, from_env, &path)
 }
 
-async fn run(task: String, model: String, log: PathBuf, resumed: bool) -> Result<()> {
+async fn run(task: String, model: String, log: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
     let house = pearl_provider::auth::provider_name(&pearl_provider::auth::host_of(&base_url()));
     let settings = pearl::knobs(&model, &house);
     let provider = houses(&settings);
@@ -327,7 +327,6 @@ async fn run(task: String, model: String, log: PathBuf, resumed: bool) -> Result
         }
         Err(e) => return Err(e).context("opening the log"),
     };
-    let root = std::env::current_dir()?;
     pearl::ground(&store, &root, Policy::WorkspaceWrite).ok();
     let queue = Queue::new();
     // The same door the surface uses, so `pearl run ""` says what is missing

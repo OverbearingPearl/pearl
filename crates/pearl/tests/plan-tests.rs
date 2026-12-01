@@ -18,6 +18,7 @@ fn given_no_subcommand_when_planned_then_the_surface_opens() {
         plan(&["pearl"]).unwrap(),
         Plan::Surface {
             log: "pearl-log.jsonl".into(),
+            root: ".".into(),
             resumed: true
         }
     );
@@ -35,6 +36,7 @@ fn given_a_named_log_when_the_surface_is_planned_then_it_is_the_file_it_writes()
         plan(&["pearl", "queue", "--log", "/tmp/other.jsonl"]).unwrap(),
         Plan::Surface {
             log: "/tmp/other.jsonl".into(),
+            root: ".".into(),
             resumed: true
         }
     );
@@ -46,6 +48,7 @@ fn given_the_queue_subcommand_when_planned_then_it_opens_the_default_log() {
         plan(&["pearl", "queue"]).unwrap(),
         Plan::Surface {
             log: "pearl-log.jsonl".into(),
+            root: ".".into(),
             resumed: true
         }
     );
@@ -59,6 +62,7 @@ fn given_the_run_subcommand_when_planned_then_the_task_is_taken_with_the_default
         model,
         log,
         resumed,
+        ..
     } = drawn
     else {
         panic!("a run was not planned: {drawn:?}");
@@ -78,6 +82,7 @@ fn given_the_run_subcommand_with_flags_when_planned_then_the_flags_win() {
             task: "fix".into(),
             model: "qwen".into(),
             log: "s.jsonl".into(),
+            root: ".".into(),
             resumed: true
         }
     );
@@ -101,6 +106,7 @@ fn given_the_surface_and_a_named_log_when_planned_then_it_writes_that_file() {
         plan(&["pearl", "--log", "/tmp/new.jsonl"]).unwrap(),
         Plan::Surface {
             log: "/tmp/new.jsonl".into(),
+            root: ".".into(),
             resumed: true
         }
     );
@@ -116,6 +122,7 @@ fn given_a_fresh_flag_when_the_surface_is_planned_then_the_launch_begins_again()
         plan(&["pearl", "--fresh"]).unwrap(),
         Plan::Surface {
             log: "pearl-log.jsonl".into(),
+            root: ".".into(),
             resumed: false
         }
     );
@@ -128,4 +135,48 @@ fn given_a_fresh_flag_when_a_run_is_planned_then_the_launch_begins_again() {
         panic!("a run was not planned: {drawn:?}");
     };
     assert!(!resumed);
+}
+
+// The tools' tree and the log were the shell's directory and nothing else, so
+// running pearl over another repository meant standing in it -- which a check,
+// a second window and a script driving one directory each cannot do at once.
+// The root is the tree the tools read and write in, and a relative log lands
+// in it: a person naming the tree they mean is not naming a file in the
+// directory they happen to be standing in.
+#[rstest]
+fn given_a_root_when_the_surface_is_planned_then_the_log_lands_in_that_tree() {
+    assert_eq!(
+        plan(&["pearl", "-C", "/work/other"]).unwrap(),
+        Plan::Surface {
+            log: PathBuf::from("/work/other/pearl-log.jsonl"),
+            root: "/work/other".into(),
+            resumed: true
+        }
+    );
+}
+
+#[rstest]
+fn given_a_root_and_an_absolute_log_when_a_run_is_planned_then_the_log_is_the_one_named() {
+    let drawn = plan(&["pearl", "--root", "/work/other", "run", "fix", "--log", "/tmp/x.jsonl"])
+        .unwrap();
+    assert_eq!(
+        drawn,
+        Plan::Run {
+            task: "fix".into(),
+            model: "deepseek-chat".into(),
+            log: "/tmp/x.jsonl".into(),
+            root: "/work/other".into(),
+            resumed: true
+        }
+    );
+}
+
+#[rstest]
+fn given_no_root_when_a_run_is_planned_then_the_tree_is_the_one_the_shell_is_standing_in() {
+    let drawn = plan(&["pearl", "run", "fix"]).unwrap();
+    let Plan::Run { root, log, .. } = drawn else {
+        panic!("a run was not planned: {drawn:?}");
+    };
+    assert_eq!(root, PathBuf::from("."));
+    assert_eq!(log, PathBuf::from("pearl-log.jsonl"));
 }
