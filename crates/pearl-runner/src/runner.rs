@@ -10,7 +10,7 @@ use crate::spawn::{Spawned, SubagentPool, child_copy, child_log, read_base};
 use crate::summary::ModelSummary;
 use crate::tools::ToolRegistry;
 use pearl_core::{Event, Form, Gauge, NodeState, Queue, Scheduler, Settings, TaskId};
-use pearl_log::{Budget, Entry, Meter, Role as EntryRole, Store, StoreError};
+use pearl_log::{Budget, Coverage, Entry, Meter, Role as EntryRole, Store, StoreError};
 use pearl_provider::wire::{Width, refusal_width};
 use pearl_provider::{
     ChatMessage, Completion, CompletionRequest, Provider, ProviderError, Role, ToolCall,
@@ -642,21 +642,9 @@ impl<P: Provider + Sync> Runner<P> {
     /// the same summary twice. The folded entries stay in the log.
     async fn fold_if_needed(&mut self, id: TaskId, round: usize) -> Result<bool, RunnerError> {
         let shown = self.view_for_task()?;
-        // Weighed as the request will carry it, not as the log holds it: the
-        // older outputs go out as a line each, and a window measured against
-        // the whole log would fold a conversation that fits with room spare.
-        // A copy, because the fold itself must summarise what was really said.
-        let mut carried = shown.clone();
-        pearl_log::fold_results(
-            &mut carried,
-            |e| e.role == EntryRole::Tool && e.call.is_some(),
-            |e| &mut e.content,
-            KEEP_RESULTS,
-            RESULT_STEP,
-        );
         // Remembered before the decision, because the request that follows is
         // the one the next round's bill will be read against.
-        self.read_view = self.meter.total(carried.iter().flat_map(|e| e.weighed()));
+        self.read_view = self.carried(&shown);
         if !self.over_threshold(&shown) {
             return Ok(false);
         }
@@ -672,27 +660,47 @@ impl<P: Provider + Sync> Runner<P> {
         shown: &[Entry],
         round: usize,
     ) -> Result<bool, RunnerError> {
-        let before = self.read_view;
+        // Measured here and not carried in from the decision to fold, because
+        // a refusal folds without having looked, and the two sizes the notice
+        // prints have to be the same size: the window is about what the
+        // request carries, not about what the log holds.
+        let before = self.carried(shown);
         // The fold is a page of prose written from a transcript, which is not
         // what the working model is priced for. The human names the cheap one.
         let model = self.settings.fold_model();
         let summarizer = ModelSummary::new(&self.provider, &model, self.gauge.clone())
             .for_row(self.queue.clone(), id);
-        let projection = pearl_log::project(shown, &self.budget(), &summarizer, &self.meter).await;
+        let mut budget = self.budget();
+        let mut projection = pearl_log::project(shown, &budget, &summarizer, &self.meter).await;
+        // A page can cost more than the lines it replaces, because those lines
+        // already go out as a line each: folded as they stand, the covered
+        // entries were a stub apiece and the page is longer than all of them.
+        // A fold that leaves the request larger pays a request to make the
+        // next one longer, so the tail is given up and the same entries are
+        // read again -- `keep_recent` is what the row cannot do without, and
+        // the tail was the whole reason the page did not fit. A page that does
+        // not fit even then is not written at all.
+        while let Some(covers) = projection.covered {
+            if self.carried_after_fold(shown, covers, &projection.summary) < before {
+                break;
+            }
+            if budget.tail_tokens == 0 {
+                return Ok(false);
+            }
+            budget.tail_tokens = 0;
+            projection = pearl_log::project(shown, &budget, &summarizer, &self.meter).await;
+        }
         let Some(covers) = projection.covered else {
             return Ok(false);
         };
+        let after = self.carried_after_fold(shown, covers, &projection.summary);
         self.store.append_fold(projection.summary, covers)?;
         self.gauge.folded();
         // The next request reads the folded conversation from its start, so
         // none of it was billed to this task before the fold took it away.
         self.read = None;
         self.fold_owed = true;
-        let after = self.meter.total(
-            self.view_for_task()?
-                .iter()
-                .flat_map(|e| e.weighed()),
-        );
+        self.read_view = after;
         // The gauge says a fold happened; the task says what it cost, so the
         // human reading this task's report knows why the runner stopped quoting
         // its first messages. Once per fold, with the size before and after: a
@@ -720,6 +728,35 @@ impl<P: Provider + Sync> Runner<P> {
             ),
         );
         Ok(true)
+    }
+
+    /// What a view weighs as the request will carry it, not as the log holds
+    /// it: the older outputs go out as a line each, and a window measured
+    /// against the whole log would fold a conversation that fits with room
+    /// spare. A copy, because the fold itself must summarise what was really
+    /// said.
+    fn carried(&self, entries: &[Entry]) -> u32 {
+        let mut carried = entries.to_vec();
+        pearl_log::fold_results(
+            &mut carried,
+            |e| e.role == EntryRole::Tool && e.call.is_some(),
+            |e| &mut e.content,
+            KEEP_RESULTS,
+            RESULT_STEP,
+        );
+        self.meter.total(carried.iter().flat_map(|e| e.weighed()))
+    }
+
+    /// What the view would weigh with the covered range standing as its page:
+    /// the entries that stay, and the page where they were.
+    fn carried_after_fold(&self, shown: &[Entry], covers: Coverage, summary: &str) -> u32 {
+        let mut left: Vec<Entry> = shown
+            .iter()
+            .filter(|e| !(covers.first..=covers.last).contains(&e.seq))
+            .cloned()
+            .collect();
+        left.push(Entry::fold(u64::MAX, summary, covers));
+        self.carried(&left)
     }
 
     /// A token count as the header writes it: `12.4k`, or `840` under a

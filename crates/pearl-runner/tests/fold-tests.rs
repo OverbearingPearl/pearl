@@ -668,3 +668,124 @@ async fn given_a_row_that_resumed_after_a_hold_when_its_history_folds_again_then
         "noted goes backwards in a list that is in order, at rounds {backwards:?}: {notices:?}"
     );
 }
+
+struct Prose {
+    requested: Mutex<Vec<CompletionRequest>>,
+    prose: String,
+}
+
+impl Provider for Prose {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let folding = request
+            .messages
+            .iter()
+            .any(|m| m.content.contains("You are folding"));
+        let content = if folding {
+            self.prose.clone()
+        } else {
+            "the task is done".to_string()
+        };
+        self.requested.lock().unwrap().push(request);
+        Ok(Completion {
+            content,
+            reasoning: None,
+            model: "mock".into(),
+            tool_calls: vec![],
+            usage: Usage {
+                prompt_tokens: 4_000,
+                completion_tokens: 20,
+                cached_tokens: 0,
+            },
+        })
+    }
+}
+
+/// The sizes a fold notice claims, in the unit the header writes: `12.4k` or
+/// `840`.
+fn sizes(notice: &str) -> Option<(f64, f64)> {
+    let said = notice.split(", ").nth(1)?;
+    let mut halves = said.split(" → ");
+    let left = halves.next()?.trim();
+    let right = halves.next()?.split(',').next()?.trim();
+    let weigh = |text: &str| -> Option<f64> {
+        match text.strip_suffix('k') {
+            Some(k) => k.parse::<f64>().ok().map(|n| n * 1000.0),
+            None => text.parse::<f64>().ok(),
+        }
+    };
+    Some((weigh(left)?, weigh(right)?))
+}
+
+/// A page of prose is what a fold writes, and prose is not free. A history
+/// whose old entries already go out as a line each is what a page can cost
+/// more than.
+#[tokio::test]
+async fn given_a_page_that_costs_more_than_the_lines_it_replaces_when_the_window_is_full_then_no_fold_is_written()
+ {
+    let dir = TempDir::new().unwrap();
+    let store = seed_output(&dir, 60, 800);
+    let prose = Prose {
+        requested: Mutex::new(Vec::new()),
+        prose: "y".repeat(30_000),
+    };
+    let mut runner = Runner::new(Queue::new(), prose, store, "mock")
+        .with_settings(some_window(4_000));
+    let (id, _) = runner.queue.append("the next task");
+
+    runner.run().await.unwrap();
+
+    let notices = runner.queue.get(id).unwrap().notices;
+    assert!(
+        !notices.iter().any(|n| n.contains("folded")),
+        "a page larger than the lines it replaced was written anyway: {notices:?}"
+    );
+    // The row still finished: a window that cannot be made smaller by folding
+    // is the endpoint's to refuse, not the loop's to fail over.
+    assert_eq!(
+        runner.queue.get(id).unwrap().state,
+        pearl_core::NodeState::Done,
+        "the row stopped over a fold it did not write"
+    );
+    // Asked at most twice: once as the budget stands, once with the tail given
+    // up. A third request buys the same page it already knows is too long.
+    assert!(
+        runner.provider().requested.lock().unwrap().len() <= 4,
+        "the fold was asked for over and over"
+    );
+}
+
+/// The window is a setting, so a story sets it the way the human does.
+fn some_window(tokens: u32) -> pearl_core::Settings {
+    let settings = pearl_core::Settings::new("mock");
+    settings.apply(&format!("window {tokens}")).unwrap();
+    settings
+}
+
+#[tokio::test]
+async fn given_a_page_smaller_than_the_lines_it_replaces_when_the_window_is_full_then_the_notice_says_the_history_shrank()
+ {
+    let dir = TempDir::new().unwrap();
+    let store = seed_output(&dir, 60, 800);
+    let prose = Prose {
+        requested: Mutex::new(Vec::new()),
+        prose: "y".repeat(6_000),
+    };
+    let mut runner = Runner::new(Queue::new(), prose, store, "mock")
+        .with_settings(some_window(4_000));
+    let (id, _) = runner.queue.append("the next task");
+
+    runner.run().await.unwrap();
+
+    let notices = runner.queue.get(id).unwrap().notices;
+    let folded: Vec<&String> = notices.iter().filter(|n| n.contains("folded")).collect();
+    assert_eq!(folded.len(), 1, "the history folded once: {notices:?}");
+    let (before, after) = sizes(folded[0]).expect("the notice says both sizes");
+    // Both sizes are what the request carries, so the second can be read
+    // against the first: a fold that prints a number in a different measure
+    // reads as one that made the window bigger when it made it smaller.
+    assert!(
+        after < before,
+        "the notice says the fold grew the window: {}",
+        folded[0]
+    );
+}
