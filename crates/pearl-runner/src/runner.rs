@@ -124,6 +124,16 @@ fn a_child_out_of_rounds(rounds: usize) -> String {
     )
 }
 
+/// The workspace's work files, by fingerprint. Two of these around a round
+/// answer the only question the survey line really asks: did this round change
+/// anything of the row's. `None` when the tree cannot be walked, which is a
+/// row with no hands rather than a round that worked.
+fn fingerprints(tools: &ToolRegistry) -> Option<Vec<(std::path::PathBuf, pearl_tools::Image)>> {
+    let mut said = pearl_tools::Baseline::images_of(tools.root(), tools.own()).ok()?;
+    said.sort_by(|a, b| a.0.cmp(&b.0));
+    Some(said)
+}
+
 /// Whether a tool call only looked: a read or a search by name, or a shell
 /// command whose words only read the workspace. A run of such rounds is a
 /// survey, and every round of it re-sends the whole conversation to read
@@ -1167,7 +1177,8 @@ impl<P: Provider + Sync> Runner<P> {
         // How many rounds in a row have only looked. Every one of them
         // re-sent the whole conversation to read with; a run of them is a
         // survey, and a survey is the one thing a child's narrower window
-        // does cheaper.
+        // does cheaper. Whether a round looked is measured against the
+        // workspace below, not read off its commands.
         let mut looking = 0usize;
         // A read the model already made: the arguments, how many tool answers
         // the conversation held when it was answered, the round, and the text.
@@ -1499,14 +1510,21 @@ impl<P: Provider + Sync> Runner<P> {
                         // round-trip in slower clothes.
                         let single_call = asked.len() == 1;
                         single_calls = if single_call { single_calls + 1 } else { 0 };
-                        looking = if !asked.is_empty()
+                        // The words are not the evidence. A round that writes
+                        // a scratch script in /tmp names a write and changed
+                        // nothing of the row's, and a survey made of those is
+                        // still a survey: on the log this was read from, a
+                        // row wrote fifteen such scripts and never touched a
+                        // file of its own. So the count is measured -- the
+                        // workspace's fingerprints before the calls and after
+                        // -- and `a_look` only decides what to call the round
+                        // when a row has no hands to change anything with.
+                        let looked = !asked.is_empty()
                             && asked.iter().all(|(at, _)| {
                                 let call = &completion.tool_calls[*at];
-                                a_look(&call.function.name, &call.function.arguments)                            }) {
-                            looking + 1
-                        } else {
-                            0
-                        };
+                                a_look(&call.function.name, &call.function.arguments)
+                            });
+                        let before = fingerprints(tools);
                         let readings = asked.len() > 1
                             && asked.iter().all(|(at, _)| {
                                 matches!(
@@ -1538,6 +1556,17 @@ impl<P: Provider + Sync> Runner<P> {
                                 outputs.push(tools.call(&call.function.name, args.clone()).await);
                             }
                         }
+                        let worked = match (before, fingerprints(tools)) {
+                            (Some(before), Some(after)) => before != after,
+                            // A row without hands has no workspace to measure,
+                            // so the command's words are all there is to read.
+                            _ => !looked,
+                        };
+                        looking = if !asked.is_empty() && !worked {
+                            looking + 1
+                        } else {
+                            0
+                        };
                         for ((at, _), mut output) in asked.iter().zip(outputs) {
                             let call = &completion.tool_calls[*at];
                             if let Some(notice) = output.notice.clone() {

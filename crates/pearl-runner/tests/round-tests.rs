@@ -534,6 +534,66 @@ async fn given_a_survey_written_the_way_a_shell_really_is_when_it_reaches_the_su
 
 #[rstest]
 #[tokio::test]
+async fn given_a_survey_whose_commands_name_work_but_change_nothing_when_it_reaches_the_survey_line_then_the_row_holds()
+{
+    let dir = TempDir::new().unwrap();
+    // The shape that beat the words: a read taken through a wrapper the
+    // whitelist does not name. On this repository's own log a row spent
+    // twenty-four rounds in this shape -- `sh -c`, `python3 -c`, a scratch
+    // script written under /tmp and run -- and the survey line counted none
+    // of them, because every command named something that is not a read.
+    let rounds: Vec<Vec<(&str, &str)>> = (0..12)
+        .map(|_| vec![("bash", r#"{"command":"sh -c 'wc -l a.txt'"}"#)])
+        .collect();
+    let mut a = setup(&dir, Plan::new(rounds));
+    let (id, _) = a.queue.append("survey the files");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(
+        row.state,
+        NodeState::Paused,
+        "the survey was not a wall: {:?}",
+        row.error
+    );
+    let said = row.activity.clone().unwrap_or_default();
+    assert!(
+        said.contains("12 rounds in a row have only looked"),
+        "the wall counted the looks wrong: {said:?}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_survey_broken_by_a_round_that_wrote_a_file_when_the_looks_come_again_then_the_row_keeps_working()
+{
+    let dir = TempDir::new().unwrap();
+    // Eleven looks, one write, eleven looks: the wall counts a run, and a run
+    // that ended is over. A count that only added would stop a row that did
+    // exactly what the wall asks of it.
+    let mut rounds: Vec<Vec<(&str, &str)>> = Vec::new();
+    for _ in 0..11 {
+        rounds.push(vec![("bash", r#"{"command":"sh -c 'wc -l a.txt'"}"#)]);
+    }
+    rounds.push(vec![("bash", r#"{"command":"echo wrote >> a.txt"}"#)]);
+    for _ in 0..11 {
+        rounds.push(vec![("bash", r#"{"command":"sh -c 'wc -l a.txt'"}"#)]);
+    }
+    let mut a = setup(&dir, Plan::new(rounds));
+    let (id, _) = a.queue.append("read, write, read");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(
+        row.state,
+        NodeState::Done,
+        "a write in the middle did not end the run of looks: {:?}",
+        row.error
+    );
+}
+
+#[rstest]
+#[tokio::test]
 async fn given_a_survey_turned_off_when_a_row_only_looks_then_it_never_stops_for_looking() {
     let dir = TempDir::new().unwrap();
     let rounds: Vec<Vec<(&str, &str)>> = (0..12)
