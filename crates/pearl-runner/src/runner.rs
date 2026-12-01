@@ -157,6 +157,26 @@ fn a_child_out_of_rounds(rounds: usize) -> String {
     )
 }
 
+/// How many paths differ between two readings of the tree: written, edited,
+/// deleted, or new. A path whose image is the same in both is not a change,
+/// which is what makes a re-read of an unchanged file cost nothing.
+fn moved(
+    before: &[(std::path::PathBuf, pearl_tools::Image)],
+    after: &[(std::path::PathBuf, pearl_tools::Image)],
+) -> u32 {
+    let count = |said: &[(std::path::PathBuf, pearl_tools::Image)]| {
+        said.iter()
+            .filter(|(path, image)| {
+                before
+                    .iter()
+                    .find(|(p, _)| p == path)
+                    .is_none_or(|(_, was)| was != image)
+            })
+            .count()
+    };
+    (count(before) + count(after)) as u32
+}
+
 /// The workspace's work files, by fingerprint. Two of these around a round
 /// answer the only question the survey line really asks: did this round change
 /// anything of the row's. `None` when the tree cannot be walked, which is a
@@ -1232,6 +1252,9 @@ impl<P: Provider + Sync> Runner<P> {
             }
         }
         self.queue.start(id)?;
+        // The tree as this stretch found it: what a settled row changed is the
+        // difference, and only the runner can measure it.
+        let began_with = self.tools.as_ref().and_then(fingerprints);
         for s in steering {
             self.store.append(EntryRole::User, s)?;
         }
@@ -1264,6 +1287,11 @@ impl<P: Provider + Sync> Runner<P> {
         // does cheaper. Whether a round looked is measured against the
         // workspace below, not read off its commands.
         let mut looking = 0usize;
+        // Whether this stretch has changed anything yet. Said in every round's
+        // own answer while it has not: the model that answers a request with
+        // words is the one who can tell what the words are worth, and the
+        // number it reads costs nothing but the fingerprint it already takes.
+        let mut stirred = false;
         // A read the model already made: the arguments, how many tool answers
         // the conversation held when it was answered, the round, and the text.
         // The count is what makes the answer findable again after a fold: the
@@ -1747,12 +1775,25 @@ impl<P: Provider + Sync> Runner<P> {
                                 "\n[round {rounds} of {}]",
                                 self.settings.rounds()
                             ));
+                            // A row that has run rounds and left the tree as
+                            // it found it is told so, once per round it stays
+                            // that way: the loop cannot read an answer and
+                            // tell a finished job from a cheerful one, so the
+                            // fact rides the round in which the model is
+                            // deciding what to do next.
+                            if !stirred && !worked {
+                                said.push_str(
+                                    "\n[nothing in the tree has changed yet: what the request \
+                                     asked for is not on disk]",
+                                );
+                            }
                             messages.push(ChatMessage::tool_result(call.id.clone(), said));
                         }
                         // The round's line is one round-trip: the model's wait
                         // and the tools it asked for.
                         self.queue
                             .add_time(id, tools_began.elapsed().as_millis() as u64);
+                        stirred |= worked;
                     }
                 }
                 for call in &completion.tool_calls {
@@ -1802,6 +1843,12 @@ impl<P: Provider + Sync> Runner<P> {
                     plan_taken(pearl_core::Plan::parse(&completion.content)),
                 ));
                 continue;
+            }
+            // What the tree looks like now, so the row can say whether its
+            // work happened: an answer is words, and the tree is the fact.
+            let now = self.tools.as_ref().and_then(fingerprints);
+            if let (Some(began_with), Some(now)) = (began_with.as_ref(), now) {
+                self.queue.changed_to(id, moved(began_with, &now))?;
             }
             self.queue.complete(id, completion.content)?;
             return Ok(Some(id));

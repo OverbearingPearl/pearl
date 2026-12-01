@@ -155,3 +155,32 @@ async fn given_a_night_of_reading_one_file_when_the_report_is_read_then_the_olde
         "the line says what happened but not when, or not which round it happened in:\n{report}"
     );
 }
+
+// A row that read and changed nothing says so before its answer, because that
+// is the fact a human checks first: the answer is words, and the tree is what
+// happened.
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_read_the_tree_and_changed_nothing_when_the_report_is_read_then_it_says_the_tree_is_as_it_was()
+ {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("work.txt"), "the same every time\n").unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let queue = Queue::new();
+    let mut runner = Runner::new(queue.clone(), Printer::new(2), store, "mock")
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::WorkspaceWrite);
+    queue.append("read work.txt and say what it holds");
+    runner.run().await.unwrap();
+
+    let app = pearl_tui::App::new(queue);
+    let report = rows_text!(pearl_tui::report_lines(&app, 100));
+    assert!(
+        report.contains("nothing in the tree changed"),
+        "the report did not say the tree was untouched: {report}"
+    );
+    assert!(
+        report.contains("the file is the same every time"),
+        "the answer did not follow the fact: {report}"
+    );
+}

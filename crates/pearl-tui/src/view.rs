@@ -349,6 +349,22 @@ fn lay_out(
             }
             lines.push(Line::default());
         }
+    // What the row did to the tree, said before its answer: an answer is
+    // words, and the fact a human checks first is whether anything is
+    // different now. A row that ended with the tree as it found it says so,
+    // because that is the commonest way a row ends with nothing to show.
+    if let Some(n) = node
+        && n.state == pearl_core::NodeState::Done
+        && let Some(paths) = n.changed
+    {
+        let said = match paths {
+            0 => String::from("nothing in the tree changed"),
+            1 => String::from("one path changed"),
+            n => format!("{n} paths changed"),
+        };
+        lines.push(Line::styled(said, dim));
+        lines.push(Line::default());
+    }
     let mut answer_at = lines.len();
     // A question standing is the news. The row names it in one line; the
     // report carries it whole -- the options a question offers are the words

@@ -104,7 +104,7 @@ async fn given_a_round_that_ran_a_tool_when_the_next_is_asked_then_the_answer_na
     let want = format!("[round 1 of {}]", Settings::new("mock").rounds());
     let last = answers(&asked[1]).pop().expect("a tool answer");
     assert!(
-        last.ends_with(&want),
+        last.contains(&want),
         "the answer does not say which round it was: {last}"
     );
 }
@@ -499,4 +499,102 @@ async fn given_a_row_that_only_looked_for_five_rounds_when_the_next_round_is_ask
         last.contains("[the loop: 5 rounds in a row have only looked"),
         "the round was not told how long it had been looking: {last}"
     );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_read_without_writing_when_it_settles_then_the_row_says_the_tree_is_as_it_was() {
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("read", r#"{"path":"a.txt"}"#)],
+        vec![("read", r#"{"path":"b.txt"}"#)],
+    ]);
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("read two files and say what they hold");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Done);
+    assert_eq!(
+        row.changed,
+        Some(0),
+        "a row that wrote nothing claimed the tree moved"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_wrote_a_file_when_it_settles_then_the_row_counts_that_path() {
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![vec![(
+        "write",
+        r#"{"path":"a.txt","content":"alpha\nbeta\n"}"#,
+    )]]);
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("add a line to a.txt");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Done);
+    assert_eq!(
+        row.changed,
+        Some(1),
+        "the path the row wrote was not counted: {:?}",
+        row.changed
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_read_and_then_answered_when_the_tree_is_untouched_then_the_answer_says_so() {
+    // The claim a loop cannot read: the row says the work is done, and the
+    // tree is exactly as it found it. The loop does not argue -- it says the
+    // fact in the round the model is deciding in, and the row is not held, so
+    // the second answer (or the same one) is taken. What the row leaves behind
+    // is the count on the row, and what the model reads is the fact.
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("read", r#"{"path":"a.txt"}"#)],
+        vec![("read", r#"{"path":"b.txt"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("read two files and say what they hold");
+    a.run().await.unwrap();
+
+    let asked = asked.lock().unwrap();
+    let last = answers(&asked[2]).pop().expect("a tool answer");
+    assert!(
+        last.contains("[nothing in the tree has changed yet: what the request asked for is not on disk]"),
+        "the round that read twice said nothing about the untouched tree: {last}"
+    );
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Done, "the fact ended the row");
+    assert_eq!(row.changed, Some(0), "the row did not carry the fact");
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_wrote_and_then_read_when_the_next_round_is_asked_then_it_is_not_told_the_tree_stood_still()
+ {
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![(
+            "write",
+            r#"{"path":"a.txt","content":"alpha\nbeta\n"}"#,
+        )],
+        vec![("read", r#"{"path":"a.txt"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("add a line to a.txt and read it back");
+    a.run().await.unwrap();
+
+    let asked = asked.lock().unwrap();
+    let last = answers(&asked[2]).pop().expect("a tool answer");
+    assert!(
+        !last.contains("nothing in the tree has changed"),
+        "a row that wrote was told the tree stood still: {last}"
+    );
+    assert_eq!(a.queue.get(id).unwrap().changed, Some(1));
 }

@@ -187,6 +187,18 @@ pub struct TaskNode {
     /// by them is not the whole record.
     #[serde(default)]
     pub notices: Vec<String>,
+    /// How many paths in the tree this stretch changed -- a file written, a
+    /// file whose text moved. A settled row that changed nothing is the fact a
+    /// human needs before reading its answer: the work that did not happen is
+    /// the commonest reason a row ends and nothing is different. None means the
+    /// row was never measured, which is what an older log and a launch with no
+    /// tools look like.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<u32>,
+    /// Whether the row has already been told that the tree is as it found it.
+    /// A row that works and then ends with nothing changed is asked to prove
+    /// it once -- the change, or the sentence saying none was needed -- and a
+    /// row that says it twice is believed, because a loop that doubts forever
     /// A queued task the human has held; the scheduler skips it until resumed.
     pub held: bool,
 }
@@ -225,6 +237,7 @@ impl TaskNode {
             cost: crate::Cost::default(),
             bills: Vec::new(),
             notices: Vec::new(),
+            changed: None,
             held: false,
         }
     }

@@ -892,6 +892,22 @@ first request and the first after a fold are billed whole by design, and a
 notice that names a designed cost twice is a notice that teaches the human to
 stop reading notices.
 
+### A row says what it changed
+
+A row's answer is words and the tree is the fact, so a stretch counts the paths
+whose fingerprints differ from the ones it began with and the row carries the
+number. The report draws it above the answer -- `nothing in the tree changed`,
+`one path changed`, `3 paths changed` -- because `Done` is a state and the count
+is what a person can check against the answer.
+
+The same fact rides every round's own answer while it is still true:
+`[nothing in the tree has changed yet: what the request asked for is not on
+disk]`. The loop does not refuse the answer that follows, since it cannot read
+words and tell a finished job from a cheerful one, and a row that only had to
+read changed nothing on purpose. On the log this was read from, a row ran 135
+rounds and 2.8M tokens with the file it was asked about untouched, and the
+screen said `Done`.
+
 ### A finished row is a line
 
 The window fold fires when the window is nearly full, which is late: a row's

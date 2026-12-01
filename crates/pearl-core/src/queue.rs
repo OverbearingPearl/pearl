@@ -497,6 +497,18 @@ impl Queue {
         self.tree().complete(id, result)
     }
 
+    /// How many paths in the tree a row's stretch changed, when it was
+    /// measured.
+    pub fn changed(&self, id: TaskId) -> Option<u32> {
+        self.tree().changed(id)
+    }
+
+    /// Record what a stretch changed, after it settled: the row says whether
+    /// the tree is different, which is what its answer cannot say for it.
+    pub fn changed_to(&self, id: TaskId, paths: u32) -> Result<()> {
+        self.tree().changed_to(id, paths)
+    }
+
     /// End a task in error; it may be retried.
     pub fn fail(&self, id: TaskId, error: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().fail(id, error)
@@ -1294,6 +1306,15 @@ impl Tree {
         let mut events = vec![self.set_state(id, NodeState::Running)?];
         events.extend(self.steer(id, text)?);
         Ok(events)
+    }
+
+    fn changed(&self, id: TaskId) -> Option<u32> {
+        self.node(id).ok().and_then(|n| n.changed)
+    }
+
+    fn changed_to(&mut self, id: TaskId, paths: u32) -> Result<()> {
+        self.node_mut(id)?.changed = Some(paths);
+        Ok(())
     }
 
     fn complete(&mut self, id: TaskId, result: impl Into<String>) -> Result<Vec<Event>> {
