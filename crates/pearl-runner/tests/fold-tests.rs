@@ -610,3 +610,61 @@ async fn given_a_task_that_never_folded_when_it_settles_then_no_rewrite_price_is
         "a task that never folded was billed for a rewrite: {notices:?}"
     );
 }
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_resumed_after_a_hold_when_its_history_folds_again_then_noted_reads_in_the_order_the_rounds_happened()
+ {
+    // A fold was numbered by the stretch it happened in, while every other
+    // notice on the row counts the rounds the row has billed. On a resumed
+    // row the report then read `round 17`, `round 18`, `round 12`, `round 39`
+    // -- numbers that go backwards inside a list that is in order, so the
+    // reader has no way to tell which clock a number is on.
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let provider = Rounder {
+        requested: Mutex::new(Vec::new()),
+        left: Mutex::new(10),
+    };
+    let settings = small_window();
+    settings.apply("rounds 5").unwrap();
+    let mut runner = Runner::new(Queue::new(), provider, store, "mock")
+        .with_fold(tight())
+        .with_settings(settings)
+        .with_tools(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+    let (id, _) = runner.queue.append("one long task");
+
+    runner.run().await.unwrap();
+    assert_eq!(
+        runner.queue.get(id).unwrap().state,
+        pearl_core::NodeState::Paused,
+        "the round limit did not stop the stretch"
+    );
+    runner.queue.run(id).unwrap();
+    runner.run().await.unwrap();
+
+    let notices = runner.queue.get(id).unwrap().notices;
+    let folds: Vec<&String> = notices.iter().filter(|n| n.contains("history: folded")).collect();
+    assert!(
+        folds.len() >= 2,
+        "the second stretch never folded again, so nothing was numbered twice: {notices:?}"
+    );
+    let rounds: Vec<usize> = notices
+        .iter()
+        .map(|n| {
+            n.strip_prefix("round ")
+                .and_then(|rest| rest.split(':').next())
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0)
+        })
+        .collect();
+    let backwards: Vec<usize> = rounds
+        .windows(2)
+        .filter(|pair| pair[1] < pair[0])
+        .map(|pair| pair[0])
+        .collect();
+    assert!(
+        backwards.is_empty(),
+        "noted goes backwards in a list that is in order, at rounds {backwards:?}: {notices:?}"
+    );
+}

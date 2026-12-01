@@ -642,9 +642,20 @@ impl<P: Provider + Sync> Runner<P> {
         // count alone says how often, never whether it was worth doing, and a
         // running total hides the shape of a long log behind one number.
         let entries = covers.last.saturating_sub(covers.first) + 1;
+        // The row's round, not this stretch's: a fold prepares the round now
+        // starting, which the row has not billed yet, so its number is the
+        // rounds billed plus one -- the count the rewrite and the results are
+        // said in. A row the human resumed carries the rounds before the
+        // hold, and a count that restarts at one makes the report read
+        // 18, 12, 39 in a list that is in order.
+        let said = self
+            .queue
+            .get(id)
+            .map(|n| n.cost.rounds as usize + 1)
+            .unwrap_or(round);
         let _ = self.queue.notice(
             id,
-            round,
+            said,
             format!(
                 "history: folded {entries} older entries, {} → {}, to fit the window",
                 Self::thousands_impl(before),
