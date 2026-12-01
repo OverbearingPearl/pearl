@@ -830,6 +830,17 @@ reading a report after the work stopped can see why the answer quotes its last
 round and not its first. The line outlives the activity note, which the answer
 replaces -- an answer shaped by a fold is not the whole record without it.
 
+A fold stands in for rounds, not for the human. What they said -- the request, a
+direction sent while the row worked, an answer to a question the loop put to
+them -- comes back with the summary and after it, in the order they said it,
+while the rounds it covers stay folded. The two are measured apart: the fill and
+the fold decision count the view, and the human's turns go on the wire on top of
+it, so a row whose human spoke often does not buy its summary twice. A number is
+not an answer without the list it counts: on this repository's own log a row
+spent fifty rounds re-deriving a codepoint because the round that offered
+seventeen glyphs had been folded away and all the request still held was "the
+human said 17".
+
 A fold says what the window did to the task; the spend notice says what the task
 did to the window. A row whose rounds have billed a whole window upstream
 without settling carries `spend: 2 rounds have billed 1.2k up -- most of it

@@ -616,13 +616,24 @@ impl<P: Provider + Sync> Runner<P> {
     /// The conversation as it would go on the wire: everything the log holds
     /// except what a summary already stands in for.
     fn messages(&self) -> Result<Vec<ChatMessage>, StoreError> {
-        let mut view = self.view_for_task()?;
+        let owners = self.queue.owners();
+        let allowed = self.task.map(|id| self.queue.context_tasks(id));
+        // The turns of the human a fold stands in for come back with the view,
+        // apart from it: the summary measures the view, and what the human said
+        // goes on the wire after the summary. A fold summarizes rounds, and the
+        // human's turn is not a round.
+        let (mut view, said) = self.store.read_view_scoped_spared(
+            self.topic.as_deref(),
+            &owners,
+            allowed.as_ref(),
+        )?;
         // A fold keeps the newest rounds and may take the request with them.
         // The rounds are answers, and an answer without its question leaves
         // the queue digest as the only user turn with something to say --
         // which is how a task once answered the list instead of the human.
         // Put the request back where the summary ends and the kept rounds
         // begin, so the view always starts with what was asked.
+        let mut asked = false;
         if let Some((task, seq, said)) = &self.request {
             if self.task == Some(*task) && !view.iter().any(|e| e.seq == *seq) {
                 let after = view
@@ -630,7 +641,21 @@ impl<P: Provider + Sync> Runner<P> {
                     .take_while(|e| e.role == EntryRole::Fold)
                     .count();
                 view.insert(after, Entry::new(*seq, EntryRole::User, said.clone()));
+                asked = true;
             }
+        }
+        // Everything else the human said that a fold covered, in the order they
+        // said it, right after the summary and the request: an answer to a
+        // question whose list is in the summary is still an answer, and a
+        // number alone is not.
+        let mut at =
+            view.iter().take_while(|e| e.role == EntryRole::Fold).count() + usize::from(asked);
+        for entry in said {
+            if view.iter().any(|e| e.seq == entry.seq) {
+                continue;
+            }
+            view.insert(at, entry);
+            at += 1;
         }
         let mut messages = replay(&view);
         // A heading with nothing under it is not context: a lone task's digest

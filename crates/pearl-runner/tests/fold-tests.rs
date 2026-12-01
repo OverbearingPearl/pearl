@@ -800,3 +800,50 @@ async fn given_a_page_smaller_than_the_lines_it_replaces_when_the_window_is_full
         folded[0]
     );
 }
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_the_human_spoke_in_when_its_history_folds_then_the_request_carries_what_they_said()
+{
+    let dir = TempDir::new().unwrap();
+    let mut store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    for i in 0..10 {
+        store
+            .append(Role::Assistant, format!("round {i}: {}", "x".repeat(400)))
+            .unwrap();
+        if i == 4 {
+            store.append(Role::User, "换一批").unwrap();
+        }
+        if i == 7 {
+            store.append(Role::User, "cursor用I，topic换一批").unwrap();
+        }
+    }
+    let recorder = Recorder::new();
+    let mut runner = Runner::new(Queue::new(), recorder, store, "mock")
+        .with_fold(tight())
+        .with_settings(small_window());
+    runner.queue.append("the next task");
+    runner.run().await.unwrap();
+
+    // The rounds are folded and paid for once. The human's turns are not
+    // rounds: they come back with the summary, in the order they were said, so
+    // an answer still has the list it was answering.
+    assert_eq!(runner.provider().folds(), 1);
+    let shown = runner.provider().last_messages();
+    let summary = shown
+        .iter()
+        .position(|m| m.starts_with("SUMMARY:"))
+        .unwrap_or_else(|| panic!("no summary in the request: {shown:?}"));
+    let batch = shown
+        .iter()
+        .position(|m| m.contains("换一批"))
+        .unwrap_or_else(|| panic!("the fold took what the human said: {shown:?}"));
+    let cursor = shown
+        .iter()
+        .position(|m| m.contains("cursor用I"))
+        .unwrap_or_else(|| panic!("the fold took what the human said: {shown:?}"));
+    assert!(
+        summary < batch && batch < cursor,
+        "what the human said came back out of order: {shown:?}"
+    );
+}

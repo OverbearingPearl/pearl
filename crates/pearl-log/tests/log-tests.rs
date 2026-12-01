@@ -1,6 +1,6 @@
 //! Stories for the log: one writer, appended, resumable.
 
-use pearl_log::{Entry, Role, Store, view};
+use pearl_log::{Coverage, Entry, Role, Store, view};
 use std::fs::OpenOptions;
 use std::io::Write;
 use rstest::{fixture, rstest};
@@ -218,4 +218,55 @@ fn given_a_log_of_any_length_when_it_is_reopened_then_the_next_append_continues_
     };
     let mut store = Store::open(&path).unwrap();
     assert_eq!(store.append(Role::Assistant, "after").unwrap(), last + 1);
+}
+
+#[rstest]
+fn given_a_fold_that_covers_the_round_a_human_answered_in_when_the_view_is_read_then_their_words_come_back_apart(
+    dir: TempDir,
+) {
+    let path = dir.path().join("log.jsonl");
+    let mut store = Store::open(&path).unwrap();
+    store.append(Role::User, "which glyph reads as a cursor?").unwrap();
+    store
+        .append_asked("[{\"id\":\"c1\",\"function\":{\"name\":\"ask\"}}]", "[calling 1 tool(s)]")
+        .unwrap();
+    store
+        .append_answered("c1", "the human has answered; their answer is the next message")
+        .unwrap();
+    store.append(Role::User, "换一批").unwrap();
+    store.append(Role::Assistant, "round two").unwrap();
+    store.append(Role::Tool, "[op 0] exit 0").unwrap();
+    store.append(Role::User, "cursor用I，topic换一批").unwrap();
+    store.append(Role::Assistant, "round three").unwrap();
+    // A summary standing in for everything above, which is what a fold does to
+    // a long row: the rounds go, and the human's turns go with them.
+    store
+        .append_fold(
+            "folded: the row asked which glyph reads as a cursor and was told twice to try another batch",
+            Coverage { first: 1, last: 7 },
+        )
+        .unwrap();
+    store.append(Role::User, "17").unwrap();
+    store.append(Role::Assistant, "round five").unwrap();
+
+    let owners = std::collections::HashMap::new();
+    let (view, said) = store.read_view_scoped_spared(None, &owners, None).unwrap();
+    let shown: Vec<&str> = view.iter().map(|e| e.content.as_str()).collect();
+    let spared: Vec<&str> = said.iter().map(|e| e.content.as_str()).collect();
+    assert!(
+        shown.iter().any(|s| s.starts_with("folded:")),
+        "the summary left the view with the rounds it stands for: {shown:?}"
+    );
+    // The rounds are gone from the view, and the human's turns are not: they
+    // come back apart, in the order they were said, so "17" still has a list to
+    // be a number in.
+    assert!(
+        !shown.iter().any(|s| s.contains("换一批")),
+        "the view kept what the summary stands for: {shown:?}"
+    );
+    assert_eq!(
+        spared,
+        vec!["换一批", "cursor用I，topic换一批"],
+        "the human's turns came back out of order or not at all"
+    );
 }

@@ -524,6 +524,23 @@ impl Store {
         Self::read_view_at_scoped(&self.path, topic, owners, allowed)
     }
 
+    /// The view a request carries, and the turns of the human a fold stands in
+    /// for. A fold summarizes rounds; what the human said is the row's own
+    /// text, and a number that answers a list nobody can see any more is not an
+    /// answer -- on the log this was read from, a row spent fifty rounds
+    /// re-deriving a codepoint because the round that asked was folded away and
+    /// all that was left was "the human said 17". The two are returned apart
+    /// because they are inserted apart: the summary measures the view, and the
+    /// human's turns go on the wire after it.
+    pub fn read_view_scoped_spared(
+        &self,
+        topic: Option<&str>,
+        owners: &std::collections::HashMap<String, String>,
+        allowed: Option<&std::collections::HashSet<String>>,
+    ) -> Result<(Vec<Entry>, Vec<Entry>)> {
+        Self::read_view_at_scoped_parts(&self.path, topic, owners, allowed)
+    }
+
     /// The same read, from a log this store does not own: a child's report is
     /// read without opening a window on that child.
     pub fn read_view_at(
@@ -541,8 +558,17 @@ impl Store {
         owners: &std::collections::HashMap<String, String>,
         allowed: Option<&std::collections::HashSet<String>>,
     ) -> Result<Vec<Entry>> {
+        Ok(Self::read_view_at_scoped_parts(path, topic, owners, allowed)?.0)
+    }
+
+    fn read_view_at_scoped_parts(
+        path: &Path,
+        topic: Option<&str>,
+        owners: &std::collections::HashMap<String, String>,
+        allowed: Option<&std::collections::HashSet<String>>,
+    ) -> Result<(Vec<Entry>, Vec<Entry>)> {
         if !path.exists() {
-            return Ok(vec![]);
+            return Ok((vec![], vec![]));
         }
         let (start, folds) = Self::skim(path, topic, owners, allowed)?;
         let gone = crate::fold::Covered::of(&folds);
@@ -553,6 +579,8 @@ impl Store {
         let mut reader = BufReader::new(file);
         let mut line = Vec::new();
         let mut out = Vec::new();
+        // The human's turns a fold covers, kept aside rather than dropped.
+        let mut said = Vec::new();
         let mut n = 0;
         loop {
             line.clear();
@@ -576,16 +604,22 @@ impl Store {
                 owners,
                 allowed,
             );
-            if !keeps || gone.holds(skimp.seq) {
+            let covered = gone.holds(skimp.seq);
+            if !keeps || (covered && skimp.role != Role::User) {
                 continue;
             }
             let entry: Entry = serde_json::from_slice(&line).map_err(malformed)?;
-            out.push(entry);
+            if covered {
+                said.push(entry);
+            } else {
+                out.push(entry);
+            }
         }
         // A summary stands where the range it covers stood, not where it was
         // appended, so the log's order is not the view's order.
         out.sort_by_key(Entry::accounts_from);
-        Ok(out)
+        said.sort_by_key(Entry::accounts_from);
+        Ok((out, said))
     }
 
     /// Where the conversation this view is about begins, and the ranges its
