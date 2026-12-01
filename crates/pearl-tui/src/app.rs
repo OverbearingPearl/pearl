@@ -293,11 +293,6 @@ fn pieces(key: &str) -> Vec<String> {
     vec![String::from(key)]
 }
 
-/// The key that adds a row, as the report says it: the notice names what the
-/// row could be split into, and only the surface knows which key does that.
-/// Written as a verb because a bare `a` in a sentence reads as an article.
-pub const ADDS_A_ROW: &str = "press a to add a row";
-
 const VERBS: &[Verb] = &[
     Verb {
         group: "start",
@@ -1754,8 +1749,6 @@ impl App {
             // One pair of keys for one act: putting words in a place. With a
             // task in the hand the words are the task; without one they are a
             // line typed now. `p`/`P` were the same act under a vim letter.
-            // The report draws ADDS_A_ROW beside the row's news, so the hint
-            // and the binding are read from the same place.
             KeyCode::Char('a') => match self.hand {
                 Some(_) => self.place_hand(Position::After),
                 None => self.prompt(InputKind::Append),

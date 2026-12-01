@@ -1,7 +1,7 @@
 //! Stories for what a row's spend looks like to the eye: a row that has paid
-//! a whole window of upstream without settling carries the fact and the key
-//! that adds a row, on the report beside the queue, while a row that stayed
-//! under the window carries nothing.
+//! a whole window of upstream without settling carries the fact and what to
+//! do about it, on the report beside the queue, while a row that stayed under
+//! the window carries nothing.
 //!
 //! The runner's stories prove the notice is written; these prove a person
 //! reading the screen can act on it.
@@ -95,7 +95,7 @@ fn setup(dir: &TempDir, rounds: usize) -> (Runner<Billed>, Queue) {
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_paid_a_whole_window_while_it_ran_when_the_report_is_read_then_the_screen_carries_the_spend_and_the_key()
+async fn given_a_row_that_paid_a_whole_window_while_it_ran_when_the_report_is_read_then_the_screen_carries_the_spend_and_what_to_do_about_it()
  {
     let dir = TempDir::new().unwrap();
     let (mut runner, queue) = setup(&dir, 2);
@@ -117,12 +117,6 @@ async fn given_a_row_that_paid_a_whole_window_while_it_ran_when_the_report_is_re
     assert!(
         report.contains("split it into rows"),
         "the screen names a split but not what to do:\n{report}"
-    );
-    // The key is the surface's, so the surface says it: a runner that names a
-    // key teaches one it cannot keep.
-    assert!(
-        report.contains("press a to add a row"),
-        "the screen names a split but not the key that does it:\n{report}"
     );
 }
 
