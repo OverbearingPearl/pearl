@@ -46,6 +46,13 @@ keys on a real screen, and a report of what it did, what it asked, and what it
 added. A green suite is evidence about the suite; the screen is evidence about
 the product.
 
+It ends committed, and it does not ask: a commit is local, so a revert makes it
+right, and that is the test for a question. The message is the one the
+repository asks for — `.pi/ai-git-commit.json` when the file is there, its own
+history when it is not, and never a style borrowed from somewhere else. A green
+tree nobody committed is a diff the next run has to read backwards, and the
+sentence saying why a decision was made is the only place that reason lives.
+
 ## The stories are the specification
 
 Every test is a Given-When-Then story written with `gwt!` from `pearl-gwt`, in
@@ -133,6 +140,14 @@ Every commit leaves `make lint` green, and its subject says what changed rather
 than which stage it belongs to. A commit may leave `make test` red: tests are
 written before the module they describe, and a stage is done when its story
 passes, not when a commit is pretty.
+
+Commits land as the units close, inside the run, not in a pile at its end and
+not when the human asks for them. A run that finishes a unit and then waits is
+a run that has already lost the order: the hunks of two units sit in one tree,
+the red story that came first and the green one that followed look alike, and
+the reason a line was written is no longer anywhere the message can quote. The
+one exception is the work the run must stop for — a dependency, `vendor/`,
+`ci/`, a push — and that is a question, not a holding pattern.
 
 ## Place a module in a layer
 
