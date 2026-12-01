@@ -1281,6 +1281,18 @@ the count is about the human's patience and the bill. A row that spends its
 stretch stops where it stands and names the number the human set, not one the
 loop chose, with the key that buys another.
 
+`plan <n>` is the largest estimate a row may take on without asking, in
+upstream tokens, 150k by default and `0` for a row that never asks. A row's
+first message is a price rather than the work: one sentence naming the change
+and a fenced plan of rounds, tokens and minutes. Under the preset the work
+starts in the next round; over it the row waits with the price on its own line
+and one key that runs it, because a question asked before the spend is one
+press and a wall after it is a person deciding what the machine should try
+next. Every round after the price is told where it stands against the plan --
+`round 3 of 2 ... are past it` -- which is what makes a loop converge instead of
+being stopped: the number that says the work is over is in the round's own
+answer, not in a key the human has to press.
+
 `fold <model>` names a different model for the summary alone: writing a page of
 prose from a transcript is not what the working model is priced for. `fold auto`
 returns it to the working one. The id is asked of the endpoint in force, so a

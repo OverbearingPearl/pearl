@@ -25,7 +25,17 @@ pub fn words(root: &Path, policy: Policy) -> String {
          asks for no work -- a greeting, a question about this window -- is answered \
          in words, in one round, with no tool called. read, search and bash are for \
          work the message asks for, not for getting your bearings: nothing in this \
-         directory is yours to fix, tidy or survey unless the message says so.{}",
+         directory is yours to fix, tidy or survey unless the message says so.\n\n\
+         Your first message is what the work will cost, not the work: no tool call, \
+         one sentence naming the change you will make, then a block that opens with \
+         ```plan, three lines -- rounds, tokens, minutes -- and the fence again. \
+         Rounds and minutes are what the human feels, tokens are what they pay, and \
+         the numbers are what decides whether this runs at once or waits for their \
+         key: under the preset it runs, over it they read the price on the row and \
+         press one key. Talk yourself out of work you do not need while you price it, \
+         because the estimate is what you will be held to: every round after it reads \
+         how far you have run against it, and a plan that runs out means the next \
+         message is the change or the reason there is none.{}",
         place(root, policy),
         hand_off(),
         moves(),
@@ -46,7 +56,10 @@ pub fn child_words(root: &Path, policy: Policy) -> String {
          A message that asks for no work is answered in words, in one round, with \
          no tool called. read, search and bash are for work the message asks for, \
          not for getting your bearings: nothing here is yours to fix, tidy or \
-         survey unless the message says so.",
+         survey unless the message says so.\n\n\
+         Your first message is what the work will cost, not the work: no tool call, \
+         one sentence naming what you will find, then a block that opens with \
+         ```plan, three lines -- rounds, tokens, minutes -- and the fence again.",
         place(root, policy),
         ""
     )

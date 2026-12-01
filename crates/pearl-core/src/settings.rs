@@ -103,12 +103,13 @@ struct Knobs {
     /// rounds can spend a window of tokens inside its round count. Zero is
     /// off, which is what a human who never asked for a wall wants.
     budget: u32,
-    /// How many rounds in a row that only looked one stretch may spend before
-    /// it stops. A survey is the cheapest thing to bound and the easiest to
-    /// lose a task in: no round of it changes a file, so nothing in the work
-    /// itself says when to stop. Zero is off, which is what a human who wants
-    /// to read all day wants.
-    survey: u32,
+    /// The largest estimate a row may take on without asking. A row's first
+    /// message says what the work will cost; under this the work starts at
+    /// once, and over it the row waits for one key with the price on the row,
+    /// because the human's attention is the scarce thing and a question asked
+    /// before the spend is cheaper than a wall after it. Zero never asks,
+    /// which is what a human who wants to be surprised wants.
+    plan: u32,
     keys: Keys,
     /// A dialect the human stated, overriding the house's. None means read it
     /// off the endpoint, which is right until the endpoint proves otherwise.
@@ -193,7 +194,7 @@ impl Settings {
                 ceiling: None,
                 rounds: 64,
                 budget: 0,
-                survey: 12,
+                plan: 150_000,
                 keys: Keys::Plain,
                 dialect: None,
                 launch_house: String::from("deepseek"),
@@ -319,10 +320,9 @@ impl Settings {
         self.knobs().budget
     }
 
-    /// How many rounds in a row that only looked one stretch may spend, or
-    /// `0` for no wall.
-    pub fn survey(&self) -> u32 {
-        self.knobs().survey
+    /// The largest estimate that runs without a question, in tokens.
+    pub fn plan(&self) -> u32 {
+        self.knobs().plan
     }
 
     /// The prompt size at which the oldest messages fold into a summary: the
@@ -501,18 +501,19 @@ impl Settings {
                     format!("budget {}, one stretch's bill", crate::tokens(n))
                 })
             }
-            "survey" => {
-                let n: u32 = value.parse().map_err(|_| "survey is a number of rounds")?;
-                if n != 0 && n < 4 {
-                    return Err(String::from(
-                        "survey is 0 to take the wall down, or at least 4",
-                    ));
+            "plan" => {
+                let n: u32 = value.parse().map_err(|_| "plan is a number of tokens")?;
+                if n > 100_000_000 {
+                    return Err(String::from("plan is at most 100M tokens"));
                 }
-                k.survey = n;
+                k.plan = n;
                 Ok(if n == 0 {
-                    String::from("survey off: a stretch looks for as long as it likes")
+                    String::from("plan off: every estimate runs without a word")
                 } else {
-                    format!("survey {n}, a stretch stops after {n} rounds that only looked")
+                    format!(
+                        "plan {}, an estimate at or under it runs at once",
+                        crate::tokens(n)
+                    )
                 })
             }
             "timeout" => {
@@ -892,8 +893,8 @@ impl Settings {
         if k.budget > 0 {
             lines.push(format!("budget {}", k.budget));
         }
-        if k.survey != 12 {
-            lines.push(format!("survey {}", k.survey));
+        if k.plan != 150_000 {
+            lines.push(format!("plan {}", k.plan));
         }
         lines.push(format!("keys {}", k.keys.as_str()));
         if let Some(m) = &k.fold_model {

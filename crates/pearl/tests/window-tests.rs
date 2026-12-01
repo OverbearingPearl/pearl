@@ -384,9 +384,8 @@ async fn given_a_long_task_on_the_default_window_when_its_bills_are_averaged_the
     let store = Store::open(dir.path().join("log.jsonl")).unwrap();
     let settings = Settings::new("mock");
     let window = settings.window();
-    // Sixty rounds of one read each is the survey the loop holds at a dozen;
-    // this story is about the bills a long task averages, so the wall is down.
-    settings.apply("survey 0").unwrap();
+    // Sixty rounds of one read each: a run of looks no longer stops a row, and
+    // this story is about the bills a long task averages.
     let queue = Queue::new();
     let mut runner = Runner::new(
         queue.clone(),

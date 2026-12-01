@@ -47,10 +47,7 @@ impl Provider for Endless {
 
 fn runner(dir: &TempDir, queue: &Queue, calls: &Arc<AtomicUsize>) -> Runner<Endless> {
     // These stories are about the rounds a row spends and the bill it bills,
-    // and their plans read all day -- which is the survey the loop holds at
-    // a dozen rounds. The wall is a different knob's to name, so it is down.
-    let mut settings = Settings::new("mock");
-    settings.apply("survey 0").unwrap();
+    // and their plans read all day -- a run of looks no longer stops a row.
     Runner::new(
         queue.clone(),
         Endless {
@@ -59,7 +56,7 @@ fn runner(dir: &TempDir, queue: &Queue, calls: &Arc<AtomicUsize>) -> Runner<Endl
         Store::open(dir.path().join("s.jsonl")).unwrap(),
         "mock",
     )
-    .with_settings(settings)
+    .with_settings(Settings::new("mock"))
     .with_tools(dir.path(), Policy::WorkspaceWrite)
 }
 

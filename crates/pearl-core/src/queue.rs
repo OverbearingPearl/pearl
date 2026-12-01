@@ -402,6 +402,37 @@ impl Queue {
         self.tree().note(id, act)
     }
 
+    /// What this row said its work would cost, if it has said yet.
+    pub fn plan(&self, id: TaskId) -> Option<crate::Plan> {
+        self.get(id).and_then(|n| n.plan)
+    }
+
+    /// Record what the row said its work would cost. The estimate is the row's
+    /// own words about itself, so it is stored where a snapshot keeps it and a
+    /// fold cannot reach it -- the price is read every round, and a summary
+    /// that lost it would let the loop spend with nothing to converge on.
+    pub fn plan_the_row(&self, id: TaskId, plan: crate::Plan) -> Result<()> {
+        let mut tree = self.tree();
+        let node = tree.node_mut(id)?;
+        node.plan = Some(plan);
+        // The price is said; the work has not started, so the loop owes it one
+        // round before the row may call itself finished.
+        node.plan_owed = true;
+        Ok(())
+    }
+
+    /// Whether the row said its price and has not yet spent a round of work.
+    pub fn plan_owed(&self, id: TaskId) -> bool {
+        self.get(id).map(|n| n.plan_owed).unwrap_or(false)
+    }
+
+    /// The row's first round of work is behind it: the estimate has been paid
+    /// for, and an answer in words may now be the answer.
+    pub fn plan_paid(&self, id: TaskId) -> Result<()> {
+        self.tree().node_mut(id)?.plan_owed = false;
+        Ok(())
+    }
+
     /// Tell the human what the environment did to this task: the sandbox
     /// refused a write, or history was folded into a summary. Unlike the
     /// activity note it outlives the answer, because the answer was shaped by
@@ -1785,7 +1816,7 @@ impl Tree {
                             (!said.is_empty()).then(|| format!("{}: {said}", n.title))
                         })
                 });
-                let head = format!("▸ {} ({done}/{})", node.title, node.children.len());
+                let head = format!("✚ {} ({done}/{})", node.title, node.children.len());
                 return match last {
                     Some(said) => format!("{head} — {said}"),
                     None => head,
@@ -1824,7 +1855,7 @@ impl Tree {
                 .count();
             match node.form {
                 Form::Topic => out.push(format!(
-                    "{pad}▸ {} ({done}/{})",
+                    "{pad}✚ {} ({done}/{})",
                     node.title,
                     node.children.len()
                 )),

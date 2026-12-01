@@ -809,7 +809,6 @@ async fn given_an_endpoint_that_refuses_for_length_when_the_row_goes_on_then_it_
     // Twenty rounds of one read each is the survey the loop holds at a
     // dozen; this story is about the length refusal and the fold under it,
     // so the wall is down.
-    a.settings().apply("survey 0").unwrap();
     a.run().await.unwrap();
 
     let seen = a.provider().seen.lock().unwrap().clone();

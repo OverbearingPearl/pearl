@@ -61,15 +61,48 @@ fn out_of_budget(rounds: usize, paid: u32, budget: u32) -> String {
     )
 }
 
-/// What a row is told when its run of rounds that only looked reaches the
-/// survey line. A survey is the one run nothing in the work itself ends: no
-/// round of it changes a file, so the model that keeps finding one more
-/// thing to check has no signal but this.
-fn out_of_survey(looking: usize) -> String {
-    format!(
-        "stopped: {looking} rounds in a row have only looked and none changed a file -- \
-         space lets it look on, and a direction gives it something to change"
-    )
+/// What a row reads when its estimate is over the preset and it is waiting
+/// for one key: the price, and nothing else the human has to work out.
+fn priced(plan: pearl_core::Plan) -> String {
+    format!("this looks like {plan} -- space runs it")
+}
+
+/// What a row reads after it has said its price: the estimate is taken, and
+/// the next round is the work it names rather than another estimate.
+fn plan_taken(plan: Option<pearl_core::Plan>) -> String {
+    match plan {
+        Some(plan) => format!(
+            "[the plan is taken: {plan}. Now the work it names, and stop at the change it promised]"
+        ),
+        None => String::from(
+            "[the plan is taken. Now the work it names, and stop at the change it promised]",
+        ),
+    }
+}
+
+/// How far the plan has run, said to the row every round.
+///
+/// This is the whole of the convergence pressure: a number the model can read,
+/// against the number it promised, at the moment it is deciding what to do
+/// next. A wall would say the same thing once, to the human, after the money
+/// is spent -- and the press it asks for buys another stretch of the same
+/// wandering. Past the plan the sentence stops being advice: the next message
+/// is the change, or the reason there is none.
+fn progress(plan: pearl_core::Plan, round: usize, paid: u32) -> String {
+    if round as u32 > plan.rounds || paid > plan.tokens {
+        format!(
+            "[plan: {plan}; round {round} and {} billed are past it. The next message is the \
+             change it names and what proves it, or one sentence naming what blocks it]",
+            pearl_core::tokens(paid)
+        )
+    } else {
+        format!(
+            "[plan: {plan}; round {round} of {}, {} billed so far. Converge: the change it \
+             names, and then stop]",
+            plan.rounds,
+            pearl_core::tokens(paid)
+        )
+    }
 }
 
 /// The clock the report reads by: local time, to the minute. A queue has no
@@ -1270,6 +1303,34 @@ impl<P: Provider + Sync> Runner<P> {
                 )?;
                 return Ok(Some(id));
             }
+            // What the row said its work would cost, against what it has
+            // spent: a number it can read every round is what lets a loop
+            // converge on its own. The alternative -- a wall that stops the
+            // row and asks the human -- spends their attention instead of the
+            // model's rounds, and the press it asks for buys another stretch
+            // of the same wandering.
+            if let Some(plan) = self.queue.plan(id) {
+                let paid = self.queue.get(id).map(|n| n.cost.up).unwrap_or(0);
+                messages.push(ChatMessage::new(Role::User, progress(plan, rounds, paid)));
+            }
+            // What the human said while the last round was running lands here,
+            // at the boundary between rounds and never mid-token: the round is
+            // over, so a correction reaches the model before the next request
+            // instead of waiting for the task to be resumed -- which for most
+            // tasks never happens. A task the human has corrected is a task
+            // with a direction, and a direction that arrives after the answer
+            // is not a correction at all.
+            //
+            // Read before the walls below, because a wall that fires before
+            // the human's words are read makes the words unreachable: pressing
+            // space would stop the row again, forever, without ever seeing what
+            // they said.
+            for text in self.read_steering(id)? {
+                // A direction is work, so the run of looks it interrupts is
+                // over and the count starts again.
+                looking = 0;
+                messages.push(ChatMessage::new(Role::User, text));
+            }
             if rounds > self.settings.rounds() {
                 // It stops where it stands rather than dying: the work so
                 // far is real, and the human can hand out another stretch.
@@ -1294,26 +1355,6 @@ impl<P: Provider + Sync> Runner<P> {
                     self.queue.hold(id, "")?;
                     return Ok(Some(id));
                 }
-            }
-            let survey = self.settings.survey();
-            if survey > 0 && looking >= survey as usize {
-                // The wall that rounds and the bill cannot be: a run of
-                // rounds that only looked can stay inside both forever --
-                // each round is short and cheap -- and still spend a task
-                // changing nothing.
-                self.queue.note(id, out_of_survey(looking))?;
-                self.queue.hold(id, "")?;
-                return Ok(Some(id));
-            }
-            // What the human said while the last round was running lands here,
-            // at the boundary between rounds and never mid-token: the round is
-            // over, so a correction reaches the model before the next request
-            // instead of waiting for the task to be resumed -- which for most
-            // tasks never happens. A task the human has corrected is a task
-            // with a direction, and a direction that arrives after the answer
-            // is not a correction at all.
-            for text in self.read_steering(id)? {
-                messages.push(ChatMessage::new(Role::User, text));
             }
             // The clock starts before the fold and before any retry, because
             // it is the human's wait that the line reports, not the length of
@@ -1732,6 +1773,36 @@ impl<P: Provider + Sync> Runner<P> {
             self.keep_thinking(id, &completion)?;
             self.store
                 .append(EntryRole::Assistant, completion.content.clone())?;
+            // A row's first message is what the work will cost. Under the
+            // preset the work starts at once; over it the row waits for one
+            // key, with the price written on it, because a question asked
+            // before the spend is cheaper than a wall after it. The estimate
+            // never ends a row: the answer to a request is the change, and the
+            // price of making it is not the change.
+            if self.queue.plan(id).is_none() {
+                if let Some(plan) = pearl_core::Plan::parse(&completion.content) {
+                    let preset = self.settings.plan();
+                    self.queue.plan_the_row(id, plan)?;
+                    if preset > 0 && plan.tokens > preset {
+                        self.queue.note(id, priced(plan))?;
+                        self.queue.hold(id, "")?;
+                        return Ok(Some(id));
+                    }
+                }
+            }
+            if self.queue.plan_owed(id) {
+                // The price is said and the round after it is the work: the
+                // debt is one round, not a state the row can stay in. A row
+                // that says nothing but its price would otherwise price itself
+                // forever.
+                self.queue.plan_paid(id)?;
+                messages.push(ChatMessage::new(Role::Assistant, completion.content.clone()));
+                messages.push(ChatMessage::new(
+                    Role::User,
+                    plan_taken(pearl_core::Plan::parse(&completion.content)),
+                ));
+                continue;
+            }
             self.queue.complete(id, completion.content)?;
             return Ok(Some(id));
         }

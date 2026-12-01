@@ -60,6 +60,15 @@ impl Provider for Plan {
     }
 }
 
+fn said(request: &CompletionRequest) -> String {
+    request
+        .messages
+        .iter()
+        .map(|m| m.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn answers(request: &CompletionRequest) -> Vec<String> {
     request
         .messages
@@ -222,7 +231,6 @@ async fn given_a_row_that_reads_past_the_kept_results_when_the_older_fold_then_t
     }
     let plan = Plan::new(plan);
     let mut a = setup(&dir, plan);
-    a.settings().apply("survey 0").unwrap();
     let (id, _) = a.queue.append("read thirty files");
     a.run().await.unwrap();
     assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
@@ -258,7 +266,6 @@ async fn given_a_row_the_human_gave_another_stretch_when_the_older_outputs_refol
     let store = Store::open(dir.path().join("log.jsonl")).unwrap();
     let mut settings = Settings::new("mock");
     settings.apply("rounds 30").unwrap();
-    settings.apply("survey 0").unwrap();
     let mut a = Runner::new(Queue::new(), plan, store, "mock")
         .with_settings(settings)
         .with_tools(dir.path(), Policy::WorkspaceWrite);
@@ -462,161 +469,34 @@ async fn given_a_file_written_between_looks_when_the_look_comes_again_then_the_r
 
 #[rstest]
 #[tokio::test]
-async fn given_a_run_of_looks_that_reaches_the_survey_line_when_the_next_round_begins_then_the_row_holds_saying_why()
+async fn given_a_row_that_only_looked_for_five_rounds_when_the_next_round_is_asked_then_it_is_told_where_it_stands()
 {
     let dir = TempDir::new().unwrap();
-    let rounds: Vec<Vec<(&str, &str)>> = (0..12)
-        .map(|n| {
-            (
-                "bash",
-                match n % 3 {
-                    0 => r#"{"command":"grep -n alpha a.txt"}"#,
-                    1 => r#"{"command":"sed -n '1,40p' b.txt"}"#,
-                    _ => r#"{"command":"wc -l c.txt"}"#,
-                },
-            )
-        })
-        .map(|(t, a)| vec![(t, a)])
+    // Six reads of the same file: nothing written, nothing changed. The loop
+    // used to spend a wall here and hand the row to the human; the round says
+    // where it stands instead, and the row goes on to answer.
+    let mut rounds: Vec<Vec<(&str, &str)>> = (0..6)
+        .map(|_| vec![("read", r#"{"path":"a.txt"}"#)])
         .collect();
-    let mut a = setup(&dir, Plan::new(rounds));
-    let (id, _) = a.queue.append("survey the files");
-    a.run().await.unwrap();
-
-    let row = a.queue.get(id).unwrap();
-    assert_eq!(row.state, NodeState::Paused, "the survey was not a wall: {:?}", row.error);
-    assert!(row.error.is_none(), "a survey was reported as a failure");
-    let said = row.activity.clone().unwrap_or_default();
-    assert!(
-        said.contains("only looked"),
-        "the hold does not say what happened: {said:?}"
-    );
-}
-
-#[rstest]
-#[tokio::test]
-async fn given_a_survey_written_the_way_a_shell_really_is_when_it_reaches_the_survey_line_then_the_row_holds_saying_why()
-{
-    let dir = TempDir::new().unwrap();
-    // The three shapes a real row writes that the wall read as work: a `cd`
-    // in front of a read, a redirect to the null device, and a `>` inside a
-    // pattern. A glyph survey in this repository's own log spent a hundred
-    // rounds in these shapes and the survey line never counted one of them.
-    let rounds: Vec<Vec<(&str, &str)>> = (0..12)
-        .map(|n| {
-            (
-                "bash",
-                match n % 3 {
-                    0 => r#"{"command":"cd /tmp && grep -n alpha a.txt"}"#,
-                    1 => r#"{"command":"git log --oneline 2>/dev/null | head"}"#,
-                    _ => r#"{"command":"grep -n '❯\\|▶' b.txt"}"#,
-                },
-            )
-        })
-        .map(|(t, a)| vec![(t, a)])
-        .collect();
-    let mut a = setup(&dir, Plan::new(rounds));
-    let (id, _) = a.queue.append("survey the files");
-    a.run().await.unwrap();
-
-    let row = a.queue.get(id).unwrap();
-    assert_eq!(
-        row.state,
-        NodeState::Paused,
-        "the survey was not a wall: {:?}",
-        row.error
-    );
-    let said = row.activity.clone().unwrap_or_default();
-    assert!(
-        said.contains("12 rounds in a row have only looked"),
-        "the wall counted the looks wrong: {said:?}"
-    );
-}
-
-#[rstest]
-#[tokio::test]
-async fn given_a_survey_whose_commands_name_work_but_change_nothing_when_it_reaches_the_survey_line_then_the_row_holds()
-{
-    let dir = TempDir::new().unwrap();
-    // The shape that beat the words: a read taken through a wrapper the
-    // whitelist does not name. On this repository's own log a row spent
-    // twenty-four rounds in this shape -- `sh -c`, `python3 -c`, a scratch
-    // script written under /tmp and run -- and the survey line counted none
-    // of them, because every command named something that is not a read.
-    let rounds: Vec<Vec<(&str, &str)>> = (0..12)
-        .map(|_| vec![("bash", r#"{"command":"sh -c 'wc -l a.txt'"}"#)])
-        .collect();
-    let mut a = setup(&dir, Plan::new(rounds));
-    let (id, _) = a.queue.append("survey the files");
-    a.run().await.unwrap();
-
-    let row = a.queue.get(id).unwrap();
-    assert_eq!(
-        row.state,
-        NodeState::Paused,
-        "the survey was not a wall: {:?}",
-        row.error
-    );
-    let said = row.activity.clone().unwrap_or_default();
-    assert!(
-        said.contains("12 rounds in a row have only looked"),
-        "the wall counted the looks wrong: {said:?}"
-    );
-}
-
-#[rstest]
-#[tokio::test]
-async fn given_a_survey_broken_by_a_round_that_wrote_a_file_when_the_looks_come_again_then_the_row_keeps_working()
-{
-    let dir = TempDir::new().unwrap();
-    // Eleven looks, one write, eleven looks: the wall counts a run, and a run
-    // that ended is over. A count that only added would stop a row that did
-    // exactly what the wall asks of it.
-    let mut rounds: Vec<Vec<(&str, &str)>> = Vec::new();
-    for _ in 0..11 {
-        rounds.push(vec![("bash", r#"{"command":"sh -c 'wc -l a.txt'"}"#)]);
-    }
-    rounds.push(vec![("bash", r#"{"command":"echo wrote >> a.txt"}"#)]);
-    for _ in 0..11 {
-        rounds.push(vec![("bash", r#"{"command":"sh -c 'wc -l a.txt'"}"#)]);
-    }
-    let mut a = setup(&dir, Plan::new(rounds));
-    let (id, _) = a.queue.append("read, write, read");
-    a.run().await.unwrap();
-
-    let row = a.queue.get(id).unwrap();
-    assert_eq!(
-        row.state,
-        NodeState::Done,
-        "a write in the middle did not end the run of looks: {:?}",
-        row.error
-    );
-}
-
-#[rstest]
-#[tokio::test]
-async fn given_a_survey_turned_off_when_a_row_only_looks_then_it_never_stops_for_looking() {
-    let dir = TempDir::new().unwrap();
-    let rounds: Vec<Vec<(&str, &str)>> = (0..12)
-        .map(|n| {
-            (
-                "read",
-                match n % 2 {
-                    0 => r#"{"path":"a.txt"}"#,
-                    _ => r#"{"path":"b.txt"}"#,
-                },
-            )
-        })
-        .map(|(t, a)| vec![(t, a)])
-        .collect();
-    let mut rounds = rounds;
     rounds.push(vec![]);
-    let mut a = setup(&dir, Plan::new(rounds));
-    a.settings().apply("survey 0").unwrap();
-    let (id, _) = a.queue.append("read all day");
+    let plan = Plan::new(rounds);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("read a file all day");
     a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
     assert_eq!(
-        a.queue.get(id).unwrap().state,
+        row.state,
         NodeState::Done,
-        "a knob the human turned off held the row"
+        "a row that only looked was stopped instead of answered: {:?} / {:?}",
+        row.error,
+        row.activity
+    );
+    let asked = asked.lock().unwrap();
+    let last = said(&asked[6]);
+    assert!(
+        last.contains("[the loop: 5 rounds in a row have only looked"),
+        "the round was not told how long it had been looking: {last}"
     );
 }

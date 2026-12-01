@@ -1,0 +1,199 @@
+//! Stories for what a row says its work will cost before it spends it.
+//!
+//! The human's attention is the scarce thing: a question asked before the
+//! spend is one key, and a wall after it is a person deciding what the machine
+//! should try next. So the first message of a row is the estimate, the preset
+//! decides whether it runs at once, and every round after it reads how far the
+//! plan has run -- the number that makes a loop converge instead of being
+//! stopped.
+
+use pearl_core::{NodeState, Queue, Settings};
+use pearl_log::Store;
+use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
+use pearl_runner::{Policy, Runner};
+use rstest::rstest;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use tempfile::TempDir;
+
+const SMALL: &str = "one edit in one file.\n\n```plan\nrounds: 2\ntokens: 20k\nminutes: 1\n```";
+
+const LARGE: &str =
+    "a rewrite across the view.\n\n```plan\nrounds: 40\ntokens: 300000\nminutes: 20\n```";
+
+/// One round of a scripted conversation: words, or the calls it asks for.
+enum Step {
+    Say(&'static str),
+    Call(Vec<(&'static str, &'static str)>),
+}
+
+/// A provider that answers from a script, one round at a time, and keeps every
+/// request it was asked so a story can read what the model would have read.
+struct Script {
+    asked: Arc<Mutex<Vec<CompletionRequest>>>,
+    round: AtomicUsize,
+    steps: Vec<Step>,
+}
+
+impl Script {
+    fn new(steps: Vec<Step>) -> Self {
+        Self {
+            asked: Arc::new(Mutex::new(Vec::new())),
+            round: AtomicUsize::new(0),
+            steps,
+        }
+    }
+}
+
+impl Provider for Script {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        self.asked.lock().unwrap().push(request);
+        let n = self.round.fetch_add(1, Ordering::SeqCst);
+        match self.steps.get(n) {
+            Some(Step::Say(text)) => Ok(Completion::text(*text, "mock")),
+            Some(Step::Call(calls)) => {
+                let tool_calls = calls
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (name, args))| ToolCall {
+                        id: format!("c{n}_{i}"),
+                        kind: "function".into(),
+                        function: Function {
+                            name: (*name).into(),
+                            arguments: (*args).into(),
+                        },
+                    })
+                    .collect();
+                Ok(Completion {
+                    content: String::new(),
+                    reasoning: None,
+                    model: "mock".into(),
+                    tool_calls,
+                    usage: Default::default(),
+                })
+            }
+            None => Ok(Completion::text("answered", "mock")),
+        }
+    }
+}
+
+fn setup(dir: &TempDir, script: Script, preset: Option<&str>) -> Runner<Script> {
+    std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let settings = Settings::new("mock");
+    if let Some(line) = preset {
+        settings.apply(line).unwrap();
+    }
+    Runner::new(Queue::new(), script, store, "mock")
+        .with_settings(settings)
+        .with_tools(dir.path(), Policy::WorkspaceWrite)
+}
+
+fn said(request: &CompletionRequest) -> String {
+    request
+        .messages
+        .iter()
+        .map(|m| m.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_priced_a_small_change_when_it_is_run_then_the_work_starts_without_a_key() {
+    let dir = TempDir::new().unwrap();
+    let script = Script::new(vec![
+        Step::Say(SMALL),
+        Step::Say("changed the view, and the line reads `❯`"),
+    ]);
+    let asked = script.asked.clone();
+    let mut a = setup(&dir, script, None);
+    let (id, _) = a.queue.append("move the cursor mark");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Done, "a small price should not wait");
+    assert_eq!(row.plan.map(|p| p.tokens), Some(20_000));
+    assert_eq!(row.result.as_deref(), Some("changed the view, and the line reads `❯`"));
+
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2, "the estimate is a round, not the answer");
+    let second = said(&asked[1]);
+    assert!(
+        second.contains("the plan is taken"),
+        "the round after the price did not say it was taken: {second}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_priced_more_than_the_preset_when_it_is_run_then_the_row_shows_the_price_and_one_key()
+ {
+    let dir = TempDir::new().unwrap();
+    let script = Script::new(vec![
+        Step::Say(LARGE),
+        Step::Say("the view now reads `❯`"),
+    ]);
+    let asked = script.asked.clone();
+    let mut a = setup(&dir, script, Some("plan 10000"));
+    let (id, _) = a.queue.append("rework the marks");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(
+        row.state,
+        NodeState::Paused,
+        "an estimate over the preset must wait for the human"
+    );
+    let activity = row.activity.clone().unwrap_or_default();
+    assert!(
+        activity.contains("~40 rounds, ~300.0k tokens, ~20 min -- space runs it"),
+        "the row does not say what it will cost: {activity}"
+    );
+    assert!(
+        asked.lock().unwrap().len() == 1,
+        "nothing may be spent before the human's key"
+    );
+
+    a.queue.run(id).unwrap();
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+    let asked = asked.lock().unwrap();
+    let second = said(&asked[1]);
+    assert!(
+        second.contains("plan: ~40 rounds, ~300.0k tokens, ~20 min"),
+        "the resumed round was not told the price it was approved at: {second}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_ran_past_its_own_price_when_the_next_round_is_asked_then_it_is_told_to_converge()
+ {
+    let dir = TempDir::new().unwrap();
+    let script = Script::new(vec![
+        Step::Say(SMALL),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt","offset":1}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt","limit":1}"#)]),
+        Step::Say("done"),
+    ]);
+    let asked = script.asked.clone();
+    let mut a = setup(&dir, script, None);
+    let (id, _) = a.queue.append("change one line");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    // The plan is two rounds: the second is inside it, the third is past it.
+    let inside = said(&asked[1]);
+    assert!(
+        inside.contains("round 2 of 2"),
+        "a round inside the plan was not told where it stood: {inside}"
+    );
+    let past = said(&asked[2]);
+    assert!(
+        past.contains("are past it") && past.contains("The next message is the change"),
+        "a row past its own price was not told to converge: {past}"
+    );
+}

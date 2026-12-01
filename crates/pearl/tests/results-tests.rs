@@ -107,10 +107,8 @@ async fn given_a_night_of_reading_one_file_when_the_report_is_read_then_the_olde
     let mut runner = Runner::new(queue.clone(), Printer::new(30), store, "mock")
         .with_settings(Settings::new("mock"))
         .with_tools(dir.path(), Policy::WorkspaceWrite);
-    // Thirty reads of one file are also thirty rounds that only looked, and the
-    // survey wall stops a stretch at twelve: this story is about what a folded
-    // output reads like, so the other wall is taken down rather than armed.
-    runner.settings().apply("survey 0").unwrap();
+    // Thirty reads of one file are also thirty rounds that only looked, which
+    // no longer stops a row: the story is about a folded output's words.
     queue.append("read work.txt until you are sure");
 
     runner.run().await.unwrap();

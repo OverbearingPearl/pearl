@@ -137,6 +137,18 @@ pub struct TaskNode {
     pub state: NodeState,
     pub children: Vec<TaskId>,
     pub steering: Vec<Steering>,
+    /// What this row said its work would cost, in the first message it wrote.
+    /// It lives on the row rather than in the conversation because a fold
+    /// keeps summaries, and a price a summary cannot carry is a price every
+    /// round would have to guess at again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<crate::Plan>,
+    /// Whether the row has said its price and not yet done a round of work.
+    /// The estimate is a message, not the task: a row that stops at the price
+    /// has answered nothing, so the loop owes it one more round -- once, which
+    /// is what this flag is for. It clears the moment a round calls a tool.
+    #[serde(default)]
+    pub plan_owed: bool,
     pub frame: Option<Frame>,
     pub question: Option<String>,
     /// What came of the work. The log holds it as the message that answered, so
@@ -200,6 +212,8 @@ impl TaskNode {
             state: NodeState::Queued,
             children: Vec::new(),
             steering: Vec::new(),
+            plan: None,
+            plan_owed: false,
             frame: None,
             question: None,
             result: None,
