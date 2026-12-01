@@ -486,6 +486,46 @@ async fn given_a_run_of_looks_that_reaches_the_survey_line_when_the_next_round_b
 
 #[rstest]
 #[tokio::test]
+async fn given_a_survey_written_the_way_a_shell_really_is_when_it_reaches_the_survey_line_then_the_row_holds_saying_why()
+{
+    let dir = TempDir::new().unwrap();
+    // The three shapes a real row writes that the wall read as work: a `cd`
+    // in front of a read, a redirect to the null device, and a `>` inside a
+    // pattern. A glyph survey in this repository's own log spent a hundred
+    // rounds in these shapes and the survey line never counted one of them.
+    let rounds: Vec<Vec<(&str, &str)>> = (0..12)
+        .map(|n| {
+            (
+                "bash",
+                match n % 3 {
+                    0 => r#"{"command":"cd /tmp && grep -n alpha a.txt"}"#,
+                    1 => r#"{"command":"git log --oneline 2>/dev/null | head"}"#,
+                    _ => r#"{"command":"grep -n '❯\\|▶' b.txt"}"#,
+                },
+            )
+        })
+        .map(|(t, a)| vec![(t, a)])
+        .collect();
+    let mut a = setup(&dir, Plan::new(rounds));
+    let (id, _) = a.queue.append("survey the files");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(
+        row.state,
+        NodeState::Paused,
+        "the survey was not a wall: {:?}",
+        row.error
+    );
+    let said = row.activity.clone().unwrap_or_default();
+    assert!(
+        said.contains("12 rounds in a row have only looked"),
+        "the wall counted the looks wrong: {said:?}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
 async fn given_a_survey_turned_off_when_a_row_only_looks_then_it_never_stops_for_looking() {
     let dir = TempDir::new().unwrap();
     let rounds: Vec<Vec<(&str, &str)>> = (0..12)

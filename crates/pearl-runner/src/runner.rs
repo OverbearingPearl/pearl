@@ -139,8 +139,8 @@ fn a_look(name: &str, args: &str) -> bool {
 /// and the writing ones are named outright: a command that redirects or
 /// edits in place is work, however innocuous its first word.
 fn only_reads(command: &str) -> bool {
-    let c = command.trim_start();
-    if c.contains('>') || c.contains("sed -i") || c.contains(" tee ") {
+    let c = without_the_walk_in(command);
+    if c.contains("sed -i") || c.contains(" tee ") || names_a_write(c) {
         return false;
     }
     const READS: &[&str] = &[
@@ -149,6 +149,63 @@ fn only_reads(command: &str) -> bool {
         "git diff", "git status", "git branch",
     ];
     READS.iter().any(|w| c.starts_with(w))
+}
+
+/// The command with the `cd <path> && ` in front of it taken off. The shell
+/// a row is handed starts at the root of its copy, so a row that names a
+/// path absolutely begins every command with one, and reading that word as
+/// work is how a hundred rounds of looking came to count as none.
+fn without_the_walk_in(command: &str) -> &str {
+    let mut c = command.trim_start();
+    loop {
+        let Some(rest) = c.strip_prefix("cd ") else {
+            return c;
+        };
+        let Some(cut) = rest.find("&&").or_else(|| rest.find(';')) else {
+            return c;
+        };
+        // A lone path is a walk-in; `cd a && b && c` is already chained and
+        // is peeled one step at a time by the next turn of the loop.
+        if rest[..cut].split_whitespace().count() != 1 {
+            return c;
+        }
+        c = rest[cut..]
+            .trim_start_matches("&&")
+            .trim_start_matches(';')
+            .trim_start();
+    }
+}
+
+/// Whether the words name a file to write: a redirect outside quotes that is
+/// not to the null device and not from one stream to another. A pattern with
+/// a `>` in it and a `2>/dev/null` on the end of a read are both reads, and a
+/// survey written either way is still a survey.
+fn names_a_write(command: &str) -> bool {
+    let mut quote: Option<char> = None;
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, q @ ('"' | '\'')) => quote = Some(q),
+            (None, '>') => {
+                let rest: String = chars.clone().collect();
+                let rest = rest.trim_start();
+                if !(rest.starts_with('&') || rest.starts_with("/dev/null")) {
+                    return true;
+                }
+                // Past the device or the stream this redirect names, so a
+                // second redirect in the same words is read as one.
+                for c in chars.by_ref() {
+                    if c.is_whitespace() || matches!(c, ';' | '|' | '&' | ')') {
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// How a child's run ended. Spending its rounds is not a failure: the rounds
