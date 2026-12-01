@@ -113,7 +113,7 @@ async fn given_a_row_that_paid_a_whole_window_while_it_ran_when_the_report_is_re
         .find(|line| line.contains("spend:"))
         .expect("the report never says what the row paid:\n{report}");
     assert!(
-        line.contains("spend: 2 rounds have billed 1.2k up")
+        line.contains("spend: 2 rounds have billed 1.2k up, 600 of it new")
             && line.contains("re-sent every round"),
         "the screen says a number but not what it means:\n{report}"
     );

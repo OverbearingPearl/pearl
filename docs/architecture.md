@@ -851,16 +851,21 @@ workspace, which on the same log cost fifty rounds.
 
 A fold says what the window did to the task; the spend notice says what the task
 did to the window. A row whose rounds have billed a whole window upstream
-without settling carries `spend: 2 rounds have billed 1.2k up -- most of it
-this conversation re-sent every round, not new work; if the row holds more than
+without settling carries `spend: 2 rounds have billed 1.2k up, 600 of it new --
+the rest was this conversation re-sent every round; if the row holds more than
 one acceptance, split it into rows` -- once per window crossing, not once
 per round, because a row in its fortieth round does not need the same sentence
 forty times, and never on a stretch's first round, because a row the human
 resumed was born billed and the notice it earned before is still on the row.
 The total is the provider's own count across the row's rounds, and most of it
 is the conversation carried into every request rather than the row's own
-appetite -- the notice says so, because a total that read as the row's own
-spend would read as a lie to anyone who checked. The remedy named is the split
+appetite -- the notice names both numbers, because a total that read as the
+row's own spend would read as a lie to anyone who checked, and a total that
+read as work done would read as a result. `600 of it new` is the sum of what
+each round's bill said was not billed before (`Bill::added`), which is the
+only part of the number the row itself spent; on this repository's own log a
+row that stopped at 605.0k had added 33.9k, and the human reading that line
+was the one who worked it out by hand. The remedy named is the split
 itself -- several rows of work standing in one place is what ran past the
 window -- and the key that makes one is the help page's, not the report's.
 

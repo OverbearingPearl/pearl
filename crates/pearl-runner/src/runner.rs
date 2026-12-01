@@ -951,6 +951,22 @@ impl<P: Provider + Sync> Runner<P> {
         };
         let paid = u64::from(node.cost.up);
         let rounds = node.cost.rounds;
+        // How much of that bill was reading the row had not paid for before.
+        // The rest is the conversation re-sent, which is the part a human
+        // cannot tell from the total: 600.0k billed says nothing about
+        // whether the round learned anything. A record older than the
+        // measurement counts its prompt as new, which is what it said at the
+        // time (Cost::added); every later one says its own growth.
+        let bills = self.queue.bills_since(id, 0);
+        let mut new = 0u64;
+        for (at, bill) in bills.iter().enumerate() {
+            new += match bill.added {
+                Some(added) => u64::from(added),
+                None if at == 0 => u64::from(bill.cost.up),
+                None => 0,
+            };
+        }
+        let new = new.min(paid);
         let windows = (paid / window) as u32;
         let told = self.spend_told.get(&id).copied().unwrap_or(0);
         if windows == 0 || windows <= told {
@@ -964,10 +980,11 @@ impl<P: Provider + Sync> Runner<P> {
             id,
             rounds as usize,
             format!(
-                "spend: {rounds} rounds have billed {} up -- most of it this \
-                 conversation re-sent every round, not new work; if the row holds \
+                "spend: {rounds} rounds have billed {} up, {} of it new -- the \
+                 rest was this conversation re-sent every round; if the row holds \
                  more than one acceptance, split it into rows",
                 pearl_core::tokens(node.cost.up),
+                pearl_core::tokens(new as u32),
             ),
         );
     }
