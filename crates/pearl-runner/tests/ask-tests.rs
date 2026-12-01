@@ -6,9 +6,9 @@
 use std::sync::{Arc, Mutex};
 
 use pearl_core::{NodeState, Queue, TaskId};
-use pearl_log::Store;
+use pearl_log::{Budget, Role, Store};
 use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
-use pearl_runner::Runner;
+use pearl_runner::{FoldPolicy, Runner};
 use rstest::rstest;
 use tempfile::TempDir;
 
@@ -255,5 +255,128 @@ async fn given_a_task_that_waits_when_the_human_steers_it_then_the_words_arrive(
     assert!(
         seen.iter().any(|m| m.contains("keep it in pearl-core")),
         "words given to a waiting row were dropped"
+    );
+}
+
+/// A provider that asks one question with a numbered list of choices, then
+/// answers, and keeps what it was shown.
+struct Listed {
+    calls: Mutex<usize>,
+    asked: Mutex<Vec<CompletionRequest>>,
+}
+
+/// The list the human answers by number.
+const GLYPHS: &str = "which glyph reads as a cursor?\\n\\n1 \u{203a}  2 \u{276f}  3 \u{21a0}  4 \u{21a6}";
+
+impl Provider for Listed {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        // The fold is asked for a page, and a page is not a round.
+        let folding = request
+            .messages
+            .iter()
+            .any(|m| m.content.contains("You are folding"));
+        self.asked.lock().unwrap().push(request);
+        if folding {
+            return Ok(Completion::text(
+                "SUMMARY: the row read the file and decided things",
+                "mock",
+            ));
+        }
+        let mut calls = self.calls.lock().unwrap();
+        *calls += 1;
+        if *calls == 1 {
+            return Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "call_ask".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "ask".into(),
+                        arguments: format!("{{\"question\":\"{GLYPHS}\"}}"),
+                    },
+                }],
+                usage: Default::default(),
+            });
+        }
+        Ok(Completion {
+            content: String::from("the second one, as you said"),
+            reasoning: None,
+            model: "mock".into(),
+            tool_calls: Vec::new(),
+            usage: Default::default(),
+        })
+    }
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_answered_a_question_when_its_history_folds_then_the_request_still_names_the_list()
+{
+    let dir = TempDir::new().unwrap();
+    // A history already over the window, so the round that asked is inside what
+    // a fold covers and the answer is nearly all that is left of it.
+    let mut store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    for i in 0..20 {
+        store
+            .append(Role::Assistant, format!("round {i}: {}", "x".repeat(400)))
+            .unwrap();
+    }
+    let queue = Queue::new();
+    let (id, _) = queue.append("give the topic a glyph that reads as a heading");
+    let runner = Runner::new(
+        queue.clone(),
+        Listed {
+            calls: Mutex::new(0),
+            asked: Mutex::new(Vec::new()),
+        },
+        store,
+        "mock",
+    )
+    .with_fold(FoldPolicy {
+        budget: Budget {
+            keep_recent: 3,
+            tail_tokens: 200,
+            min_fold_tokens: 100,
+        },
+    })
+    .with_settings({
+        let mut settings = pearl_core::Settings::new("mock");
+        settings.apply("window 1000").unwrap();
+        settings
+    });
+    let mut runner = runner;
+    let watching = queue.clone();
+    let answered = tokio::spawn(async move {
+        for _ in 0..100 {
+            if watching.get(id).map(|n| n.state) == Some(NodeState::AwaitingInput) {
+                watching.answer(id, "2").unwrap();
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    });
+    runner.run().await.unwrap();
+    answered.await.unwrap();
+
+    // The human answered with a number. The list it counts was offered by a
+    // round the fold took, so the turn the human answered in has to carry it:
+    // otherwise the row reads "2" and re-derives which glyph that was.
+    let asked = runner.provider().asked.lock().unwrap();
+    let last = asked
+        .iter()
+        .filter(|r| !r.messages.iter().any(|m| m.content.contains("You are folding")))
+        .next_back()
+        .expect("the run made no request of the task");
+    let said = last
+        .messages
+        .iter()
+        .find(|m| m.role == pearl_provider::Role::User && m.content.starts_with('2'))
+        .unwrap_or_else(|| panic!("the human's answer is not in the request: {last:?}"));
+    assert!(
+        said.content.contains('\u{276f}'),
+        "the answer came without the list it chose from: {:?}",
+        said.content
     );
 }

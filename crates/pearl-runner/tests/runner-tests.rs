@@ -512,8 +512,10 @@ async fn given_a_question_when_the_human_answers_then_that_answer_is_the_message
     // The tool result told the model the answer would be the next message. A
     // model told to look for a message that never comes answers from a guess
     // and never says so.
+    // The words are the message's own words; the question they answer rides
+    // after them, so "use serde" is where the human put it.
     assert!(
-        seen.iter().any(|m| m == "use serde"),
+        seen.iter().any(|m| m.starts_with("use serde")),
         "the answer the model was promised never arrived: {seen:?}"
     );
 }

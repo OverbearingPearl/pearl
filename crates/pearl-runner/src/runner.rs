@@ -358,6 +358,14 @@ pub struct Runner<P: Provider> {
     /// The rows that have been told their cache collapsed. Once per row: the
     /// fact is the same fact every round after it, and the report is read.
     cache_told: std::collections::HashMap<TaskId, ()>,
+    /// The question the row in flight is waiting on, while it waits. The human
+    /// answers with a number or a name, and a fold can take the round that
+    /// offered the list the number counts: on the log this was read from, a row
+    /// spent fifty rounds re-deriving which codepoint "17" meant while its own
+    /// summary said the list was gone. So the turn the human answers in carries
+    /// the question with it -- the human's turn outlives the fold, the
+    /// question is what makes it an answer.
+    asking: Option<String>,
 }
 
 /// How many of the newest tool outputs a request carries whole. They are the
@@ -392,6 +400,7 @@ impl<P: Provider + Sync> Runner<P> {
             fold_owed: false,
             cache_seen: std::collections::HashMap::new(),
             cache_told: std::collections::HashMap::new(),
+            asking: None,
             meter: Meter::new(),
         }
     }
@@ -1726,9 +1735,11 @@ impl<P: Provider + Sync> Runner<P> {
         if let Err(e) = self.queue.ask(id, question) {
             return format!("ask: {e}");
         }
+        self.asking = Some(question.to_string());
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             if self.halted(id) {
+                self.asking = None;
                 return String::from("ask: the human took the task away before answering");
             }
             match self.queue.get(id).map(|n| n.state) {
@@ -1740,7 +1751,10 @@ impl<P: Provider + Sync> Runner<P> {
                 Some(pearl_core::NodeState::Queued)
                 | Some(pearl_core::NodeState::Paused)
                 | Some(pearl_core::NodeState::AwaitingInput) => {}
-                _ => return String::from("ask: the task ended before the question was answered"),
+                _ => {
+                    self.asking = None;
+                    return String::from("ask: the task ended before the question was answered");
+                }
             }
         }
     }
@@ -1755,12 +1769,23 @@ impl<P: Provider + Sync> Runner<P> {
     /// whoever picks the work up next.
     fn read_steering(&mut self, id: TaskId) -> Result<Vec<String>, RunnerError> {
         let mut read = Vec::new();
+        let mut asking = self.asking.take();
         for event in Scheduler::new().at_boundary(&mut self.queue, id) {
             if let Event::SteeringInjected { text, .. } = event {
+                // The first thing the human says after a question answers it,
+                // and the words alone do not say what: "17" is a number only
+                // beside the list it counts. The question goes with the answer
+                // into the human's own turn, which is the one thing a fold
+                // keeps.
+                let text = match asking.take() {
+                    Some(asked) => format!("{text}\n\n[answering: {asked}]"),
+                    None => text,
+                };
                 self.store.append(EntryRole::User, text.clone())?;
                 read.push(text);
             }
         }
+        self.asking = asking;
         Ok(read)
     }
 

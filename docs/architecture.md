@@ -841,6 +841,14 @@ spent fifty rounds re-deriving a codepoint because the round that offered
 seventeen glyphs had been folded away and all the request still held was "the
 human said 17".
 
+An answer carries the question it answers. When the loop stops to ask, the
+human's turn is written as their words and, under them, the question -- so a
+fold that takes the round which offered the list leaves the answer standing:
+`2` beside the four glyphs it counts, not `2` alone. The question is quoted into
+the human's own turn because that turn is the part a fold keeps, and because an
+answer nobody can read as an answer is one the loop has to re-derive from the
+workspace, which on the same log cost fifty rounds.
+
 A fold says what the window did to the task; the spend notice says what the task
 did to the window. A row whose rounds have billed a whole window upstream
 without settling carries `spend: 2 rounds have billed 1.2k up -- most of it
