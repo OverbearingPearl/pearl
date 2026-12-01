@@ -157,7 +157,10 @@ async fn given_a_row_that_went_on_after_its_rounds_ran_out_when_the_window_is_re
     queue.run(id).unwrap();
     runner.run().await.unwrap();
     let spent = calls.load(Ordering::SeqCst);
-    assert_eq!(spent, 128, "the two stretches are not the same length");
+    // Sixty-four rounds and the ceiling round that was asked for words, twice:
+    // going on still buys the same stretch, and the round the ceiling spends
+    // is part of it.
+    assert_eq!(spent, 130, "the two stretches are not the same length");
     runner
         .log()
         .clone()
@@ -210,20 +213,20 @@ async fn given_a_stretch_the_human_named_when_the_rounds_run_out_then_the_row_na
 
     assert_eq!(
         calls.load(Ordering::SeqCst),
-        4,
-        "the stretch was not the one named"
+        5,
+        "the stretch was not the one named, plus the round the ceiling spent"
     );
     let row = queue.get(id).unwrap();
     assert_eq!(row.state, NodeState::Paused);
     let said = row.activity.clone().unwrap_or_default();
     assert!(
-        said.contains("4 rounds") && said.contains("another 4"),
+        said.contains("against a ceiling of 4") && said.contains("another 4"),
         "the row does not name the stretch the human set: {said}"
     );
     queue.focus_on(id).unwrap();
     let shown = report(&pearl_tui::App::new(queue.clone()));
     assert!(
-        shown.contains("4 rounds") && shown.contains("another 4"),
+        shown.contains("against a ceiling of 4") && shown.contains("another 4"),
         "the window does not show the stretch the human set: {shown}"
     );
 }

@@ -598,3 +598,71 @@ async fn given_a_row_that_wrote_and_then_read_when_the_next_round_is_asked_then_
     );
     assert_eq!(a.queue.get(id).unwrap().changed, Some(1));
 }
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_whose_ceiling_came_before_its_answer_when_the_last_round_answers_in_words_then_the_row_settles()
+ {
+    // The ceiling is a last resort, and a last resort earns its round: the
+    // row is told what the next message has to be, and a message in words is
+    // an answer even if it arrives a round late. Before this the ceiling
+    // stopped the row without ever saying why, and the only way on was a key
+    // that bought the same rounds again.
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("read", r#"{"path":"a.txt"}"#)],
+        vec![("read", r#"{"path":"b.txt"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let mut settings = Settings::new("mock");
+    settings.apply("rounds 2").unwrap();
+    let mut a = Runner::new(Queue::new(), plan, store, "mock")
+        .with_settings(settings)
+        .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (id, _) = a.queue.append("read two files and say what they hold");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Done, "the ceiling round was not taken as an answer");
+    let asked = asked.lock().unwrap();
+    let last = asked.last().expect("the ceiling round's request");
+    assert!(
+        said(last).contains("[the ceiling: 3 rounds and"),
+        "the round past the ceiling was not told what it was for: {:?}",
+        said(last)
+    );
+    assert!(
+        said(last).contains("no tool calls"),
+        "the ceiling round did not say what it could be spent on: {:?}",
+        said(last)
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_whose_ceiling_round_asks_for_a_tool_when_the_next_round_begins_then_the_stretch_stops()
+ {
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("read", r#"{"path":"a.txt"}"#)],
+        vec![("read", r#"{"path":"b.txt"}"#)],
+        vec![("read", r#"{"path":"c.txt"}"#)],
+    ]);
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let mut settings = Settings::new("mock");
+    settings.apply("rounds 2").unwrap();
+    let mut a = Runner::new(Queue::new(), plan, store, "mock")
+        .with_settings(settings)
+        .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (id, _) = a.queue.append("read three files");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Paused, "a round that asked for tools past the ceiling ran on");
+    let said = row.activity.clone().unwrap_or_default();
+    assert!(
+        said.contains("asked for the change, and asked for tools instead"),
+        "the row does not say why it stopped: {said:?}"
+    );
+}

@@ -187,17 +187,19 @@ async fn given_a_stretch_whose_bill_reached_its_budget_when_the_next_round_begin
     let (id, _) = a.queue.append("read it four times");
     a.run().await.unwrap();
 
-    // 600 a round: the third round's bill put the stretch at 1800, and the
-    // fourth round was never asked for.
+    // 600 a round: the third round's bill put the stretch at 1800, past the
+    // 1500 it was allowed. The fourth round is the ceiling's own -- it is
+    // asked for the change, and it asks for a read instead, which is where
+    // the stretch ends.
     let row = a.queue.get(id).unwrap();
     assert_eq!(row.state, NodeState::Paused, "the budget was not the wall: {:?}", row.error);
     assert!(row.error.is_none(), "a spent budget was reported as a failure");
     let said = row.activity.clone().unwrap_or_default();
     assert!(
-        said.contains("budget") && said.contains("space"),
+        said.contains("budget") && said.contains("asked for the change"),
         "the row does not say what happened or how to go on: {said:?}"
     );
-    assert_eq!(row.cost.rounds, 3, "the round past the budget was paid for");
+    assert_eq!(row.cost.rounds, 4, "the ceiling round was not paid for");
 }
 
 #[rstest]
@@ -223,7 +225,7 @@ async fn given_a_row_that_resumed_after_its_budget_when_the_human_gives_it_space
     a.run().await.unwrap();
     let row = a.queue.get(id).unwrap();
     assert_eq!(row.state, NodeState::Done, "the resume paid the old bill again: {:?}", row.error);
-    assert_eq!(row.cost.rounds, 6, "three reads, two more, then the answer");
+    assert_eq!(row.cost.rounds, 5, "four reads and the answer were the whole of it");
 }
 
 #[rstest]

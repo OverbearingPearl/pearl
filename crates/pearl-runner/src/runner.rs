@@ -41,23 +41,34 @@ fn wants_fanout(c: &pearl_provider::Completion) -> bool {
 /// much was spent, and the key that buys another stretch: a bound the human
 /// can neither see nor pass is a wall, and the work on the row up to here is
 /// real. The number is the one the human set, not one the loop chose.
-fn out_of_rounds(rounds: usize) -> String {
+/// What a row is told when a stretch has run past its ceiling: the round is
+/// bought, and what it can be spent on is words.
+///
+/// The stop that follows is the harness's, not a question for the human: a
+/// model that asks for another tool after this line has been told what the
+/// round is for, and the row says so on its line rather than in a prompt.
+fn at_the_ceiling(rounds: usize, paid: u32) -> String {
     format!(
-        "stopped after {rounds} rounds of tools without an answer -- space gives it another {rounds}"
+        "[the ceiling: {rounds} rounds and {} billed. The next message must be the change the \
+         request names, or one sentence naming what blocks it -- no tool calls, because a round \
+         that asks for one ends this stretch]",
+        pearl_core::tokens(paid),
     )
 }
 
-/// What a row is told when its stretch's bill reaches its budget. The same
-/// shape as out_of_rounds: what happened, what it cost, and the key that
-/// goes on. The bill is the stretch's own -- a row the human resumed was
-/// born billed, and the rounds before the hold are not this stretch's debt.
-fn out_of_budget(rounds: usize, paid: u32, budget: u32) -> String {
+/// What a row's line says when the ceiling round asked for tools instead of
+/// answering. The same shape as the notes beside it: what happened, what it
+/// cost, and what the human's next key buys.
+fn out_of_ceiling(rounds: usize, paid: u32, ceiling: usize, budget: u32) -> String {
+    let bill = if budget > 0 {
+        format!(", {} of the stretch's budget of {}", pearl_core::tokens(paid), pearl_core::tokens(budget))
+    } else {
+        String::new()
+    };
     format!(
-        "stopped after {rounds} rounds having billed {} up, at the stretch's budget of {} -- \
-         space gives it another {}",
-        pearl_core::tokens(paid),
-        pearl_core::tokens(budget),
-        pearl_core::tokens(budget),
+        "stopped: {rounds} rounds of tools against a ceiling of {ceiling}{bill} -- the round \
+         before was asked for the change, and asked for tools instead; space gives it another \
+         {ceiling}"
     )
 }
 
@@ -1292,6 +1303,9 @@ impl<P: Provider + Sync> Runner<P> {
         // words is the one who can tell what the words are worth, and the
         // number it reads costs nothing but the fingerprint it already takes.
         let mut stirred = false;
+        // Whether this stretch has spent its one instruction round at the
+        // ceiling. The second crossing is the stop.
+        let mut told_ceiling = false;
         // A read the model already made: the arguments, how many tool answers
         // the conversation held when it was answered, the round, and the text.
         // The count is what makes the answer findable again after a fold: the
@@ -1359,30 +1373,36 @@ impl<P: Provider + Sync> Runner<P> {
                 looking = 0;
                 messages.push(ChatMessage::new(Role::User, text));
             }
-            if rounds > self.settings.rounds() {
-                // It stops where it stands rather than dying: the work so
-                // far is real, and the human can hand out another stretch.
-                self.queue.note(id, out_of_rounds(self.settings.rounds()))?;
-                self.queue.hold(id, "")?;
-                return Ok(Some(id));
-            }
             let budget = self.settings.budget();
-            if budget > 0 {
-                // The bill, not the clock: a round re-sends the conversation,
-                // so a row of small rounds can spend a window of tokens
-                // inside its round count. The bill read here is the one the
-                // last round's answer earned -- the round in flight has not
-                // been asked for yet.
-                let paid = self
-                    .queue
-                    .get(id)
-                    .map(|n| n.cost.up.saturating_sub(spend_at))
-                    .unwrap_or(0);
-                if paid >= budget {
-                    self.queue.note(id, out_of_budget(rounds, paid, budget))?;
+            // The bill, not the clock: a round re-sends the conversation, so
+            // a row of small rounds can spend a window of tokens inside its
+            // round count. The bill read here is the one the last round's
+            // answer earned -- the round in flight has not been asked for yet.
+            let paid = self
+                .queue
+                .get(id)
+                .map(|n| n.cost.up.saturating_sub(spend_at))
+                .unwrap_or(0);
+            let ceiling = self.settings.rounds();
+            if rounds > ceiling || (budget > 0 && paid >= budget) {
+                // A ceiling is a last resort, so it is spent on a question
+                // before it is spent on a stop: the round that crosses it is
+                // told what the next message has to be, and a round that
+                // answers in words is an answer. Only a round that asks for
+                // tools there ends the stretch -- holding the row is what
+                // hands the decision back, and a decision handed back once is
+                // one the human has to make again every stretch.
+                if told_ceiling {
+                    // The round that found the ceiling is the one the row is
+                    // on now, and it has not run: the count the line says is
+                    // the rounds that did.
+                    self.queue
+                        .note(id, out_of_ceiling(rounds.saturating_sub(1), paid, ceiling, budget))?;
                     self.queue.hold(id, "")?;
                     return Ok(Some(id));
                 }
+                told_ceiling = true;
+                messages.push(ChatMessage::new(Role::User, at_the_ceiling(rounds, paid)));
             }
             // The clock starts before the fold and before any retry, because
             // it is the human's wait that the line reports, not the length of

@@ -1293,9 +1293,15 @@ rather than its peak (ADR 37).
 `rounds <n>` is how many rounds of tools one stretch of a row is worth, 64 by
 default and 1 to 1000. It was a bound on the prompt when the round count was the
 only thing between a task and a full window; folding bounds the prompt now, so
-the count is about the human's patience and the bill. A row that spends its
-stretch stops where it stands and names the number the human set, not one the
-loop chose, with the key that buys another.
+the count is about the human's patience and the bill. A row that reaches it is
+given one more round and told what the round is for -- `[the ceiling: 65 rounds
+and 2.8M billed. The next message must be the change the request names, or one
+sentence naming what blocks it -- no tool calls]` -- and a message in words is
+an answer. Only a ceiling round that asks for a tool ends the stretch, and the
+row's line says so, with the key that buys another. The order matters: a stop
+first hands the decision to the human before the model has been told what it
+was, which is how a person ends up pressing space to watch the same rounds
+again. `budget <n>` spends its ceiling the same way.
 
 `plan <n>` is the largest estimate a row may take on without asking, in
 upstream tokens, 150k by default and `0` for a row that never asks. A row's
