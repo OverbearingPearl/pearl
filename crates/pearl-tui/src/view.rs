@@ -347,6 +347,11 @@ fn lay_out(
                 let said = format!("· {notice}");
                 lines.extend(wrap(&said, width).into_iter().map(|l| Line::styled(l, dim)));
             }
+            // The key, said here and not by the runner: the notice names what
+            // the row could be split into, and the surface is the only layer
+            // that knows which key adds a row. A runner that names a key
+            // teaches a key it cannot keep.
+            lines.push(Line::styled(format!("  {}", crate::app::ADDS_A_ROW), dim));
             lines.push(Line::default());
         }
     let mut answer_at = lines.len();

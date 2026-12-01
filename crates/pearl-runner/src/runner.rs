@@ -808,7 +808,7 @@ impl<P: Provider + Sync> Runner<P> {
             format!(
                 "spend: {rounds} rounds have billed {} up -- most of it this \
                  conversation re-sent every round, not new work; if the row holds \
-                 more than one acceptance, split it (a adds a row)",
+                 more than one acceptance, split it into rows",
                 pearl_core::tokens(node.cost.up),
             ),
         );

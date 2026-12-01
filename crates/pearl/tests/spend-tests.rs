@@ -115,7 +115,13 @@ async fn given_a_row_that_paid_a_whole_window_while_it_ran_when_the_report_is_re
         "the screen says a number but not what it means:\n{report}"
     );
     assert!(
-        report.contains("split it (a adds a row)"),
+        report.contains("split it into rows"),
+        "the screen names a split but not what to do:\n{report}"
+    );
+    // The key is the surface's, so the surface says it: a runner that names a
+    // key teaches one it cannot keep.
+    assert!(
+        report.contains("press a to add a row"),
         "the screen names a split but not the key that does it:\n{report}"
     );
 }

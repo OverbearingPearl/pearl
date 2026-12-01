@@ -96,7 +96,7 @@ fn spend_notices(runner: &Runner<Billed>, id: pearl_core::TaskId) -> Vec<String>
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_whose_rounds_have_paid_a_whole_window_when_it_settles_then_the_row_names_the_spend_and_the_key_that_adds_a_row()
+async fn given_a_row_whose_rounds_have_paid_a_whole_window_when_it_settles_then_the_row_names_the_spend_and_what_to_do_about_it()
  {
     let dir = TempDir::new().unwrap();
     let plan = Billed::new(vec![
@@ -116,9 +116,10 @@ async fn given_a_row_whose_rounds_have_paid_a_whole_window_when_it_settles_then_
     assert!(
         said[0].contains("spend: 2 rounds have billed 1.2k up")
             && said[0].contains("most of it this conversation re-sent every round, not new work")
-            && said[0].contains("if the row holds more than one acceptance, split it (a adds a row)"),
+            && said[0].contains("if the row holds more than one acceptance, split it into rows")
+            && !said[0].contains("adds a row"),
         "the notice does not say what was billed, in which rounds, what it mostly \
-         was, or what to do: {:?}",
+         was, or what to do, or it names a key this layer does not own: {:?}",
         said[0]
     );
 }
