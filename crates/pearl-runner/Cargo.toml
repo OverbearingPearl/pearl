@@ -19,6 +19,7 @@ thiserror.workspace = true
 futures.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+jiff.workspace = true
 
 [dev-dependencies]
 pearl-gwt.workspace = true

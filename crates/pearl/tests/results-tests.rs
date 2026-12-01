@@ -146,8 +146,14 @@ async fn given_a_night_of_reading_one_file_when_the_report_is_read_then_the_olde
         .lines()
         .find(|line| line.contains("results: folded"))
         .expect("the report has no line about the folded outputs");
+    // The hour it happened at leads, the round follows: a row read back after
+    // a resume is a list of things that happened at different times, and the
+    // round is a count, not a clock.
+    let said = notice.trim_start().trim_start_matches('·').trim_start();
     assert!(
-        notice.trim_start().starts_with("· round "),
-        "the line says what happened but not which round it happened in:\n{report}"
+        said.len() > "00:00 round 1: ".len()
+            && said.as_bytes()[2] == b':'
+            && said["00:00".len()..].starts_with(" round "),
+        "the line says what happened but not when, or not which round it happened in:\n{report}"
     );
 }

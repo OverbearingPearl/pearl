@@ -819,11 +819,12 @@ reading is the provider's own token count, not an estimate.
 
 The status row answers "how full", and the report answers "what happened to this
 task". So a fold also leaves a line on the task it folded for: `noted` sits
-above the answer with `round 3: history: folded 12 older entries, 26.4k ->
-7.1k, to fit the window` -- once per fold, with the round it happened in and
-the size before and after, because a count alone says how often the fold
-happened and never whether it was worth doing, and a line read under a dozen
-bills has to say which one it belongs to.
+above the answer with `19:03 round 3: history: folded 12 older entries, 26.4k
+-> 7.1k, to fit the window` -- once per fold, with the hour it happened at,
+the round it happened in and the size before and after, because a count alone
+says how often the fold happened and never whether it was worth doing, a line
+read under a dozen bills has to say which one it belongs to, and a row read
+back after a resume spans hours whose notices the round alone cannot date.
 The count in the header is the log's, and the line is the task's; a human
 reading a report after the work stopped can see why the answer quotes its last
 round and not its first. The line outlives the activity note, which the answer
@@ -833,16 +834,16 @@ A fold says what the window did to the task; the spend notice says what the task
 did to the window. A row whose rounds have billed a whole window upstream
 without settling carries `spend: 2 rounds have billed 1.2k up -- most of it
 this conversation re-sent every round, not new work; if the row holds more than
-one acceptance, split it (a adds a row)` -- once per window crossing, not once
+one acceptance, split it into rows` -- once per window crossing, not once
 per round, because a row in its fortieth round does not need the same sentence
 forty times, and never on a stretch's first round, because a row the human
 resumed was born billed and the notice it earned before is still on the row.
 The total is the provider's own count across the row's rounds, and most of it
 is the conversation carried into every request rather than the row's own
 appetite -- the notice says so, because a total that read as the row's own
-spend would read as a lie to anyone who checked. The remedy named is the key
-that adds a row beside the one in hand: a row that ran past a window was most
-likely several rows' worth of work standing in one place.
+spend would read as a lie to anyone who checked. The remedy named is the split
+itself -- several rows of work standing in one place is what ran past the
+window -- and the key that makes one is the help page's, not the report's.
 
 Two prices arrive without the row asking for them, and the row names both. A
 fold rewrites the head of the conversation, and a cache is a promise about

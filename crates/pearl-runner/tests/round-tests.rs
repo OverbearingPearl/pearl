@@ -198,6 +198,14 @@ async fn given_the_same_file_read_twice_when_nothing_changed_then_the_second_ans
     );
 }
 
+/// What a notice says once the hour it happened at is behind it.
+fn after_the_clock(line: &str) -> &str {
+    match line.split_once(' ') {
+        Some((when, rest)) if when.len() == 5 && when.as_bytes()[2] == b':' => rest,
+        _ => line,
+    }
+}
+
 #[rstest]
 #[tokio::test]
 async fn given_a_row_that_reads_past_the_kept_results_when_the_older_fold_then_the_notice_names_the_row_s_round()
@@ -225,7 +233,7 @@ async fn given_a_row_that_reads_past_the_kept_results_when_the_older_fold_then_t
         .find(|n| n.contains("results: folded"))
         .expect("the fold never said itself: {notices:?}");
     assert!(
-        fold.starts_with("round 29:"),
+        after_the_clock(fold).starts_with("round 29:"),
         "the fold happened while the row was on its twenty-ninth round, \
          not the round the notice named: {fold}"
     );
@@ -278,7 +286,7 @@ async fn given_a_row_the_human_gave_another_stretch_when_the_older_outputs_refol
         "the fold was said once for the work that caused it, got {folds:?}"
     );
     assert!(
-        folds[0].starts_with("round 29:"),
+        after_the_clock(folds[0]).starts_with("round 29:"),
         "the notice names the round the row was on when the fold grew, not \
          a stretch's first: {}",
         folds[0]

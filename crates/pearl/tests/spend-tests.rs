@@ -104,7 +104,10 @@ async fn given_a_row_that_paid_a_whole_window_while_it_ran_when_the_report_is_re
     assert_eq!(runner.queue.get(id).unwrap().state, NodeState::Done);
 
     let app = pearl_tui::App::new(queue);
-    let report = rows_text!(pearl_tui::report_lines(&app, 100));
+    let wrapped = rows_text!(pearl_tui::report_lines(&app, 100));
+    // The report wraps at the pane's width, and a wrap breaks a word rather
+    // than moving it: the same words with a line break dropped in.
+    let report = wrapped.replace('\n', "");
     let line = report
         .lines()
         .find(|line| line.contains("spend:"))

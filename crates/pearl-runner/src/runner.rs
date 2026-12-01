@@ -72,6 +72,14 @@ fn out_of_survey(looking: usize) -> String {
     )
 }
 
+/// The clock the report reads by: local time, to the minute. A queue has no
+/// clock, so every notice carries the time it was written at -- read back
+/// after a resume, a list of news is a list of things that happened at
+/// different hours, and the round alone cannot tell the human which.
+fn clock() -> String {
+    jiff::ZonedDateTime::now().strftime("%H:%M").to_string()
+}
+
 /// The files one tool call touches, as far as the loop can see them: a read
 /// or an edit names its path, and a shell command is scanned for tokens that
 /// look like paths in this tree. The scan over-matches nothing that matters
@@ -718,7 +726,7 @@ impl<P: Provider + Sync> Runner<P> {
             .get(id)
             .map(|n| n.cost.rounds as usize + 1)
             .unwrap_or(round);
-        let _ = self.queue.notice(
+        let _ = self.noticed(
             id,
             said,
             format!(
@@ -877,6 +885,18 @@ impl<P: Provider + Sync> Runner<P> {
     /// who checks. Said once per window, and never on a stretch's first
     /// round: a row the human resumed was born billed, and the notice it
     /// earned before is still on the row.
+    /// A notice stamped with the clock, since the queue keeps the line and the
+    /// runner is the one that knows when. Every notice the loop writes goes
+    /// through here, so the report never has to guess.
+    fn noticed(
+        &mut self,
+        id: TaskId,
+        round: usize,
+        said: impl Into<String>,
+    ) -> std::result::Result<Vec<Event>, pearl_core::QueueError> {
+        self.queue.notice_at(id, &clock(), round, said)
+    }
+
     fn tell_the_spend(&mut self, id: TaskId, first_round: bool) {
         let window = u64::from(self.settings.window());
         if window == 0 {
@@ -896,7 +916,7 @@ impl<P: Provider + Sync> Runner<P> {
         if first_round {
             return;
         }
-        let _ = self.queue.notice(
+        let _ = self.noticed(
             id,
             rounds as usize,
             format!(
@@ -926,7 +946,7 @@ impl<P: Provider + Sync> Runner<P> {
             return;
         }
         let rounds = self.queue.get(id).map(|n| n.cost.rounds).unwrap_or(0);
-        let _ = self.queue.notice(
+        let _ = self.noticed(
             id,
             rounds as usize,
             format!(
@@ -972,7 +992,7 @@ impl<P: Provider + Sync> Runner<P> {
         }
         self.cache_told.insert(id, ());
         let rounds = self.queue.get(id).map(|n| n.cost.rounds).unwrap_or(0);
-        let _ = self.queue.notice(
+        let _ = self.noticed(
             id,
             rounds as usize,
             format!(
@@ -1279,7 +1299,7 @@ impl<P: Provider + Sync> Runner<P> {
                         .get(id)
                         .map(|n| n.cost.rounds as usize + 1)
                         .unwrap_or(rounds);
-                    let _ = self.queue.notice(
+                    let _ = self.noticed(
                         id,
                         said,
                         format!(
@@ -1370,7 +1390,7 @@ impl<P: Provider + Sync> Runner<P> {
                             format!("the window was full ({status}): history folded, asking again"),
                         );
                         if was != self.ceiling {
-                            let _ = self.queue.notice(
+                            let _ = self.noticed(
                                 id,
                                 rounds,
                                 format!(
@@ -1521,7 +1541,7 @@ impl<P: Provider + Sync> Runner<P> {
                         for ((at, _), mut output) in asked.iter().zip(outputs) {
                             let call = &completion.tool_calls[*at];
                             if let Some(notice) = output.notice.clone() {
-                                let _ = self.queue.notice(id, rounds, notice);
+                                let _ = self.noticed(id, rounds, notice);
                             }
                             // A file read twice, unchanged, is the same text
                             // paid for twice. Said as a line when the first
@@ -1881,13 +1901,12 @@ impl<P: Provider + Sync> Runner<P> {
             Ok(Ending::Answered(text)) => {
                 match self.land(spawn) {
                     Ok(Some(said)) => {
-                        let _ = self.queue.notice(child, round, said);
+                        let _ = self.noticed(child, round, said);
                     }
                     Ok(None) => {}
                     Err(why) => {
                         let _ = self
-                            .queue
-                            .notice(child, round, format!("not landed: {why}"));
+                            .noticed(child, round, format!("not landed: {why}"));
                     }
                 }
                 self.queue.complete(child, text)?;
@@ -2199,8 +2218,9 @@ async fn run_child<P: Provider>(
             stubbed = folded;
             if rounds > 1 {
                 let said = queue.get(id).map(|n| n.cost.rounds as usize + 1).unwrap_or(rounds);
-                let _ = queue.notice(
+                let _ = queue.notice_at(
                     id,
+                    &clock(),
                     said,
                     format!(
                         "results: folded {folded} older tool outputs to a line each; \

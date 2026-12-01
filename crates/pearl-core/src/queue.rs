@@ -431,6 +431,19 @@ impl Queue {
         self.tree().notice(id, round, text)
     }
 
+    /// A notice that says when it happened. The clock is the runner's, because
+    /// a queue has no clock: it takes the words it is given and puts them where
+    /// the report reads them.
+    pub fn notice_at(
+        &self,
+        id: TaskId,
+        when: &str,
+        round: usize,
+        text: impl Into<String>,
+    ) -> Result<Vec<Event>> {
+        self.tree().notice_at(id, when, round, text)
+    }
+
     /// Keep what the model worked out before answering. Presentation, like a
     /// note: a cancelled node refuses it and the work goes on.
     pub fn thought(&self, id: TaskId, text: impl Into<String>) -> Result<Vec<Event>> {
@@ -1199,6 +1212,16 @@ impl Tree {
         round: usize,
         text: impl Into<String>,
     ) -> Result<Vec<Event>> {
+        self.notice_at(id, "", round, text)
+    }
+
+    fn notice_at(
+        &mut self,
+        id: TaskId,
+        when: &str,
+        round: usize,
+        text: impl Into<String>,
+    ) -> Result<Vec<Event>> {
         // A task that has already settled cannot learn anything new, and a line
         // under a finished answer would be a change to a record the human has
         // read. Everything else carries the news.
@@ -1207,13 +1230,16 @@ impl Tree {
         }
         // The round is part of the line, not of the drawing: the report prints
         // the string it was given, and the log a human greps has to say when
-        // the thing happened too. A notice from before notices had rounds is
-        // still read as it was written.
+        // the thing happened too. The clock leads because a list of news is
+        // read against the wall the human remembers, and the round is the
+        // coordinate the line is about. A notice from before either was known
+        // is still read as it was written.
         let text = text.into();
-        let line = if round == 0 {
-            text
-        } else {
-            format!("round {round}: {text}")
+        let line = match (when.is_empty(), round) {
+            (true, 0) => text,
+            (true, _) => format!("round {round}: {text}"),
+            (false, 0) => format!("{when} {text}"),
+            (false, _) => format!("{when} round {round}: {text}"),
         };
         self.node_mut(id)?.notices.push(line);
         Ok(vec![])

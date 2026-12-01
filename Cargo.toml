@@ -34,6 +34,7 @@ ratatui = "0.30"
 crossterm = "0.29"
 clap = { version = "4", features = ["derive"] }
 rstest = "0.26"
+jiff = "1"
 tempfile = "3"
 
 [profile.release]

@@ -262,16 +262,27 @@ async fn given_a_history_over_the_window_when_it_folds_then_the_task_carries_the
     );
     // A fold and the fold of older outputs happen in a round, and a notice
     // read under the bills has to say which one or the reader cannot tell
-    // what the round was doing when the history changed under it.
+    // what the round was doing when the history changed under it. It leads
+    // with the hour for the same reason: a row read back after a resume is a
+    // list of things that happened at different times, and the round is a
+    // count, not a clock.
     assert!(
-        notices.iter().all(|n| n.starts_with("round ")),
-        "a notice arrived without the round it happened in: {notices:?}"
+        notices.iter().all(|n| after_the_clock(n).starts_with("round ")),
+        "a notice arrived without the hour or the round it happened in: {notices:?}"
     );
 }
 
 /// Seed a log whose bulk is shell output: a call, then a long answer to it.
 /// The opening line is the op handle and the last line is what went wrong,
 /// which is the pair a fold has to keep.
+/// What a notice says once the hour it happened at is behind it.
+fn after_the_clock(line: &str) -> &str {
+    match line.split_once(' ') {
+        Some((when, rest)) if when.len() == 5 && when.as_bytes()[2] == b':' => rest,
+        _ => line,
+    }
+}
+
 fn seed_output(dir: &TempDir, bills: usize, bytes: usize) -> Store {
     let mut store = Store::open(dir.path().join("log.jsonl")).unwrap();
     for i in 0..bills {

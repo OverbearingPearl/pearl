@@ -344,6 +344,14 @@ impl Provider for ReadALot {
     }
 }
 
+/// What a notice says once the hour it happened at is behind it.
+fn after_the_clock(line: &str) -> &str {
+    match line.split_once(' ') {
+        Some((when, rest)) if when.len() == 5 && when.as_bytes()[2] == b':' => rest,
+        _ => line,
+    }
+}
+
 #[rstest]
 #[tokio::test]
 async fn given_a_child_that_reads_the_same_file_when_it_keeps_going_then_its_older_outputs_are_a_line()
@@ -384,11 +392,13 @@ async fn given_a_child_that_reads_the_same_file_when_it_keeps_going_then_its_old
         outputs[0]
     );
     let notices = &a.queue.get(spawned[0].child).unwrap().notices;
+    let said = notices
+        .iter()
+        .find(|n| n.contains("results: folded"))
+        .expect("the child folded its history and never said so");
     assert!(
-        notices
-            .iter()
-            .any(|n| n.starts_with("round ") && n.contains("results: folded")),
-        "the child folded its history and did not say when: {notices:?}"
+        after_the_clock(said).starts_with("round "),
+        "the child folded its history and did not say when or in which round: {said}"
     );
 }
 
