@@ -4,7 +4,8 @@ Date: 2026-11-28
 
 ## Status
 
-Superseded by [ADR 51](../0051-why-the-cursor-is-weight-and-a-glyph-of-its-own.md)
+Superseded by [ADR 51](0051-why-the-cursor-is-weight-and-a-glyph-of-its-own.md),
+then [ADR 63](../0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md)
 
 ## Context
 

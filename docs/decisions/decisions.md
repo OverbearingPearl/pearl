@@ -49,7 +49,6 @@
 | 0048 | [Why accepting work is an undo, not a review](0048-why-accepting-work-is-an-undo-not-a-review.md) |  |
 | 0049 | [Why a landing is computed against the copy the child was given](0049-why-a-landing-is-computed-against-the-copy-the-child-was-given.md) |  |
 | 0050 | [Why the suite is a command the human names](0050-why-the-suite-is-a-command-the-human-names.md) |  |
-| 0051 | [Why the cursor is weight and a glyph of its own](0051-why-the-cursor-is-weight-and-a-glyph-of-its-own.md) |  |
 | 0052 | [Why the usage report asks the terminal nothing](0052-why-the-usage-report-asks-the-terminal-nothing.md) |  |
 | 0053 | [Why a story is written with a macro](0053-why-a-story-is-written-with-a-macro.md) |  |
 | 0054 | [Why the family's crates live in repositories of their own](0054-why-the-family-s-crates-live-in-repositories-of-their-own.md) |  |
@@ -60,5 +59,6 @@
 | 0059 | [Default scope honors gitignore](0059-default-scope-honors-gitignore.md) |  |
 | 0060 | [Why a request stops at the row in hand](0060-why-a-request-stops-at-the-row-in-hand.md) |  |
 | 0061 | [Why a paused child keeps its copy and its before-image](0061-why-a-paused-child-keeps-its-copy-and-its-before-image.md) |  |
-| 0062 | [Why a move is offered and not sent](0062-why-a-move-is-offered-and-not-sent.md) |  |
+| 0062 | [Why the answer ends by naming three moves, and why taking one is not sending it](0062-why-a-move-is-offered-and-not-sent.md) |  |
+| 0063 | [Why the cursor holds column 0 and a topic wears a cross](0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md) |  |
 

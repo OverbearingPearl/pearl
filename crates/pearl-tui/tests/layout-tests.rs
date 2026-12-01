@@ -1214,7 +1214,7 @@ fn given_two_topics_at_the_root_when_the_queue_is_read_then_each_says_how_far_it
 
     let row = lines
         .iter()
-        .find(|l| l.contains("▸ parser"))
+        .find(|l| l.contains("✚ parser"))
         .unwrap_or_else(|| panic!("no topic row: {lines:?}"));
     // The count is a reading and readings stand at the right edge, so it is
     // no longer the word after the title -- it is the last thing on the row.
@@ -1240,13 +1240,13 @@ fn given_a_topic_whose_part_finished_when_the_list_is_read_then_the_topic_says_h
     // the count is the only thing that tells the human how far it got.
     let row = screen
         .lines()
-        .find(|l| l.contains("▸ parser"))
+        .find(|l| l.contains("✚ parser"))
         .unwrap_or_else(|| panic!("no topic row:\n{screen}"));
     assert!(
         row.trim_end().ends_with("1/2"),
         "no count on the topic's row: {row:?}"
     );
-    assert!(screen.contains("❯ · ▸ parser"), "{screen}");
+    assert!(screen.contains("⟶ · ✚ parser"), "{screen}");
     let _ = idle;
 }
 
@@ -1263,7 +1263,7 @@ fn given_a_topic_whose_last_part_settled_when_the_list_is_read_then_the_topic_is
 
     let row = screen
         .lines()
-        .find(|l| l.contains("▸ parser"))
+        .find(|l| l.contains("✚ parser"))
         .unwrap_or_else(|| panic!("no topic row:\n{screen}"));
     assert!(
         row.contains("✓") && row.trim_end().ends_with("1/1"),
@@ -1301,7 +1301,7 @@ fn given_a_topic_with_a_part_when_the_queue_is_read_then_the_part_steps_in_under
     let rows: Vec<&str> = screen.lines().collect();
     let top = rows
         .iter()
-        .position(|r| r.contains("▸ parser"))
+        .position(|r| r.contains("✚ parser"))
         .expect("no topic");
     let below = rows[top + 1];
 
@@ -1310,12 +1310,70 @@ fn given_a_topic_with_a_part_when_the_queue_is_read_then_the_part_steps_in_under
     assert!(
         below.starts_with("  ")
             && below.contains("· ↳ write the lexer")
-            && !below.starts_with("❯  ·"),
+            && !below.starts_with("⟶  ·"),
         "the part is not marked as belonging to its topic: {below}"
     );
     assert!(
         top + 1 < rows.len() && rows[top + 2].starts_with(" queue"),
         "the topic's parts did not come straight after it: {rows:?}"
+    );
+}
+
+/// The hand's mark is one column for the whole list. A row is built as
+/// `{cursor}{indent}{badge}`, so the mark a moving hand wears stands in column
+/// 0 at every depth: an indent in front of it moved it one column right for
+/// every topic over the row, and the eye looking for the hand had to hunt a
+/// column that changed as it moved.
+#[rstest]
+fn given_a_cursor_at_every_depth_when_the_list_is_drawn_then_the_cursor_holds_column_0_at_every_depth() {
+    let queue = Queue::new();
+    let (outer, _) = queue.topic("parser").unwrap();
+    let (middle, _) = queue.add_child(outer, "lexer").unwrap();
+    let (inner, _) = queue.add_child(middle, "tokens").unwrap();
+    queue.append("other");
+
+    for (id, title) in [(outer, "parser"), (middle, "lexer"), (inner, "tokens")] {
+        queue.focus_on(id).unwrap();
+        let lines = pearl_tui::list_lines(&queue, 80);
+        let row = lines
+            .iter()
+            .find(|line| line.contains(title))
+            .unwrap_or_else(|| panic!("the row for {title} left the list: {lines:?}"));
+        assert!(
+            row.starts_with('⟶'),
+            "the hand is not in column 0 on `{title}`: {row:?}"
+        );
+        assert_eq!(
+            row.matches('⟶').count(),
+            1,
+            "two hands on one list: {row:?}"
+        );
+    }
+
+    // The indent still does its work behind the mark: the part steps in under
+    // its topic, and the part of a part one column further, so what moved out
+    // of the indent is the hand's mark alone.
+    queue.focus_on(inner).unwrap();
+    let lines = pearl_tui::list_lines(&queue, 80);
+    let row = |title: &str| {
+        lines
+            .iter()
+            .find(|line| line.contains(title))
+            .unwrap_or_else(|| panic!("no row for {title}: {lines:?}"))
+            .chars()
+            .skip(2)
+            .collect::<String>()
+    };
+    let at = |title: &str| row(title).find('·').expect("no badge on the row");
+    assert_eq!(
+        at("lexer"),
+        at("parser") + 2,
+        "the part did not step in one level: {lines:?}"
+    );
+    assert_eq!(
+        at("tokens"),
+        at("parser") + 4,
+        "the part of a part did not step in two: {lines:?}"
     );
 }
 
@@ -1669,13 +1727,13 @@ fn given_a_task_in_hand_when_topic_is_pressed_then_the_row_says_it_is_one() {
     // it is a key that did nothing.
     let mut app = app_with(2);
     app.handle_key(key(KeyCode::Char('t')));
-    assert!(!app.key_items().join(" · ").contains('▸'));
+    assert!(!app.key_items().join(" · ").contains('✚'));
 
     app.handle_key(key(KeyCode::Char('A')));
 
     assert_eq!(app.hand_form(), Some(pearl_core::Form::Topic));
     let row = app.key_items().join(" · ");
-    assert!(row.contains("▸"), "the held topic is not marked: {row}");
+    assert!(row.contains("✚"), "the held topic is not marked: {row}");
     let notice = app.notice.clone().unwrap_or_default();
     assert!(
         notice.contains("is a topic now"),
@@ -1939,7 +1997,7 @@ fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_
     );
     let cursor_row = screen
         .lines()
-        .position(|line| line.contains('❯'))
+        .position(|line| line.contains('⟶'))
         .unwrap_or_else(|| panic!("the hand is not on the screen:\n{screen}"));
     let weight = row_style(&app, 80, 10, cursor_row as u16).1;
     assert!(
@@ -1947,13 +2005,13 @@ fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_
         "the cursor's row is not the heaviest thing in the pane: {weight:?}\n{screen}"
     );
     assert_eq!(
-        screen.matches('❯').count(),
+        screen.matches('⟶').count(),
         1,
         "the screen says where the hand is more than once:\n{screen}"
     );
     let topic_row = screen
         .lines()
-        .position(|line| line.contains("▸ parser"))
+        .position(|line| line.contains("✚ parser"))
         .expect("the topic left the list");
     assert_ne!(topic_row, cursor_row, "the topic row is not the cursor");
 }
@@ -1978,12 +2036,12 @@ fn given_a_running_task_and_the_cursor_on_another_when_the_list_is_drawn_then_th
         .find(|line| line.contains('▶') && line.contains("build the parser"))
         .unwrap_or_else(|| panic!("the running task lost its badge:\n{screen}"));
     assert!(
-        !busy.contains('❯'),
+        !busy.contains('⟶'),
         "the running badge is the cursor's glyph: {busy:?}"
     );
     let cursor = screen
         .lines()
-        .find(|line| line.contains('❯') && line.contains("write the grammar"))
+        .find(|line| line.contains('⟶') && line.contains("write the grammar"))
         .unwrap_or_else(|| panic!("the hand is not on the row it was put on:\n{screen}"));
     assert!(
         !cursor.contains('▶'),

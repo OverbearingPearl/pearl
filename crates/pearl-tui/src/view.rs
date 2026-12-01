@@ -550,9 +550,12 @@ pub fn list_rows(queue: &Queue, width: usize) -> Vec<(Option<pearl_core::TaskId>
     // The hole is drawn where the row stood, so it steps in under its topic the
     // way the row does: an indent of its own is the only thing that says "this
     // one lives inside that one" now that the row itself is off the list.
+    // The hole keeps the cursor's column empty, as it did while the row that
+    // lived there wore the cursor: the badge of a hole stands where the badges
+    // of the rows around it stand.
     let indent = "  ".repeat(depth_of(queue, parent));
     let line = format!(
-        "{indent}  · {} (in hand)",
+        "  {indent}· {} (in hand)",
         crate::fit::head(&title, width.saturating_sub(16 + indent.len()))
     );
     rows.insert(at.min(rows.len()), (None, line));
@@ -582,8 +585,10 @@ fn row_text(
 ) -> String {
     // The gutter belongs to the hand, so it must not borrow a badge's glyph: a
     // `▶` here read as the same mark as a running task's, and a row that is
-    // both told the eye two things at once. `❯` is the cursor's own.
-    let cursor = if Some(node.id) == focus { "❯ " } else { "  " };
+    // both told the eye two things at once. `⟶` is the cursor's own, and it is
+    // the longest mark a row can open with, so a row with nothing else on it
+    // still shows where the hand is.
+    let cursor = if Some(node.id) == focus { "⟶ " } else { "  " };
     // A part steps in under its topic behind a `↳` and at its own depth, so
     // the whole row -- badge, words and bill -- moves right together. An
     // indent on the words alone left the badge straight under the topic's,
@@ -591,7 +596,11 @@ fn row_text(
     let depth = depth_of(queue, node.parent);
     let step = if depth == 0 { "" } else { "↳ " };
     let indent = "  ".repeat(depth);
-    let head_of_row = format!("{indent}{cursor}{} {step}", badge(node.state));
+    // The cursor stands before the indent, not after it: a mark that steps in
+    // with the row moves under the hand from one row to the next, and the eye
+    // looking for it has to hunt a column that changes with the depth. At
+    // column 0 it is one place through the whole list.
+    let head_of_row = format!("{cursor}{indent}{} {step}", badge(node.state));
     // The readings stand at the right, one margin in from the edge: a column
     // of bills that floats after the words is read as part of the sentence,
     // and a column that touches the edge is read as the edge. The margin is
@@ -654,7 +663,7 @@ fn row_text(
     // queue, not a page.
     let mut first = node.title.lines().next().unwrap_or_default().to_string();
     if node.form == pearl_core::Form::Topic {
-        first.insert_str(0, "▸ ");
+        first.insert_str(0, "✚ ");
     }
     let title = if node.title.lines().count() > 1 {
         format!("{first}…")
@@ -740,13 +749,17 @@ fn render_list(app: &App, frame: &mut Frame, area: Rect) {
                 return ListItem::new(Line::from(spans)).style(crate::style::dim());
             }
             if let Some(n) = &node {
+                // The badge sits after the cursor's two cells and this row's
+                // own indent, so its place is counted rather than fixed: the
+                // cursor holds column 0 and the badge steps in under it.
+                let at = 2 + 2 * depth_of(queue, n.parent);
                 spans = vec![
-                    Span::raw(text.chars().take(2).collect::<String>()),
+                    Span::raw(text.chars().take(at).collect::<String>()),
                     Span::styled(
-                        text.chars().nth(2).map(String::from).unwrap_or_default(),
+                        text.chars().nth(at).map(String::from).unwrap_or_default(),
                         badge_style(n.state),
                     ),
-                    Span::raw(text.chars().skip(3).collect::<String>()),
+                    Span::raw(text.chars().skip(at + 1).collect::<String>()),
                 ];
             }
             ListItem::new(Line::from(spans)).style(style)

@@ -3437,7 +3437,7 @@ impl App {
             // one, because `A` changed what the row means and a screen that
             // looked the same is a key with no answer.
             let mark = match self.hand_form() {
-                Some(Form::Topic) => "▸ ",
+                Some(Form::Topic) => "✚ ",
                 _ => "",
             };
             let held = format!("in hand: {mark}{}", short(&title, 20));

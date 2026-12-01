@@ -4,7 +4,7 @@ Date: 2026-11-29
 
 ## Status
 
-Accepted
+Superseded by [63](../0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md)
 
 ## Context
 

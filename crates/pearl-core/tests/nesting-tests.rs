@@ -303,7 +303,7 @@ gwt! {
         let said = q.digest(None);
 
         assert!(
-            said.contains("▸ parser (1/1) — write the lexer: tokens come out"),
+            said.contains("✚ parser (1/1) — write the lexer: tokens come out"),
             "the topic is not named with its conclusion: {said}"
         );
         assert!(
@@ -342,7 +342,7 @@ gwt! {
             "the failure is not named: {other}"
         );
         assert!(
-            other.contains("▸ parser (0/10)"),
+            other.contains("✚ parser (0/10)"),
             "the count is wrong: {other}"
         );
         assert!(

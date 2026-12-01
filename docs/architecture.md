@@ -455,7 +455,7 @@ Four rules keep that from overflowing:
   report is already on disk and the queue is written down. It grows one row
   per line, to `clamp(height/3, 1, 8)` and never past what the window can
   spare, then scrolls with the caret.
-- **A topic's row is a topic: `▸ parser  1/2` says how many of its parts have
+- **A topic's row is a topic: `✚ parser  1/2` says how many of its parts have
 settled, so the human can see the line of work closing without opening it. A
 row is one line tall.** A task holding a paragraph shows its first line,
   `…`, and `(v shows it all)`; the whole of it is behind `v`.
@@ -607,11 +607,15 @@ emphasis, `cursor()` for the row the hand is on, `marked()` for the badge of a
 task that failed -- each of which the terminal derives from its own two
 colours, so all of them are legible in a black-and-white terminal and in one we
 have never seen (ADR 24). The cursor's row is weight, and it opens with a glyph
-no badge wears -- `❯` in the gutter, since `▶` is what a running task's badge
-says. Neither a strap of the terminal's other colour through a row of work read
+no badge wears -- `⟶` at column 0, since `▶` is what a running task's badge
+says. The cursor's mark does not step in with the row: an indent in front of it
+moved it one column right for every topic over the row, and the eye looking for
+the hand had to hunt a column that changed as it moved. Neither a strap of the
+terminal's other colour through a row of work read
 line by line nor a rule under it: those marked a row for a fact its first cell
 already states. Meaning that would have been a colour is a glyph --
-`▶ ✓ ✗ ‖ ⊘` for the states, `❯` for the hand -- or the notice line's words.
+`▶ ✓ ✗ ‖ ⊘` for the states, `⟶` for the hand, `✚` for a topic -- or the notice
+line's words.
 The rule is held by a story that walks every cell of a busy surface and fails
 if any `fg` or `bg` is not `Reset`.
 

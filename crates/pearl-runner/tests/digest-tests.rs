@@ -82,7 +82,7 @@ async fn given_work_done_in_another_topic_when_a_task_runs_then_it_reads_the_row
 
     let shown = runner.provider().last_messages().join("\n");
     assert!(
-        shown.contains("▸ parser (1/1)"),
+        shown.contains("✚ parser (1/1)"),
         "the finished line is not named: {shown}"
     );
     assert!(

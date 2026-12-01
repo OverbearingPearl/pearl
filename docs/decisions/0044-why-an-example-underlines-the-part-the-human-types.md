@@ -4,7 +4,7 @@ Date: 2026-11-28
 
 ## Status
 
-Amended by [ADR 51](0051-why-the-cursor-is-weight-and-a-glyph-of-its-own.md)
+Amended by [ADR 63](0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md)
 
 ## Context
 
