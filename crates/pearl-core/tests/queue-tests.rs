@@ -430,6 +430,22 @@ fn given_a_running_task_when_the_environment_says_what_it_did_then_the_line_name
 }
 
 #[rstest]
+fn given_the_same_news_on_two_rounds_when_the_task_is_read_then_it_is_one_line(
+    running: (Queue, pearl_core::TaskId),
+) {
+    let (q, id) = running;
+    q.notice_at(id, "19:03", 2, "sandbox: a write was refused")
+        .unwrap();
+    q.notice_at(id, "19:09", 7, "sandbox: a write was refused")
+        .unwrap();
+    assert_eq!(
+        q.get(id).unwrap().notices,
+        vec![String::from("19:03 round 2: sandbox: a write was refused")],
+        "the same refusal was said twice, and the report is read for the one that mattered"
+    );
+}
+
+#[rstest]
 fn given_a_finished_task_when_withdrawn_then_it_leaves_the_list() {
     let q = Queue::new();
     let (id, _) = q.append("write the parser");

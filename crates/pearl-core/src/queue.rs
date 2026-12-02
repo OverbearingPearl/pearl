@@ -1330,11 +1330,18 @@ impl Tree {
         // is still read as it was written.
         let text = text.into();
         let line = match (when.is_empty(), round) {
-            (true, 0) => text,
+            (true, 0) => text.clone(),
             (true, _) => format!("round {round}: {text}"),
             (false, 0) => format!("{when} {text}"),
             (false, _) => format!("{when} round {round}: {text}"),
         };
+        // The same news twice is one line. A loop that says "the tree has not
+        // changed" every round for twenty rounds has said it once, and a
+        // report that repeats it twenty times is a wall a human scrolls past
+        // to find the line that mattered.
+        if self.node(id)?.notices.iter().any(|said| said.ends_with(&text)) {
+            return Ok(vec![]);
+        }
         self.node_mut(id)?.notices.push(line);
         Ok(vec![])
     }
