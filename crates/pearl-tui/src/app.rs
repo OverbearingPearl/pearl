@@ -3055,10 +3055,26 @@ impl App {
         // A topic put on another topic is not a place but a merge -- and it is
         // a merge from either end of it, so both keys say the same word when
         // they mean the same thing.
+        // A topic with no parts has nothing to hand over, so dropping it on
+        // another topic is not a merge: it is a row taken off the list, which
+        // made `i` and `a` read as a delete. It stays a row instead, and lands
+        // at the front or the end of the level the cursor is reading -- beside
+        // the topic it points at, never inside it.
+        let empty = self
+            .queue
+            .get(id)
+            .is_some_and(|n| n.form == Form::Topic && n.children.is_empty());
         let merges = matches!(position, Position::After | Position::Now)
+            && !empty
             && self.focused_form().map(|(_, f)| f) == Some(Form::Topic)
             && self.queue.get(id).map(|n| n.form) == Some(Form::Topic);
-        let position = self.near_place(position);
+        // An empty topic is placed beside the row under the cursor, so it is
+        // not carried into that topic the way `a` and `i` carry a part.
+        let position = if empty {
+            position
+        } else {
+            self.near_place(position)
+        };
         // A topic is a root: beside the work of another topic it would be a
         // topic inside a topic, which is not a place. `A` refuses on the same
         // question; the hand refuses with the hand kept, so the row is still

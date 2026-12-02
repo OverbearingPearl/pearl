@@ -742,6 +742,51 @@ fn given_no_row_in_hand_when_a_is_pressed_then_it_asks_for_a_new_name(mut one_qu
     );
 }
 
+/// A topic with no parts, taken in hand and put down over another topic, was
+/// read as a merge -- and a merge of nothing moves no parts and removes the
+/// row, so the topic the human had just made vanished with the hand that held
+/// it. Nothing has to come out of it, so it stays a row instead.
+#[rstest]
+fn given_an_empty_topic_when_it_is_taken_and_placed_first_then_it_stays_a_row(mut surface: App) {
+    let (empty, _) = surface.queue.topic("scribbles").unwrap();
+    let (docs, _) = surface.queue.topic("docs").unwrap();
+    surface.queue.add_child(docs, "write the reference").unwrap();
+    surface.queue.focus_on(empty).unwrap();
+
+    surface.handle_key(key(KeyCode::Char('t')));
+    assert!(surface.hand.is_some(), "the lift did not happen");
+    // Lifting the first row put the cursor on the topic below it, which is the
+    // row `i` reads: putting an empty topic down there is not a merge.
+    surface.handle_key(key(KeyCode::Char('i')));
+
+    assert!(
+        surface.queue.get(empty).is_some(),
+        "the empty topic vanished with the hand that held it"
+    );
+    assert!(surface.hand.is_none(), "the topic was not put down");
+    let order: Vec<_> = surface
+        .queue
+        .view()
+        .iter()
+        .map(|n| n.title.clone())
+        .collect();
+    assert_eq!(
+        order,
+        ["scribbles", "docs", "write the reference"],
+        "the empty topic did not land as a row of its own"
+    );
+    assert_eq!(
+        surface.queue.get(docs).unwrap().children.len(),
+        1,
+        "the empty topic was folded into the row under the cursor"
+    );
+    assert!(
+        surface.notice.is_none(),
+        "placing an empty topic complained: {:?}",
+        surface.notice
+    );
+}
+
 #[rstest]
 fn given_two_topics_when_one_is_taken_and_dropped_on_the_other_then_the_rows_join(one_queued: App) {
     let mut app = one_queued;
