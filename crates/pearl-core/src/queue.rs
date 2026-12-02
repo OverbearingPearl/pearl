@@ -537,6 +537,24 @@ impl Queue {
         self.tree().changed_to(id, paths)
     }
 
+    /// The line a settled row leaves for the row after it.
+    pub fn handover_of(&self, id: TaskId) -> Option<String> {
+        self.tree().handover_of(id)
+    }
+
+    /// Every row on this tree that left one, keyed by the name a log stamps an
+    /// entry with: the request builder collapses a settled row's entries into
+    /// the line it left.
+    pub fn handovers(&self) -> std::collections::HashMap<String, String> {
+        self.tree().handovers()
+    }
+
+    /// Leave the row after this one the line it needs: what was promised, what
+    /// was billed, what the tree moved. Written once, when the row settles.
+    pub fn leave(&self, id: TaskId, handover: impl Into<String>) -> Result<()> {
+        self.tree().leave(id, handover)
+    }
+
     /// End a task in error; it may be retried.
     pub fn fail(&self, id: TaskId, error: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().fail(id, error)
@@ -1276,6 +1294,9 @@ impl Tree {
 
     fn start(&mut self, id: TaskId) -> Result<Vec<Event>> {
         self.expect(id, NodeState::Queued, "queued")?;
+        // The line a row left was for the row after it; a row that runs again
+        // is not read through it, and its answer this time is its own.
+        self.node_mut(id)?.handover = None;
         Ok(vec![self.set_state(id, NodeState::Running)?])
     }
 
@@ -1350,6 +1371,22 @@ impl Tree {
 
     fn changed_to(&mut self, id: TaskId, paths: u32) -> Result<()> {
         self.node_mut(id)?.changed = Some(paths);
+        Ok(())
+    }
+
+    fn handover_of(&self, id: TaskId) -> Option<String> {
+        self.node(id).ok().and_then(|n| n.handover.clone())
+    }
+
+    fn handovers(&self) -> std::collections::HashMap<String, String> {
+        self.nodes
+            .iter()
+            .filter_map(|(id, node)| node.handover.as_ref().map(|said| (id.to_string(), said.clone())))
+            .collect()
+    }
+
+    fn leave(&mut self, id: TaskId, handover: impl Into<String>) -> Result<()> {
+        self.node_mut(id)?.handover = Some(handover.into());
         Ok(())
     }
 

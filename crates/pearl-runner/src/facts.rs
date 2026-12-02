@@ -25,6 +25,30 @@
 
 use pearl_core::{Cost, Plan, tokens};
 
+/// What a settled row leaves for the row after it: the answer is what the human
+/// reads, and this is what the next row needs -- what the row promised, what it
+/// was billed, and whether the tree it was asked about moved. It is short on
+/// purpose: it stands in for every round of the row in every later request of
+/// the line, so its size is what a line of work pays for its history.
+pub fn handover(node: &pearl_core::TaskNode) -> String {
+    let moved = match node.changed {
+        Some(0) => String::from("nothing in the tree changed"),
+        Some(1) => String::from("one path changed"),
+        Some(paths) => format!("{paths} paths changed"),
+        None => String::from("the tree was not measured"),
+    };
+    let price = match node.plan {
+        Some(plan) => format!("promised {plan}"),
+        None => String::from("promised nothing"),
+    };
+    format!(
+        "handed on: {} -- {moved}, {price}, spent {}r/{} up",
+        node.title,
+        node.cost.rounds,
+        tokens(node.cost.up),
+    )
+}
+
 /// Everything the row knows about itself at the moment a round begins.
 pub struct Row<'a> {
     /// What the row said its work would cost, once it has said it.

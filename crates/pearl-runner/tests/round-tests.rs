@@ -678,3 +678,55 @@ async fn given_a_row_whose_ceiling_round_asks_for_a_tool_when_the_next_round_beg
         "the row does not say why it stopped: {said:?}"
     );
 }
+
+// A line of work is a list of rows, and each row reads the log of the ones
+// above it. That is how "carry on" works -- and it is also why a line gets
+// slowly unaffordable: a row was read in full by every row after it. A row
+// that settled leaves one line instead, saying what it promised and what it was
+// billed, and the rounds behind it stop riding the requests ahead of them.
+#[rstest]
+#[tokio::test]
+async fn given_a_settled_row_when_the_row_after_it_is_sent_then_its_rounds_are_one_line() {
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![
+        vec![("read", r#"{"path":"a.txt"}"#)],
+        vec![("read", r#"{"path":"b.txt"}"#)],
+    ]);
+    let asked = plan.asked.clone();
+    let mut a = setup(&dir, plan);
+    a.queue.append("read two files and say what they hold");
+    a.run().await.unwrap();
+    a.queue.append("and now read the third");
+    a.run().await.unwrap();
+
+    let asked = asked.lock().unwrap();
+    let after = asked.last().unwrap();
+    let seen = said(after);
+    assert!(
+        seen.contains("handed on: read two files and say what they hold"),
+        "the row after it did not read the line it was left: {seen}"
+    );
+    assert!(
+        !seen.contains("alpha"),
+        "the settled row's file still rides the next row's request: {seen}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_changed_the_tree_when_it_settles_then_the_line_it_leaves_says_so() {
+    let dir = TempDir::new().unwrap();
+    let plan = Plan::new(vec![vec![(
+        "write",
+        r#"{"path":"a.txt","content":"alpha\nbeta\n"}"#,
+    )]]);
+    let mut a = setup(&dir, plan);
+    let (id, _) = a.queue.append("write the two lines");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    let line = row.handover.expect("the row left no line");
+    assert!(line.contains("one path changed"), "{line}");
+    assert!(line.contains("spent "), "{line}");
+    assert!(line.contains(" up"), "{line}");
+}

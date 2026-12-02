@@ -184,3 +184,30 @@ async fn given_a_row_that_read_the_tree_and_changed_nothing_when_the_report_is_r
         "the answer did not follow the fact: {report}"
     );
 }
+
+// The line is a promise to the row after it, so it is on the screen the human
+// reads: what the next row will be told, next to what this one did.
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_settled_when_the_report_is_read_then_it_shows_the_line_it_left() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("work.txt"), "the same every time\n").unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let queue = Queue::new();
+    let mut runner = Runner::new(queue.clone(), Printer::new(2), store, "mock")
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::WorkspaceWrite);
+    queue.append("read work.txt and say what it holds");
+    runner.run().await.unwrap();
+
+    let app = pearl_tui::App::new(queue);
+    let report = rows_text!(pearl_tui::report_lines(&app, 100));
+    assert!(
+        report.contains("handed on: read work.txt and say what it holds"),
+        "the report does not say what the row left: {report}"
+    );
+    assert!(
+        report.contains("nothing in the tree changed"),
+        "the line it left does not say the tree was untouched: {report}"
+    );
+}

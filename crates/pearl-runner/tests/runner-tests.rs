@@ -606,8 +606,7 @@ async fn given_a_row_that_read_a_long_file_when_the_next_row_asks_then_its_round
         "the answer of the row before was dropped, not counted: {seen:?}"
     );
     assert!(
-        seen.iter()
-            .any(|m| m.starts_with("[folded: 1 round, 1 tool call")),
+        seen.iter().any(|m| m.starts_with("handed on: read the file")),
         "the first row's working is still on the wire: {seen:?}"
     );
     // And what it must not: the twelve thousand characters of the read, billed

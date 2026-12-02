@@ -365,6 +365,18 @@ fn lay_out(
         lines.push(Line::styled(said, dim));
         lines.push(Line::default());
     }
+    // What the row leaves the row after it: the line a later request reads
+    // instead of these rounds. Drawn because it is a promise about what the
+    // next row will know, and a promise the human cannot read is one they
+    // cannot tell was kept.
+    if let Some(n) = node
+        && let Some(handover) = &n.handover
+    {
+        for said in wrap(handover, width) {
+            lines.push(Line::styled(said, dim));
+        }
+        lines.push(Line::default());
+    }
     let mut answer_at = lines.len();
     // A question standing is the news. The row names it in one line; the
     // report carries it whole -- the options a question offers are the words

@@ -66,8 +66,14 @@ impl Provider for Recorder {
 
 #[rstest]
 #[tokio::test]
-async fn given_a_task_that_called_a_tool_when_the_next_task_is_sent_then_the_tool_turn_carries_the_id_it_answers()
+async fn given_a_row_that_called_a_tool_when_the_next_round_is_asked_then_the_tool_turn_carries_the_id_it_answers()
  {
+    // The conversation a round is asked in is the log, replayed: a tool result
+    // is a message answering a call by id, and a request whose tool turn names
+    // no call, or a call no id, is one an endpoint refuses -- so the round
+    // after the tool reads both halves of the pair. These are the row's own
+    // rounds; a settled row is read through the line it left, see the
+    // `given_a_settled_row_...` story in `round-tests.rs`.
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("notes.txt"), "the notes").unwrap();
     let provider = Recorder::new();
@@ -77,17 +83,15 @@ async fn given_a_task_that_called_a_tool_when_the_next_task_is_sent_then_the_too
 
     runner.queue.append("read the notes");
     runner.run().await.unwrap();
-    runner.queue.append("and now say something");
-    runner.run().await.unwrap();
 
     let seen = runner.provider().seen.lock().unwrap().clone();
-    let second_task = seen.last().expect("the second task's request");
-    let asked = second_task
+    let after = seen.last().expect("the round after the tool").clone();
+    let asked = after
         .messages
         .iter()
         .find(|m| m.role == pearl_provider::Role::Assistant && !m.tool_calls.is_empty())
         .expect("the assistant message that asked for the file is replayed");
-    let answered = second_task
+    let answered = after
         .messages
         .iter()
         .find(|m| m.role == pearl_provider::Role::Tool)
@@ -98,7 +102,7 @@ async fn given_a_task_that_called_a_tool_when_the_next_task_is_sent_then_the_too
     );
     assert_eq!(asked.tool_calls[0].function.name, "read");
     // And it is on the wire, under the name the endpoint reads.
-    let body = serde_json::to_string(&second_task.messages).unwrap();
+    let body = serde_json::to_string(&after.messages).unwrap();
     assert!(body.contains(r#""tool_call_id":"call_0""#), "{body}");
     assert!(body.contains(r#""tool_calls":[{"#), "{body}");
 }

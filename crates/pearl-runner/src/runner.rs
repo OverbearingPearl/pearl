@@ -617,11 +617,18 @@ impl<P: Provider + Sync> Runner<P> {
         // apart from it: the summary measures the view, and what the human said
         // goes on the wire after the summary. A fold summarizes rounds, and the
         // human's turn is not a round.
-        let (mut view, said) = self.store.read_view_scoped_spared(
+        let (view, said) = self.store.read_view_scoped_spared(
             self.topic.as_deref(),
             &owners,
             allowed.as_ref(),
         )?;
+        // A row that settled left a line for the row after it, and the rounds
+        // it left are that line's to skip: what the next row needs is what was
+        // promised and what was spent, not the transcript that produced them.
+        // Without this a line of work paid for every round twice -- the row
+        // that continued one paid for the thirty rounds above it on its first
+        // message.
+        let mut view = collapsed(view, &self.queue.handovers());
         // A fold keeps the newest rounds and may take the request with them.
         // The rounds are answers, and an answer without its question leaves
         // the queue digest as the only user turn with something to say --
@@ -1791,6 +1798,12 @@ impl<P: Provider + Sync> Runner<P> {
             if let (Some(began_with), Some(now)) = (began_with.as_ref(), now) {
                 self.queue.changed_to(id, moved(began_with, &now))?;
             }
+            // The answer is for the human; this is for the row after it. A
+            // line of work pays for the rounds behind it, and what it needs
+            // from them is what they promised and what they cost.
+            if let Some(row) = self.queue.get(id) {
+                self.queue.leave(id, facts::handover(&row))?;
+            }
             self.queue.complete(id, completion.content)?;
             return Ok(Some(id));
         }
@@ -2666,6 +2679,57 @@ fn last_name(path: &str) -> String {
 /// plain text and its tool messages name nothing, so those messages are
 /// dropped. Replaying them would be sending an unanswered question and calling
 /// it a conversation.
+/// Replace a settled row's rounds with the line it left, inside the row: the
+/// request it answered and the answer it gave stay, and everything between
+/// them -- the tool calls, the outputs, the checks -- becomes one line saying
+/// what it promised and what it was billed. A row is read by every row after
+/// it in the line, so this is what a line pays for its history: two messages
+/// and a line, not thirty rounds.
+fn collapsed(
+    view: Vec<Entry>,
+    handovers: &std::collections::HashMap<String, String>,
+) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::with_capacity(view.len());
+    let mut at = 0;
+    while at < view.len() {
+        let task = match view[at].task.as_deref() {
+            Some(task) => task.to_string(),
+            None => {
+                out.push(view[at].clone());
+                at += 1;
+                continue;
+            }
+        };
+        let end = view[at..]
+            .iter()
+            .position(|e| e.task.as_deref() != Some(task.as_str()))
+            .map(|n| at + n)
+            .unwrap_or(view.len());
+        let run = &view[at..end];
+        at = end;
+        let Some(handover) = handovers.get(&task) else {
+            out.extend(run.iter().cloned());
+            continue;
+        };
+        let request = run.iter().find(|e| e.role == EntryRole::User);
+        let answer = run.iter().rev().find(|e| e.role == EntryRole::Assistant);
+        match (request, answer) {
+            // A row with one message has nothing to collapse.
+            _ if run.len() <= 2 => out.extend(run.iter().cloned()),
+            (Some(request), Some(answer)) => {
+                out.push(request.clone());
+                out.push(Entry::new(answer.seq, EntryRole::Fold, handover.clone()));
+                out.push(answer.clone());
+            }
+            _ => {
+                out.push(run[0].clone());
+                out.push(Entry::new(run[0].seq, EntryRole::Fold, handover.clone()));
+            }
+        }
+    }
+    out
+}
+
 pub fn replay(entries: &[Entry]) -> Vec<ChatMessage> {
     entries
         .iter()

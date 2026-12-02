@@ -200,6 +200,13 @@ pub struct TaskNode {
     /// tools look like.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<u32>,
+    /// What this row leaves for the row after it. The answer is what the human
+    /// reads; this is what the next row needs and a transcript cannot give it
+    /// cheaply -- what was promised, what was billed, what the tree moved. A
+    /// row that has one is collapsed into it in every later request of the
+    /// line, so a line of work does not pay for the rounds behind it twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handover: Option<String>,
     /// Whether the row has already been told that the tree is as it found it.
     /// A row that works and then ends with nothing changed is asked to prove
     /// it once -- the change, or the sentence saying none was needed -- and a
@@ -244,6 +251,7 @@ impl TaskNode {
             bills: Vec::new(),
             notices: Vec::new(),
             changed: None,
+            handover: None,
             held: false,
         }
     }
