@@ -62,4 +62,5 @@
 | 0062 | [Why the answer ends by naming three moves, and why taking one is not sending it](0062-why-a-move-is-offered-and-not-sent.md) |  |
 | 0063 | [Why the cursor holds column 0 and a topic wears a cross](0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md) |  |
 | 0064 | [Why a repository outside the tree is inside the write root](0064-why-a-repository-outside-the-tree-is-inside-the-write-root.md) |  |
+| 0065 | [Why a topic's row is a task's row slanted](0065-why-a-topics-row-is-a-tasks-row-slanted.md) |  |
 

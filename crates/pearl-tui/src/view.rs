@@ -839,11 +839,13 @@ fn render_list(app: &App, frame: &mut Frame, area: Rect) {
             let node = id.and_then(|id| queue.get(id));
             let style = match &node {
                 // Exactly one row is the cursor, and it is the only row drawn
-                // heavy. A topic is weight too: what tells the two apart is the
-                // glyph the row opens with, which a badge never wears, and no
-                // row is underlined or reversed to say where the hand is.
+                // heavy. A topic is a row like every other row of the list and
+                // the one mark it adds is a slant: drawn heavy it was the
+                // weight of the cursor's row, so the hand and a topic had to be
+                // told apart by a glyph alone. No row is underlined or reversed
+                // to say where the hand is.
                 Some(n) if Some(n.id) == focus => crate::style::cursor(),
-                Some(n) if n.form == pearl_core::Form::Topic => crate::style::strong(),
+                Some(n) if n.form == pearl_core::Form::Topic => crate::style::topic(),
                 _ => Style::default(),
             };
             // The badge keeps its colour: the row is one string so a copy of it

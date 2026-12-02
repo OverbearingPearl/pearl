@@ -2030,12 +2030,15 @@ fn given_a_topic_in_hand_and_a_cursor_on_a_part_of_another_topic_when_a_arrives_
 
 /// One row is the cursor, and it says so with the glyph it opens with and with
 /// weight, not with a rule under it and not by swapping the terminal's two
-/// colours across the row. A topic is weight too, so the glyph is what the eye
-/// sorts by: an underline belongs to the part of an example the human types,
-/// and a line under the row the hand stood on read as a ruled form rather than
-/// as a list.
+/// colours across the row. A topic is not a heading over the list: it is a row
+/// of it, drawn in the weight every task is drawn in, and the one mark it adds
+/// is a slant. Drawn heavy it was the same weight as the row the hand stood on,
+/// so the eye had a glyph and nothing else to sort the two by. An underline
+/// belongs to the part of an example the human types, and a line under the row
+/// the hand stood on read as a ruled form rather than as a list.
 #[rstest]
-fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_and_nothing_is_underlined() {
+fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_and_the_topic_is_only_slanted(
+) {
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     let (part, _) = queue.add_child(topic, "lexer").unwrap();
@@ -2085,6 +2088,56 @@ fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_
         .position(|line| line.contains("✚ parser"))
         .expect("the topic left the list");
     assert_ne!(topic_row, cursor_row, "the topic row is not the cursor");
+    // The topic stands on its own row, drawn exactly as the task beside it is
+    // drawn, with a slant on top and nothing else: no weight to compete with
+    // the cursor's, and no colour of its own.
+    let task_row = screen
+        .lines()
+        .position(|line| line.contains("other"))
+        .expect("the plain task left the list");
+    let (topic_fg, topic_style) = row_style(&app, 80, 10, topic_row as u16);
+    let (task_fg, task_style) = row_style(&app, 80, 10, task_row as u16);
+    assert_eq!(
+        topic_fg, task_fg,
+        "the topic is painted and the task is not:\n{screen}"
+    );
+    assert_eq!(
+        topic_style,
+        task_style | ratatui::style::Modifier::ITALIC,
+        "a topic row is not the task row plus a slant: {topic_style:?} against {task_style:?}\n{screen}"
+    );
+    assert!(
+        !topic_style.contains(ratatui::style::Modifier::BOLD),
+        "a topic is drawn as heavy as the cursor's row: {topic_style:?}\n{screen}"
+    );
+}
+
+/// A topic the hand stands on is the cursor's row and is drawn as the cursor's
+/// row, slant included: two weights on one row, or a slant under the hand that
+/// no other cursor row wears, would say the row is both things at once. The
+/// glyph still says where the hand is.
+#[rstest]
+fn given_the_cursor_on_a_topic_when_the_list_is_drawn_then_the_row_is_the_cursor_and_not_slanted() {
+    let queue = Queue::new();
+    let (topic, _) = queue.topic("parser").unwrap();
+    queue.add_child(topic, "lexer").unwrap();
+    queue.focus_on(topic).unwrap();
+    let app = App::new(queue);
+    let screen = screen(&app, 80, 10);
+
+    let cursor_row = screen
+        .lines()
+        .position(|line| line.contains('⟶'))
+        .unwrap_or_else(|| panic!("the hand is not on the screen:\n{screen}"));
+    let (_, weight) = row_style(&app, 80, 10, cursor_row as u16);
+    assert!(
+        weight.contains(ratatui::style::Modifier::BOLD),
+        "the topic under the hand is not the cursor's row: {weight:?}\n{screen}"
+    );
+    assert!(
+        !weight.contains(ratatui::style::Modifier::ITALIC),
+        "the cursor's row is slanted because a topic stands on it: {weight:?}\n{screen}"
+    );
 }
 
 /// The gutter belongs to the hand, the badge column to the state: a cursor
