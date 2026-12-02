@@ -653,3 +653,210 @@ fn given_a_confined_command_when_it_binds_a_loopback_port_then_it_is_answered() 
         "a confined run cannot bind 127.0.0.1, so a project's own tests cannot run inside one"
     );
 }
+
+/// A directory outside both the write root and the scratch roots. `TempDir`
+/// gives neither: `$TMPDIR` is granted to every confined command as scratch, so
+/// a repository built there would be writable before the rule that names
+/// repositories and the story would prove nothing. `CARGO_TARGET_TMPDIR` is
+/// inside the project and outside the temporary directory.
+#[cfg(unix)]
+fn loose(name: &str) -> std::path::PathBuf {
+    let base = std::env::var_os("CARGO_TARGET_TMPDIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp")
+        });
+    let dir = base.join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Resolved, because the profile names paths and the sandbox matches them
+    // resolved: a `..` in the name would grant nothing.
+    std::fs::canonicalize(&dir).unwrap()
+}
+
+/// Run git for the story's own setup, outside the sandbox. A story that cannot
+/// build its shape is not a story about confinement, so this fails loudly.
+#[cfg(unix)]
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.email=a@b",
+            "-c",
+            "user.name=a",
+            "-c",
+            "protocol.file.allow=always",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .output()
+        .expect("git is needed for this story");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// `git init --separate-git-dir` gives a checkout the shape a submodule has:
+/// the tree is here, the repository is somewhere else, and `.git` is a one-line
+/// pointer. It needs no submodule plumbing and no second repository.
+///
+/// A commit writes the index, the message, the objects, the refs and the
+/// reflog in that directory. Until the write root named it too, a row could
+/// read the repository and not commit to it, which is the one thing a
+/// repository is for.
+#[rstest]
+#[cfg(unix)]
+fn given_a_tree_whose_repository_lives_outside_it_when_a_command_commits_then_the_commit_lands() {
+    let tree = TempDir::new().unwrap();
+    let outside = loose("repository-outside");
+    let repo = outside.join("the.git");
+    let init = format!(
+        "git init -q -b main --separate-git-dir '{}' .",
+        repo.display()
+    );
+    assert!(
+        std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&init)
+            .current_dir(tree.path())
+            .status()
+            .expect("git init")
+            .success(),
+        "the shape could not be built"
+    );
+    assert!(
+        tree.path().join(".git").is_file(),
+        "the repository is meant to be a pointer, not a directory"
+    );
+
+    let root = tree.path().to_str().unwrap();
+    let code = run_shell(
+        "printf one > a.txt && git -c user.email=a@b -c user.name=a add a.txt \
+         && git -c user.email=a@b -c user.name=a commit -qm first",
+        Policy::WorkspaceWrite,
+        root,
+    );
+
+    assert_eq!(
+        code,
+        Some(0),
+        "a confined command cannot commit in the tree's own repository when that \
+         repository lives outside the tree"
+    );
+    let log = std::process::Command::new("git")
+        .args(["-C", root, "log", "--format=%s"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&log.stdout).contains("first"),
+        "the commit is not in the history"
+    );
+}
+
+/// The case the row actually hit: pearl launched in a superproject, the work
+/// inside a submodule, and the submodule's objects in the superproject's
+/// `.git/modules/...`. The write root names the superproject, so the submodule
+/// repository has to be found from the gitlinks the superproject records.
+#[rstest]
+#[cfg(unix)]
+fn given_a_submodule_whose_repository_lives_outside_the_tree_when_a_command_commits_in_it_then_the_commit_lands(
+) {
+    let tree = TempDir::new().unwrap();
+    let outside = loose("submodule-outside");
+    let child = tree.path().join("child");
+    std::fs::create_dir(&child).unwrap();
+    let init = format!(
+        "git init -q -b main --separate-git-dir '{}' .",
+        outside.join("child.git").display()
+    );
+    assert!(
+        std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&init)
+            .current_dir(&child)
+            .status()
+            .expect("git init")
+            .success()
+    );
+    std::fs::write(child.join("c.txt"), "one").unwrap();
+    git(&child, &["add", "c.txt"]);
+    git(&child, &["commit", "-qm", "first"]);
+    git(tree.path(), &["init", "-q", "-b", "main"]);
+    git(tree.path(), &["add", "child"]);
+    git(tree.path(), &["commit", "-qm", "the child"]);
+
+    let root = tree.path().to_str().unwrap();
+    let code = run_shell(
+        "cd child && printf two >> c.txt && git -c user.email=a@b -c user.name=a add c.txt \
+         && git -c user.email=a@b -c user.name=a commit -qm second",
+        Policy::WorkspaceWrite,
+        root,
+    );
+
+    assert_eq!(
+        code,
+        Some(0),
+        "a confined command cannot commit inside a submodule: its repository is \
+         outside the tree pearl was launched in"
+    );
+    let log = std::process::Command::new("git")
+        .args(["-C", child.to_str().unwrap(), "log", "--format=%s"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&log.stdout).contains("second"),
+        "the commit is not in the submodule's history"
+    );
+}
+
+/// The list is the repositories this tree is part of, not every repository
+/// nearby: a sibling checkout of the same machine must not become writable
+/// because this one has a submodule.
+#[rstest]
+#[cfg(unix)]
+fn given_a_tree_with_a_submodule_when_its_repositories_are_listed_then_only_its_own_are() {
+    let tree = TempDir::new().unwrap();
+    let outside = loose("listed-outside");
+    let elsewhere = TempDir::new().unwrap();
+    std::fs::create_dir(elsewhere.path().join("sibling")).unwrap();
+    git(&elsewhere.path().join("sibling"), &["init", "-q"]);
+
+    let child = tree.path().join("child");
+    std::fs::create_dir(&child).unwrap();
+    let init = format!(
+        "git init -q -b main --separate-git-dir '{}' .",
+        outside.join("child.git").display()
+    );
+    assert!(
+        std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&init)
+            .current_dir(&child)
+            .status()
+            .expect("git init")
+            .success()
+    );
+    std::fs::write(child.join("c.txt"), "one").unwrap();
+    git(&child, &["add", "c.txt"]);
+    git(&child, &["commit", "-qm", "first"]);
+    git(tree.path(), &["init", "-q", "-b", "main"]);
+    git(tree.path(), &["add", "child"]);
+    git(tree.path(), &["commit", "-qm", "the child"]);
+
+    let listed = sandbox::repository_dirs(tree.path());
+
+    assert!(
+        listed.contains(&std::fs::canonicalize(outside.join("child.git")).unwrap()),
+        "the submodule's repository is not in the write root: {listed:?}"
+    );
+    assert!(
+        !listed
+            .iter()
+            .any(|dir| dir.starts_with(elsewhere.path())),
+        "a sibling checkout was granted: {listed:?}"
+    );
+}

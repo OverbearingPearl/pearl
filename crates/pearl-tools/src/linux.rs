@@ -67,6 +67,15 @@ pub fn spawn_confined(
                         AccessFs::from_all(abi),
                     ))
                     .map_err(to_io)?;
+                // A repository that lives outside the tree -- a submodule or a
+                // linked worktree -- is where a commit writes.
+                for dir in crate::sandbox::repository_dirs(std::path::Path::new(&root)) {
+                    if let Ok(fd) = PathFd::new(&dir) {
+                        r = r
+                            .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
+                            .map_err(to_io)?;
+                    }
+                }
                 // Scratch space: a script, a log, a compiler's intermediate.
                 for dir in crate::sandbox::scratch_dirs() {
                     if let Ok(fd) = PathFd::new(&dir) {

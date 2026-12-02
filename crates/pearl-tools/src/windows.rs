@@ -212,6 +212,11 @@ pub fn spawn_confined(
             // Inheriting, so a file that was in the workspace before the
             // command ran is writable too and not only the ones it creates.
             let _ = granted_path(sid, root, true, true);
+            // A repository outside the tree -- a submodule or a linked
+            // worktree -- is where a commit writes.
+            for dir in crate::sandbox::repository_dirs(std::path::Path::new(root)) {
+                let _ = granted_path(sid, &dir.to_string_lossy(), true, true);
+            }
             for dir in crate::sandbox::scratch_dirs() {
                 let _ = granted_path(sid, &dir.to_string_lossy(), true, true);
             }

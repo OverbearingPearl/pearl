@@ -168,8 +168,7 @@ pub fn spawn(
         // Seatbelt matches resolved paths (/var -> /private/var); the profile
         // must name the canonical root or the subpath will not match.
         let resolved = std::fs::canonicalize(root).unwrap_or_else(|_| root.into());
-        let root_str = resolved.to_string_lossy();
-        let profile = seatbelt_profile(policy, &root_str);
+        let profile = seatbelt_profile(policy, &resolved);
         let mut cmd = std::process::Command::new("sandbox-exec");
         cmd.arg("-p")
             .arg(profile)
@@ -379,13 +378,148 @@ pub fn scratch_dirs() -> Vec<std::path::PathBuf> {
     out.into_iter().filter(|p| p.is_dir()).collect()
 }
 
+/// The repository directories a command in this tree commits to.
+///
+/// A plain checkout keeps `.git` under the tree and needs nothing here. A
+/// submodule or a linked worktree keeps it elsewhere, in the superproject's
+/// `.git/modules/...`, and a commit writes the index, the message, the
+/// objects, the refs and the reflog there. A sandbox that names only the tree
+/// therefore hands a row a repository it can read and cannot commit to, which
+/// is the one thing a repository is for.
+///
+/// The tree's own repository comes first, then the repositories of the
+/// submodules it records, twice over: `git ls-files -s` already says which
+/// paths are gitlinks, so this costs one `git` per repository and no walk of
+/// the tree. A submodule inside a submodule is two levels and is as deep as
+/// this goes; past that the answer is to launch pearl in the inner tree.
+///
+/// Cached per root: the answer costs processes, and this sits on the spawn
+/// path where the policy was measured in milliseconds.
+pub fn repository_dirs(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    static ASKED: std::sync::OnceLock<
+        std::sync::Mutex<
+            std::collections::HashMap<std::path::PathBuf, Vec<std::path::PathBuf>>,
+        >,
+    > = std::sync::OnceLock::new();
+    let asked = ASKED.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let key = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    if let Some(found) = asked.lock().ok().and_then(|seen| seen.get(&key).cloned()) {
+        return found;
+    }
+    let found = repositories_of(&key);
+    if let Ok(mut seen) = asked.lock() {
+        seen.insert(key, found.clone());
+    }
+    found
+}
+
+/// The repositories of `tree` and of the submodules it records, skipping any
+/// that already live under `tree` because the tree's own rule covers them.
+fn repositories_of(tree: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found: Vec<std::path::PathBuf> = Vec::new();
+    let mut todo = vec![(tree.to_path_buf(), 0usize)];
+    while let Some((tree, depth)) = todo.pop() {
+        for dir in git_dirs_of(&tree) {
+            if !dir.starts_with(tree.as_path()) && !found.contains(&dir) {
+                found.push(dir);
+            }
+        }
+        if depth < 2 {
+            for link in gitlinks_of(&tree) {
+                todo.push((link, depth + 1));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// `git rev-parse` answering with absolute paths: the working tree's own git
+/// directory and the directory the objects are actually in, which differ for a
+/// linked worktree. A tree that is not a checkout answers nothing.
+fn git_dirs_of(tree: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(tree)
+        .args([
+            "rev-parse",
+            "--path-format=absolute",
+            "--absolute-git-dir",
+            "--git-common-dir",
+        ])
+        .output();
+    let Ok(out) = out else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(real) = std::fs::canonicalize(line) else {
+            continue;
+        };
+        if real.starts_with(tree) || dirs.contains(&real) {
+            continue;
+        }
+        dirs.push(real);
+    }
+    dirs
+}
+
+/// The paths this checkout records as submodules: a gitlink is mode 160000 in
+/// the index, and nothing else in it is a directory that lives in another
+/// repository.
+fn gitlinks_of(tree: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(tree)
+        .args(["ls-files", "-s", "-z"])
+        .output();
+    let Ok(out) = out else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .split('\0')
+        .filter_map(|entry| {
+            let (meta, path) = entry.trim_start().split_once('\t')?;
+            let mut fields = meta.split_whitespace();
+            let mode = fields.next()?;
+            (mode == "160000").then(|| tree.join(path))
+        })
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
 /// A Seatbelt profile for the policy. Deny by default; allow reads broadly and
 /// writes only under the root for `WorkspaceWrite`.
 #[cfg(target_os = "macos")]
-fn seatbelt_profile(policy: Policy, root: &str) -> String {
+fn seatbelt_profile(policy: Policy, root: &std::path::Path) -> String {
     let mut profile = String::from("(version 1)(deny default)(allow process*)(allow file-read*)");
     if policy == Policy::WorkspaceWrite {
-        profile.push_str(&format!("(allow file-write* (subpath \"{root}\"))"));
+        profile.push_str(&format!(
+            "(allow file-write* (subpath \"{}\"))",
+            root.to_string_lossy()
+        ));
+        // A repository that lives outside the tree -- a submodule or a linked
+        // worktree -- is where a commit writes.
+        for dir in repository_dirs(root) {
+            let d = dir.to_string_lossy();
+            profile.push_str(&format!("(allow file-write* (subpath \"{d}\"))"));
+        }
+        // A repository that lives outside the tree -- a submodule or a linked
+        // worktree -- is where a commit writes.
+        for dir in repository_dirs(root) {
+            let d = dir.to_string_lossy();
+            profile.push_str(&format!("(allow file-write* (subpath \"{d}\"))"));
+        }
         for dir in scratch_dirs() {
             let d = dir.to_string_lossy();
             profile.push_str(&format!("(allow file-write* (subpath \"{d}\"))"));

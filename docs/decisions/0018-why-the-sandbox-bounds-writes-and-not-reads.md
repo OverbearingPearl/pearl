@@ -4,7 +4,9 @@ Date: 2026-11-24
 
 ## Status
 
-Accepted
+Accepted, amended by
+[64](0064-why-a-repository-outside-the-tree-is-inside-the-write-root.md)
+on the write side.
 
 ## Context
 

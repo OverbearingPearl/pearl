@@ -1590,6 +1590,17 @@ per-login TMPDIR leaf is granted, not all of `/var/folders`, which would hand
 over every other application's scratch with it. `ReadOnly` refuses scratch too.
 The header names the whole boundary: `write:~/proj+tmp`.
 
+**The repositories the tree is part of are part of the boundary.** A plain
+checkout keeps `.git` inside the tree and needed nothing said. A submodule and a
+linked worktree keep it elsewhere, as a one-line pointer to the superproject's
+`.git/modules/...`, and every write a commit makes lands there: the index, the
+message, the objects, the refs, the reflog. The grant is the tree's own git
+directory and common directory, and the same for the submodules the tree
+records, two levels down -- found with `git rev-parse` and `git ls-files -s`,
+resolved before they are named, cached per root, and skipped when they already
+sit inside the tree. Without it a row could read a repository and not commit to
+it, which is the one thing a repository is for (ADR 64).
+
 **The ground is said at the start, and kept current.** The header names the sandbox and
 the OS enforces it, but the model was told neither, so a task could spend
 dozens of rounds finding out where it may write -- paying for the discovery in
