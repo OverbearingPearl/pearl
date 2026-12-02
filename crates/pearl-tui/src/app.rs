@@ -822,7 +822,9 @@ pub struct App {
     /// one is the provider's business, not the surface's.
     key_probe: Option<KeyProbe>,
     suggested: Vec<String>,
-    pub undo_requested: bool,
+    /// The row whose writes the human asked to take back. A row and not an
+    /// op: one row's ops write over each other (ADR 65).
+    pub undo_requested: Option<TaskId>,
     /// The human asked to keep the knobs. One key saves all of them: a save
     /// per knob is a chore nobody performs, and the defaults then drift from
     /// what the screen says.
@@ -914,7 +916,7 @@ impl App {
             read_at: 0,
             read_text: None,
             files_requested: None,
-            undo_requested: false,
+            undo_requested: None,
             save_requested: false,
             panes: Panes::Split,
             report_back: 0,
@@ -1177,7 +1179,7 @@ impl App {
 
     /// Show what the undo did, or why there was nothing to do.
     pub fn settle_undo(&mut self, outcome: Result<String, String>) {
-        self.undo_requested = false;
+        self.undo_requested = None;
         self.notice = Some(match outcome {
             Ok(said) if said.is_empty() => String::from("undo: nothing to take back"),
             Ok(said) => said,
@@ -1725,7 +1727,7 @@ impl App {
                 ));
                 self.prompt(InputKind::Scope);
             }
-            KeyCode::Char('z') => self.undo_requested = true,
+            KeyCode::Char('z') => self.undo_requested = self.focused(),
             KeyCode::Char('S') => self.save_requested = true,
             KeyCode::Char('m') => self.settings.cycle_model(),
             KeyCode::Char('M') => self.open_picker(Pick::Model),

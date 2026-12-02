@@ -405,10 +405,13 @@ async fn given_a_child_that_writes_a_file_when_it_settles_then_the_trunk_holds_i
     );
     assert_eq!(a.queue.get(parent).unwrap().state, NodeState::Done);
 
-    let said = a.revert_last().unwrap().expect("there was nothing to undo");
+    let said = a
+        .take_back(parent)
+        .unwrap()
+        .expect("there was nothing to undo");
     assert!(
-        said.contains("land paint"),
-        "the undo did not name the landing: {said}"
+        said.contains("taken back"),
+        "the undo did not say what it did: {said}"
     );
     assert!(!painted.exists(), "one undo did not take the landing back");
 }
@@ -482,7 +485,7 @@ async fn given_a_suite_that_refuses_the_change_when_a_child_settles_then_nothing
         "the refusal did not name what the suite said: {notices:?}"
     );
     assert!(
-        a.revert_last().unwrap().is_none(),
+        a.take_back(parent).unwrap().is_none(),
         "a refused landing left something to undo"
     );
 }

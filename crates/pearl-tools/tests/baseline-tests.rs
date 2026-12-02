@@ -211,6 +211,11 @@ fn given_a_file_written_twice_in_one_second_when_the_second_op_is_undone_then_th
     ledger.record(1, "task", "write two", second);
     fs::write(dir.path().join("a.txt"), "two").unwrap();
 
-    assert_eq!(ledger.revert(1).unwrap().paths, 1);
-    assert_eq!(fs::read_to_string(dir.path().join("a.txt")).unwrap(), "one");
+    // A row is one undo: the file goes back to how the row found it, not to
+    // how its second write found it.
+    assert!(ledger.take_back("task").unwrap().paths >= 1);
+    assert_eq!(
+        fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "original"
+    );
 }

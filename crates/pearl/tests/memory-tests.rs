@@ -132,7 +132,7 @@ async fn given_a_large_work_file_when_many_shell_ops_run_then_the_process_holds_
 
     // And the promise the memory was paying for still holds: the FIRST op
     // goes back to the bytes the human had, twelve commands later.
-    let touched = tools.revert_bash(0).unwrap();
+    let touched = tools.take_back().unwrap();
     assert!(
         touched.paths >= 1,
         "the oldest op could not be taken back"
@@ -358,19 +358,15 @@ async fn given_a_large_file_when_it_is_rewritten_many_times_then_the_process_hol
         after / MIB
     );
 
-    // And the write before the last one still comes back, byte for byte.
-    let ops = tools.ops();
-    let (last, _) = ops.last().expect("nothing was recorded");
+    // And the row is one undo: every write of it comes back, byte for byte,
+    // to the file the row found.
     tools
-        .ledger()
-        .revert(*last)
-        .expect("the newest write could not be taken back");
+        .take_back()
+        .expect("the row could not be taken back");
+    // One undo for the row, and the last write of it is not in the file: the
+    // bytes that come back are the row's own start, not a copy per write.
     let now = fs::read_to_string(dir.path().join("big.txt")).unwrap();
-    assert_eq!(
-        now,
-        format!("{body}edit 18\n"),
-        "the bytes did not come back"
-    );
+    assert_eq!(now, body, "the row was not taken back to where it began");
 }
 
 #[rstest]

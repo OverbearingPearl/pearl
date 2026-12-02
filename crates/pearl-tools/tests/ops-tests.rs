@@ -1,5 +1,6 @@
-//! Stories for the ledger behind undo: an edit is takeable back, an id is
-//! never shared between two writers, and a file touched since is left alone.
+//! Stories for the ledger behind undo: a row's writes are takeable back
+//! together, an id is never shared between two writers, and a file touched
+//! since the row wrote it is left alone.
 
 use pearl_tools::Ops;
 use rstest::rstest;
@@ -22,10 +23,8 @@ fn given_a_written_file_when_its_op_is_taken_back_then_the_old_words_return() {
         b"after".to_vec(),
     );
 
-    assert_eq!(
-        ops.revert_last().unwrap().as_deref(),
-        Some("undone op 0 (edit a.txt): 1 path(s) restored")
-    );
+    let undone = ops.take_back("task-a").unwrap();
+    assert_eq!(undone.paths, 1, "the row's write was not restored");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "before");
 }
 
@@ -44,7 +43,7 @@ fn given_a_file_the_tool_created_when_its_op_is_taken_back_then_the_file_is_gone
         None,
         b"made".to_vec(),
     );
-    ops.revert(op).unwrap();
+    ops.take_back("task-a").unwrap();
     assert!(!path.exists(), "the created file survived its own undo");
 }
 
@@ -65,14 +64,14 @@ fn given_a_file_changed_after_the_write_when_it_is_taken_back_then_it_is_left_al
     );
     std::fs::write(&path, "the human wrote this").unwrap();
 
-    let refused = ops.revert(op);
+    let refused = ops.take_back("task-a");
     assert!(refused.is_err(), "an undo overwrote a later write");
     let said = refused
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
     assert!(
-        said.contains("changed after that write"),
+        said.contains("changed after this row wrote it"),
         "the refusal does not say why: {said}"
     );
     assert_eq!(

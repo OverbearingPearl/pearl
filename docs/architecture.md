@@ -758,11 +758,16 @@ the one file as before and after bytes, so taking an edit back writes one file
 and leaves every other path alone. `Ops` owns the id counter, so two tasks on
 one ledger never share an op id.
 
-A file is undone only while it still holds the bytes that op wrote. When it does
-not -- the human, or a later op, has written over it -- `z` refuses with the
-path and the reason and leaves the file as it is: an undo may not take back work
-that came after it (ADR 28). The undo names the op it took back, so the human can
-match it against what they saw rather than trust a number.
+A row is the unit of undo, not an op: `u` takes back every write the row made,
+in reverse order, so the earliest before-image lands last and the tree is how
+the row found it (ADR 65). The ledger keeps one before-image per path per row,
+which is also what bounds its memory. A row is undone only while every path it
+touched still holds the bytes the row left: the newest write's fingerprint is
+checked first, and a file written afterwards by the human or another row refuses
+the whole undo, naming the path and leaving every file as it is -- an undo may
+not take back work that came after it (ADR 28). The sentence that answers `u`
+says how many paths came back and how many commits landed since, so the human
+can tell a file undo from the commit it does not touch (ADR 13).
 
 Each op records the task it served, so `f` answers "what did this row touch?"
 from the same ledger: the writes it is on the hook for, oldest first, then the
@@ -1511,8 +1516,8 @@ run of four edits to one file that took four rounds.
 ### Shell ops are revertible by baseline
 
 Every `bash` op captures a `Baseline` of the workspace before it runs and
-reports its op id; `revert_bash(op)` restores changed and deleted files and
-removes created ones. The bytes wait in a content-addressed store in the
+reports its op id -- the id is a handle in the log, not something a human has to
+name; the `revert` tool takes the row back instead (ADR 65). The bytes wait in a content-addressed store in the
 system's temporary directory, shared by the whole ledger, so an unchanged file
 is written once for the run and each op keeps a name and a length per path
 (ADR 32). A file that has not changed since it was last read is recognised by

@@ -23,7 +23,7 @@ const FAILING: &str = "echo error: cannot find value 1>&2 & exit /b 2";
 
 #[rstest]
 #[tokio::test]
-async fn given_a_shell_op_that_creates_a_file_when_reverted_then_the_file_is_gone() {
+async fn given_a_row_that_created_a_file_when_it_is_taken_back_then_the_file_is_gone() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("keep.txt"), "original").unwrap();
     let mut tools = ToolRegistry::new(dir.path(), Policy::Full);
@@ -33,7 +33,7 @@ async fn given_a_shell_op_that_creates_a_file_when_reverted_then_the_file_is_gon
     assert!(!out.is_error);
     assert!(out.content.contains("[op 0]"));
     assert!(dir.path().join("made.txt").exists());
-    let touched = tools.revert_bash(0).unwrap();
+    let touched = tools.take_back().unwrap();
     assert!(touched.paths >= 1);
     assert!(!dir.path().join("made.txt").exists());
     assert_eq!(
@@ -44,7 +44,7 @@ async fn given_a_shell_op_that_creates_a_file_when_reverted_then_the_file_is_gon
 
 #[rstest]
 #[tokio::test]
-async fn given_a_shell_op_that_edits_a_file_when_reverted_then_the_original_returns() {
+async fn given_a_row_that_edited_a_file_when_it_is_taken_back_then_the_original_returns() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("a.txt"), "before").unwrap();
     let mut tools = ToolRegistry::new(dir.path(), Policy::Full);
@@ -60,7 +60,7 @@ async fn given_a_shell_op_that_edits_a_file_when_reverted_then_the_original_retu
         "the op did not write: {written:?}"
     );
     assert_ne!(written, "before", "the op changed nothing");
-    tools.revert_bash(0).unwrap();
+    tools.take_back().unwrap();
     assert_eq!(
         fs::read_to_string(dir.path().join("a.txt")).unwrap(),
         "before"
@@ -69,7 +69,7 @@ async fn given_a_shell_op_that_edits_a_file_when_reverted_then_the_original_retu
 
 #[rstest]
 #[tokio::test]
-async fn given_two_shell_ops_when_each_reverted_then_each_baseline_is_independent() {
+async fn given_two_shell_ops_in_one_row_when_it_is_taken_back_then_both_are_undone() {
     let dir = TempDir::new().unwrap();
     let mut tools = ToolRegistry::new(dir.path(), Policy::Full);
     tools
@@ -80,18 +80,18 @@ async fn given_two_shell_ops_when_each_reverted_then_each_baseline_is_independen
         .await;
     assert!(dir.path().join("first.txt").exists());
     assert!(dir.path().join("second.txt").exists());
-    // Revert the second op only: its file goes, the first op's file stays.
-    tools.revert_bash(1).unwrap();
+    // One undo, both files: an op is a line in the log, not a unit of undo.
+    tools.take_back().unwrap();
     assert!(!dir.path().join("second.txt").exists());
-    assert!(dir.path().join("first.txt").exists());
+    assert!(!dir.path().join("first.txt").exists());
 }
 
 #[rstest]
 #[tokio::test]
-async fn given_an_unknown_op_when_reverted_then_nothing_happens() {
+async fn given_a_row_that_wrote_nothing_when_it_is_taken_back_then_nothing_happens() {
     let dir = TempDir::new().unwrap();
     let mut tools = ToolRegistry::new(dir.path(), Policy::Full);
-    let touched = tools.revert_bash(99).unwrap();
+    let touched = tools.take_back().unwrap();
     assert_eq!(touched.paths, 0);
 }
 
@@ -205,12 +205,9 @@ async fn given_an_edit_tool_call_when_the_human_undoes_it_then_the_file_is_as_it
         tools.ops()
     );
 
-    let said = tools.ledger().revert_last().unwrap().unwrap_or_default();
+    let undone = tools.ledger().take_back("task").unwrap();
 
-    assert!(
-        said.contains("write a.txt"),
-        "the undo does not name the write: {said}"
-    );
+    assert_eq!(undone.paths, 1, "the write was not taken back");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep this");
 }
 
@@ -310,7 +307,7 @@ async fn given_an_op_that_committed_when_it_is_taken_back_then_the_sentence_says
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.contains("[op 0]"), "{}", out.content);
 
-    let undone = tools.revert_bash(0).unwrap();
+    let undone = tools.take_back().unwrap();
     assert!(undone.paths >= 1, "the file came back: {undone:?}");
     assert_eq!(undone.commits, Some(1), "the commit was counted: {undone:?}");
     // The file is back to what it was before the op, and the commit the op

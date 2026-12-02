@@ -65,7 +65,7 @@ async fn given_a_log_in_the_workspace_when_the_last_shell_op_is_undone_then_the_
  {
     let dir = TempDir::new().unwrap();
     let mut a = runner(&dir, "echo made > made.txt");
-    a.queue.append("make a file");
+    let (row, _) = a.queue.append("make a file");
     a.run().await.unwrap();
     assert!(dir.path().join("made.txt").exists(), "the op did nothing");
 
@@ -76,8 +76,8 @@ async fn given_a_log_in_the_workspace_when_the_last_shell_op_is_undone_then_the_
         .append(Role::User, "and what did you find out?")
         .unwrap();
 
-    let undone = a.revert_last().unwrap().expect("nothing to undo");
-    assert!(undone.contains("made.txt"), "the undo named nothing");
+    let undone = a.take_back(row).unwrap().expect("nothing to undo");
+    assert!(undone.contains("taken back"), "the undo said nothing");
     assert!(!dir.path().join("made.txt").exists(), "the work stayed");
 
     let log = std::fs::read_to_string(dir.path().join("pearl-log.jsonl")).unwrap();
@@ -97,7 +97,7 @@ async fn given_a_list_typed_after_a_shell_op_when_that_op_is_undone_then_the_lis
 {
     let dir = TempDir::new().unwrap();
     let mut a = runner(&dir, "echo made > made.txt");
-    a.queue.append("make a file");
+    let (row, _) = a.queue.append("make a file");
     a.run().await.unwrap();
 
     // The list the human shapes while the agent works is persisted in the same
@@ -107,7 +107,7 @@ async fn given_a_list_typed_after_a_shell_op_when_that_op_is_undone_then_the_lis
     later.append("the next thing I want");
     watch.append_queue(later.snapshot()).unwrap();
 
-    a.revert_last().unwrap().expect("nothing to undo");
+    a.take_back(row).unwrap().expect("nothing to undo");
     let back = a
         .log()
         .last_queue()
@@ -189,7 +189,7 @@ async fn given_a_child_whose_file_landed_when_the_human_undoes_then_the_trunk_is
     )
     .with_settings(Settings::new("mock"))
     .with_tools(dir.path(), Policy::WorkspaceWrite);
-    a.queue.append("ask for paint");
+    let (row, _) = a.queue.append("ask for paint");
     a.run().await.unwrap();
 
     let painted = dir.path().join("painted.txt");
@@ -202,10 +202,10 @@ async fn given_a_child_whose_file_landed_when_the_human_undoes_then_the_trunk_is
     let mut watch = a.log().clone();
     watch.append(Role::User, "what did it paint?").unwrap();
 
-    let undone = a.revert_last().unwrap().expect("nothing to undo");
+    let undone = a.take_back(row).unwrap().expect("nothing to undo");
     assert!(
-        undone.contains("land paint"),
-        "the undo did not name the landing: {undone}"
+        undone.contains("taken back"),
+        "the undo said nothing: {undone}"
     );
     assert!(!painted.exists(), "the landing stayed in the trunk");
 

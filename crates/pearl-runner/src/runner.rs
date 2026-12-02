@@ -385,16 +385,22 @@ impl<P: Provider + Sync> Runner<P> {
         self
     }
 
-    /// Take the most recent shell op back, restoring the workspace. `None`
-    /// when there is nothing to undo. This is the headline promise made
-    /// reachable: the op id was always reported, and nothing could act on it.
-    pub fn revert_last(&mut self) -> Result<Option<String>, RunnerError> {
-        match &mut self.tools {
-            Some(tools) => tools
-                .revert_last()
-                .map_err(|e| RunnerError::Workspace(e.to_string())),
-            None => Ok(None),
-        }
+    /// Take a row's writes back, restoring the workspace to how it was before
+    /// the row began. The row is the unit (ADR 65); `None` when this runner
+    /// works without tools and has nothing to take back.
+    pub fn take_back(&mut self, id: TaskId) -> Result<Option<String>, RunnerError> {
+        let Some(tools) = &mut self.tools else {
+            return Ok(None);
+        };
+        tools.for_task(id.to_string());
+        let undone = tools
+            .take_back()
+            .map_err(|e| RunnerError::Workspace(e.to_string()))?;
+        Ok(Some(format!(
+            "taken back: {} path(s) restored{}",
+            undone.paths,
+            undone.note()
+        )))
     }
 
     /// The live configuration this runner reads.
@@ -522,7 +528,7 @@ impl<P: Provider + Sync> Runner<P> {
             Ok(s) => s,
             Err(e) => return format!("subagent: {e}"),
         };
-        if let Err(e) = self.run_children(&spawned).await {
+        if let Err(e) = self.run_children(&spawned, parent).await {
             return format!("subagent: {e}");
         }
         spawned
@@ -1806,7 +1812,11 @@ impl<P: Provider + Sync> Runner<P> {
     /// marks every child running before the fan-in, so the surface shows them
     /// all in flight while they are, and the human's focus never leaves the
     /// parent.
-    pub async fn run_children(&mut self, spawned: &[Spawned]) -> Result<usize, RunnerError> {
+    pub async fn run_children(
+        &mut self,
+        spawned: &[Spawned],
+        row: TaskId,
+    ) -> Result<usize, RunnerError> {
         // A child has the hands its parent has, because its work lands: the
         // copy keeps two children from colliding, and `land` puts what one of
         // them changed into the trunk as one op (M125).
@@ -1861,7 +1871,7 @@ impl<P: Provider + Sync> Runner<P> {
             let Some(spawn) = spawned.iter().find(|s| s.child == child) else {
                 continue;
             };
-            self.settle_child(spawn, result)?;
+            self.settle_child(spawn, result, row)?;
             settled += 1;
         }
         Ok(settled)
@@ -1874,6 +1884,7 @@ impl<P: Provider + Sync> Runner<P> {
         &mut self,
         spawn: &Spawned,
         ended: Result<Ending, String>,
+        row: TaskId,
     ) -> Result<(), RunnerError> {
         let child = spawn.child;
         // Where the row stands decides what its last stretch leaves behind.
@@ -1904,7 +1915,7 @@ impl<P: Provider + Sync> Runner<P> {
         let round = self.queue.get(child).map_or(0, |n| n.bills.len());
         match ended {
             Ok(Ending::Answered(text)) => {
-                match self.land(spawn) {
+                match self.land(spawn, row) {
                     Ok(Some(said)) => {
                         let _ = self.noticed(child, round, said);
                     }
@@ -1987,6 +1998,7 @@ impl<P: Provider + Sync> Runner<P> {
                 base,
             },
             ended,
+            id,
         )?;
         Ok(Some(id))
     }
@@ -2011,7 +2023,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// Put a child's files into the trunk as one op. What differs from the
     /// copy the child was handed is what it changed, and a path the trunk has
     /// moved on from since is refused whole rather than overwritten (ADR 48).
-    fn land(&self, spawned: &Spawned) -> Result<Option<String>, String> {
+    fn land(&self, spawned: &Spawned, row: TaskId) -> Result<Option<String>, String> {
         let Some(tools) = &self.tools else {
             return Ok(None);
         };
@@ -2099,9 +2111,12 @@ impl<P: Provider + Sync> Runner<P> {
         }
         let ops = tools.ledger();
         let op = ops.next_op();
+        // The row that asked for the child is the row whose undo takes the
+        // landing back: the files are in the trunk because of its round, not
+        // because of the child's own copy, which is thrown away.
         ops.record_landing(
             op,
-            spawned.child.to_string(),
+            row.to_string(),
             format!("land {title}"),
             files,
         );

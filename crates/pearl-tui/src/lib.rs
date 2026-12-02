@@ -30,6 +30,7 @@ pub use view::{
 use std::io::{self, Stdout};
 use std::time::Duration;
 
+use pearl_core::TaskId;
 use crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyModifiers};
 #[cfg(not(windows))]
 use crossterm::event::{
@@ -212,7 +213,7 @@ pub fn run(app: App) -> io::Result<()> {
     run_with_hooks(
         app,
         |_| Err(String::from("no answerer attached")),
-        || Err(String::from("no workspace attached")),
+        |_| Err(String::from("no workspace attached")),
     )
 }
 
@@ -221,16 +222,16 @@ pub fn run(app: App) -> io::Result<()> {
 /// the result. The answerer is the caller's bridge to the model; the surface
 /// itself stays pure.
 pub fn run_with(app: App, answer: impl FnMut(&str) -> Result<String, String>) -> io::Result<()> {
-    run_with_hooks(app, answer, || Err(String::from("no workspace attached")))
+    run_with_hooks(app, answer, |_| Err(String::from("no workspace attached")))
 }
 
 /// Run the live surface with both bridges: an answerer for side questions and
-/// an undo for the last write. The surface asks; the caller, who owns the model
-/// and the workspace, acts and reports back what happened.
+/// an undo for the row in hand. The surface asks; the caller, who owns the
+/// model and the workspace, acts and reports back what happened.
 pub fn run_with_hooks(
     app: App,
     answer: impl FnMut(&str) -> Result<String, String>,
-    undo: impl FnMut() -> Result<String, String>,
+    undo: impl FnMut(TaskId) -> Result<String, String>,
 ) -> io::Result<()> {
     run_with_save(app, answer, undo, || {
         Err(String::from("no config path attached"))
@@ -242,7 +243,7 @@ pub fn run_with_hooks(
 pub fn run_with_save(
     mut app: App,
     mut answer: impl FnMut(&str) -> Result<String, String>,
-    mut undo: impl FnMut() -> Result<String, String>,
+    mut undo: impl FnMut(TaskId) -> Result<String, String>,
     mut save: impl FnMut() -> Result<String, String>,
 ) -> io::Result<()> {
     run_with_files(&mut app, &mut answer, &mut undo, &mut save, |_| {
@@ -255,7 +256,7 @@ pub fn run_with_save(
 pub fn run_with_files(
     app: &mut App,
     mut answer: impl FnMut(&str) -> Result<String, String>,
-    mut undo: impl FnMut() -> Result<String, String>,
+    mut undo: impl FnMut(TaskId) -> Result<String, String>,
     mut save: impl FnMut() -> Result<String, String>,
     mut files: impl FnMut(&str) -> Result<String, String>,
 ) -> io::Result<()> {
@@ -276,7 +277,7 @@ pub fn run_with_files(
 pub fn run_with_usage(
     app: &mut App,
     mut answer: impl FnMut(&str) -> Result<String, String>,
-    mut undo: impl FnMut() -> Result<String, String>,
+    mut undo: impl FnMut(TaskId) -> Result<String, String>,
     mut save: impl FnMut() -> Result<String, String>,
     mut files: impl FnMut(&str) -> Result<String, String>,
     mut done: impl FnMut(&App),
@@ -966,7 +967,7 @@ fn event_loop(
     app: &mut App,
     log: &mut Option<std::fs::File>,
     answer: &mut impl FnMut(&str) -> Result<String, String>,
-    undo: &mut impl FnMut() -> Result<String, String>,
+    undo: &mut impl FnMut(TaskId) -> Result<String, String>,
     save: &mut impl FnMut() -> Result<String, String>,
     files: &mut impl FnMut(&str) -> Result<String, String>,
 ) -> io::Result<()> {
@@ -1035,9 +1036,9 @@ fn event_loop(
             let outcome = save();
             app.settle_save(outcome);
         }
-        // Take the last write back through the caller, who owns the files.
-        if app.undo_requested {
-            let outcome = undo();
+        // Take the row's writes back through the caller, who owns the files.
+        if let Some(row) = app.undo_requested {
+            let outcome = undo(row);
             app.settle_undo(outcome);
         }
         // Ask the caller what this task touched, and show its words on the

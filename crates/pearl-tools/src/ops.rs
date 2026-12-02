@@ -291,92 +291,6 @@ impl Ops {
         ops
     }
 
-    /// Restore one op's before-image. The entry is consumed: an op is taken
-    /// back once, and a second attempt says there is nothing there.
-    pub fn revert(&self, op: u64) -> std::io::Result<Undone> {
-        let (entry, images) = {
-            let mut ledger = self.ledger();
-            (ledger.entries.remove(&op), ledger.images.clone())
-        };
-        match entry {
-            Some(Entry::Shell { baseline, .. }) => {
-                let paths = baseline.restore()?;
-                // Read before the files went back, so a commit made by the
-                // command is not mistaken for one made by the undo. `HEAD` is
-                // compared first because the count is a process.
-                let commits = commits_since(baseline.root(), baseline.head());
-                Ok(Undone { paths, commits })
-            }
-            Some(Entry::File {
-                path,
-                before,
-                after,
-                ..
-            }) => {
-                // The file is the human's too. If it no longer holds what this
-                // op wrote, someone wrote over it afterwards, and restoring the
-                // older bytes would take their work with it.
-                let now = std::fs::read(&path).unwrap_or_default();
-                if !after.matches(&now) {
-                    return Err(std::io::Error::other(format!(
-                        "{} changed after that write, so it was left alone",
-                        path.display()
-                    )));
-                }
-                before.restore(&path, images.as_deref())?;
-                Ok(Undone {
-                    paths: 1,
-                    commits: None,
-                })
-            }
-            Some(Entry::Landing {
-                task,
-                label,
-                files,
-            }) => {
-                // All or nothing: check every file before restoring any, so a
-                // landing is taken back whole or not at all. The entry goes
-                // back when one of its files moved on, so a later undo still
-                // has something to work with.
-                let clash = files
-                    .iter()
-                    .find(|file| {
-                        let now = std::fs::read(&file.path).ok();
-                        match (&file.after, &now) {
-                            (Some(after), Some(bytes)) => !after.matches(bytes),
-                            (None, None) => false,
-                            _ => true,
-                        }
-                    })
-                    .map(|file| file.path.clone());
-                if let Some(path) = clash {
-                    self.ledger().entries.insert(
-                        op,
-                        Entry::Landing {
-                            task,
-                            label,
-                            files,
-                        },
-                    );
-                    return Err(std::io::Error::other(format!(
-                        "{} changed after that landing, so nothing was taken back",
-                        path.display()
-                    )));
-                }
-                let mut restored = 0;
-                for file in files {
-                    file.before.restore(&file.path, images.as_deref())?;
-                    restored += 1;
-                }
-                Ok(Undone {
-                    paths: restored,
-                    commits: None,
-                })
-            }
-            None => Ok(Undone::default()),
-        }
-    }
-
     /// What one task touched, as words a screen can show: its files by op,
     /// oldest first, and how many commands it ran whose writes are only
     /// visible as a whole-tree image (ADR 28 leaves those unlisted per file).
@@ -472,15 +386,90 @@ impl Ops {
         ))
     }
 
-    pub fn revert_last(&self) -> std::io::Result<Option<String>> {
-        let Some((op, command)) = self.list().last().cloned() else {
-            return Ok(None);
+    /// Take every write this row made back, in the order they landed.
+    ///
+    /// A row is the unit of undo (ADR 65): one op at a time was a promise no
+    /// human could keep, because the row's own later ops overwrite what the
+    /// earlier ones would restore -- undoing the third of four writes leaves
+    /// the file holding the second, and the surface has no way to say so. What
+    /// a human means by "take that back" is the row.
+    ///
+    /// The entries are restored newest first, so the earliest before-image is
+    /// the one the row is left in -- the tree as the row found it. A path the
+    /// human (or another writer) touched after this row wrote it stops the
+    /// whole undo before anything is restored: undoing a row must not take
+    /// work that came after it.
+    pub fn take_back(&self, task: &str) -> std::io::Result<Undone> {
+        let (mine, images) = {
+            let mut ledger = self.ledger();
+            let ids: Vec<u64> = ledger
+                .entries
+                .iter()
+                .filter(|(_, entry)| entry.task() == task)
+                .map(|(id, _)| *id)
+                .collect();
+            let mut mine: Vec<(u64, Entry)> = ids
+                .into_iter()
+                .filter_map(|id| ledger.entries.remove(&id).map(|entry| (id, entry)))
+                .collect();
+            mine.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
+            (mine, ledger.images.clone())
         };
-        let undone = self.revert(op)?;
-        Ok(Some(format!(
-            "undone op {op} ({command}): {} path(s) restored{}",
-            undone.paths,
-            undone.note()
-        )))
+        if mine.is_empty() {
+            return Ok(Undone::default());
+        }
+        // What this row left, per path: the newest write's fingerprint. A file
+        // holding anything else was written by someone else afterwards.
+        let mut left: std::collections::HashMap<PathBuf, Option<Image>> = HashMap::new();
+        for (_, entry) in mine.iter().rev() {
+            match entry {
+                Entry::File { path, after, .. } => {
+                    left.insert(path.clone(), Some(*after));
+                }
+                Entry::Landing { files, .. } => {
+                    for file in files {
+                        left.insert(file.path.clone(), file.after);
+                    }
+                }
+                Entry::Shell { .. } => {}
+            }
+        }
+        for (path, after) in &left {
+            let now = std::fs::read(path).ok();
+            let same = match (after, &now) {
+                (Some(after), Some(bytes)) => after.matches(bytes),
+                (None, None) => true,
+                _ => false,
+            };
+            if !same {
+                return Err(std::io::Error::other(format!(
+                    "{} changed after this row wrote it, so nothing was taken back",
+                    path.display()
+                )));
+            }
+        }
+        let mut paths = 0;
+        let mut commits = None;
+        for (_, entry) in &mine {
+            match entry {
+                Entry::Shell { baseline, .. } => {
+                    paths += baseline.restore()?;
+                    // The oldest baseline is the one the row began in, so its
+                    // `HEAD` is the one the commit count is read against.
+                    commits = commits_since(baseline.root(), baseline.head());
+                }
+                Entry::File { path, before, .. } => {
+                    before.restore(path, images.as_deref())?;
+                    paths += 1;
+                }
+                Entry::Landing { files, .. } => {
+                    for file in files {
+                        file.before.restore(&file.path, images.as_deref())?;
+                        paths += 1;
+                    }
+                }
+            }
+        }
+        Ok(Undone { paths, commits })
     }
 }

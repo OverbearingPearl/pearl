@@ -4,7 +4,8 @@ Date: 2026-11-27
 
 ## Status
 
-Accepted
+Accepted. Amended by [66](0066-why-the-row-is-the-unit-of-undo.md):
+one image per path per row, so the row can be taken back as one act.
 
 ## Context
 

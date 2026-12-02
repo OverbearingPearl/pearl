@@ -4,7 +4,8 @@ Date: 2026-11-24
 
 ## Status
 
-Accepted
+Accepted. Amended by [66](0066-why-the-row-is-the-unit-of-undo.md)
+on the unit an undo takes back: the row, not the edit.
 
 ## Context
 

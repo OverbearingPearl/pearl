@@ -65,10 +65,10 @@ fn text(path: std::path::PathBuf) -> String {
 
 #[rstest]
 #[tokio::test]
-async fn given_a_file_the_agent_created_when_the_last_op_is_undone_then_the_file_is_gone() {
+async fn given_a_file_the_agent_created_when_the_row_is_taken_back_then_the_file_is_gone() {
     let dir = TempDir::new().unwrap();
     let mut a = runner(&dir, "echo made > made.txt");
-    a.queue.append("make a file");
+    let (row, _) = a.queue.append("make a file");
     a.run().await.unwrap();
     assert!(
         dir.path().join("made.txt").exists(),
@@ -76,7 +76,7 @@ async fn given_a_file_the_agent_created_when_the_last_op_is_undone_then_the_file
     );
 
     let undone = a
-        .revert_last()
+        .take_back(row)
         .unwrap()
         .expect("nothing was offered to undo");
     assert!(
@@ -95,7 +95,7 @@ async fn given_a_file_the_agent_changed_when_the_last_op_is_undone_then_the_old_
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("kept.txt"), "before\n").unwrap();
     let mut a = runner(&dir, "echo after > kept.txt");
-    a.queue.append("change a file");
+    let (row, _) = a.queue.append("change a file");
     a.run().await.unwrap();
     // What the shell writes is its own: `cmd` puts a space before the
     // redirect. The promise is that the bytes the human had come back.
@@ -106,7 +106,7 @@ async fn given_a_file_the_agent_changed_when_the_last_op_is_undone_then_the_old_
     );
     assert_ne!(written, "before\n", "the op changed nothing");
 
-    a.revert_last().unwrap().expect("nothing to undo");
+    a.take_back(row).unwrap().expect("nothing to undo");
     assert_eq!(
         std::fs::read_to_string(dir.path().join("kept.txt")).unwrap(),
         "before\n"
@@ -122,20 +122,22 @@ async fn given_no_write_when_an_undo_is_asked_for_then_it_says_there_is_nothing(
     let mut a = runner(&dir, "rem");
     #[cfg(not(windows))]
     let mut a = runner(&dir, "true");
-    assert!(a.revert_last().unwrap().is_none());
+    let (row, _) = a.queue.append("do nothing");
+    assert!(a.take_back(row).unwrap().is_none());
 }
 
 #[rstest]
 #[tokio::test]
-async fn given_two_ops_when_undo_is_asked_twice_then_each_goes_back_in_turn() {
+async fn given_two_rows_when_each_is_taken_back_then_each_goes_back_in_turn() {
     let dir = TempDir::new().unwrap();
     let mut a = runner(&dir, "echo one > one.txt");
-    a.queue.append("first");
+    let (first, _) = a.queue.append("first");
     a.run().await.unwrap();
-    // A second op through the same registry, as a second task would.
-    a.queue.append("second");
+    // A second row through the same registry, over the same ledger.
+    let (second, _) = a.queue.append("second");
     a.run().await.unwrap();
-    assert!(a.revert_last().unwrap().is_some());
+    assert!(a.take_back(first).unwrap().is_some());
+    assert!(a.take_back(second).unwrap().is_some());
 }
 
 #[rstest]

@@ -252,9 +252,9 @@ impl ToolRegistry {
         ));
         if self.policy != Policy::ReadOnly {
             specs.push(ToolSpec::new(
-                "revert_bash",
-                "Take a shell op back by its id, restoring the workspace to how it was before that op. The id is the [op N] in the op's own output.",
-                json!({"type":"object","properties":{"op":{"type":"integer"}},"required":["op"]}),
+                "revert",
+                "Take this row's writes back, restoring the workspace to how it was before the row began. There is no op to name: a row is one undo.",
+                json!({"type":"object","properties":{}}),
             ));
         }
         specs
@@ -269,20 +269,17 @@ impl ToolRegistry {
         match name {
             "edit" | "write" => self.file_tool(&name, args).await,
             "bash" => self.bash_revertible(args).await,
-            "revert_bash" => {
-                let op = args.get("op").and_then(Value::as_u64).unwrap_or(0);
-                match self.revert_bash(op) {
-                    Ok(undone) if undone.paths == 0 => {
-                        ToolOutput::err(format!("op {op} has nothing to restore"))
-                    }
-                    Ok(undone) => ToolOutput::ok(format!(
-                        "op {op} reverted: {} path(s) restored{}",
-                        undone.paths,
-                        undone.note()
-                    )),
-                    Err(e) => ToolOutput::err(format!("op {op} could not be reverted: {e}")),
+            "revert" => match self.take_back() {
+                Ok(undone) if undone.paths == 0 => {
+                    ToolOutput::err(String::from("this row has nothing to restore"))
                 }
-            }
+                Ok(undone) => ToolOutput::ok(format!(
+                    "this row taken back: {} path(s) restored{}",
+                    undone.paths,
+                    undone.note()
+                )),
+                Err(e) => ToolOutput::err(format!("this row could not be taken back: {e}")),
+            },
             other => ToolOutput::err(format!("unknown tool: {other}")),
         }
     }
@@ -420,17 +417,13 @@ impl ToolRegistry {
         self.ops.clone()
     }
 
-    /// Take the most recent op back. `None` when nothing is left to undo; the
-    /// description names the command so the human knows what changed.
-    pub fn revert_last(&mut self) -> std::io::Result<Option<String>> {
-        self.ops.revert_last()
-    }
-
-    /// Revert a bash op by id, restoring the workspace to its pre-op state.
-    /// Returns what the undo did, including what it could not touch; the
-    /// baseline is consumed.
-    pub fn revert_bash(&mut self, op: u64) -> std::io::Result<pearl_tools::ops::Undone> {
-        self.ops.revert(op)
+    /// Take this row's writes back, restoring the workspace to how it was
+    /// before the row began. The row is the unit (ADR 65): the ops of one row
+    /// write over each other, so undoing one at a time leaves the file holding
+    /// the write before it.
+    pub fn take_back(&mut self) -> std::io::Result<pearl_tools::ops::Undone> {
+        let task = self.task.clone();
+        self.ops.take_back(&task)
     }
 
     /// Call a tool that only reads, taking the registry by shared reference so
