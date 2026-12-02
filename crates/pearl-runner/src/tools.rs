@@ -224,8 +224,8 @@ impl ToolRegistry {
         let mut specs = vec![
             ToolSpec::new(
                 "read",
-                "Read a text file relative to the workspace root, as numbered lines. Cheaper than a shell command, which pays for a workspace baseline. `offset` is the line to start at (1 by default) and `limit` how many lines to show (2000 at most); a cut says how many lines are left and the offset to continue from.",
-                json!({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"}},"required":["path"]}),
+                "Read text files relative to the workspace root, as numbered lines. Cheaper than a shell command, which pays for a workspace baseline. Pass `paths` to read several files in one answer -- each under its own `== name` heading, which is one round instead of one per file -- or `path` for one. `offset` is the line to start at (1 by default) and `limit` how many lines to show (2000 at most); a cut says how many lines are left and the offset to continue from, and files that did not fit the answer are named so the next round can ask for exactly them.",
+                json!({"type":"object","properties":{"path":{"type":"string"},"paths":{"type":"array","items":{"type":"string"}},"offset":{"type":"integer"},"limit":{"type":"integer"}}}),
             ),
             ToolSpec::new(
                 "search",
