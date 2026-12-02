@@ -718,23 +718,51 @@ fn given_empty_surface_when_a_capital_a_is_typed_then_a_topic_heads_the_list(mut
 }
 
 #[rstest]
-fn given_a_task_in_hand_and_a_topic_under_the_cursor_when_p_arrives_then_it_goes_inside(
+fn given_a_task_in_hand_and_a_topic_under_the_cursor_when_p_arrives_then_it_lands_beside_it(
     one_queued: App,
 ) {
     let mut surface = one_queued;
     let (topic, _) = surface.queue.topic("parser").unwrap();
-    // Take the task, then point at the topic: the cursor is the place.
+    // Take the task, then point at the topic. The row under the cursor is a
+    // place at its own level; stepping into the topic is what puts work in it.
     surface.handle_key(key(KeyCode::Char('t')));
+    let carried = surface.hand_title().unwrap();
     surface.queue.focus_on(topic).unwrap();
 
     surface.handle_key(key(KeyCode::Char('a')));
 
     let inside = surface.queue.get(topic).unwrap().children.clone();
-    assert_eq!(
-        inside.len(),
-        1,
-        "the hand landed beside the topic, not in it"
+    assert!(
+        inside.is_empty(),
+        "the hand went into the topic the cursor only pointed at"
     );
+    let root: Vec<_> = surface
+        .queue
+        .view()
+        .iter()
+        .filter(|n| n.parent.is_none())
+        .map(|n| n.title.clone())
+        .collect();
+    assert_eq!(root.len(), 2, "the root took no row: {root:?}");
+    assert!(
+        root.contains(&carried),
+        "the hand did not land on the root: {root:?}"
+    );
+}
+
+#[rstest]
+fn given_a_topic_entered_and_a_task_in_hand_when_p_arrives_then_it_goes_inside(
+    one_queued: App,
+) {
+    let mut surface = one_queued;
+    let (topic, _) = surface.queue.topic("parser").unwrap();
+    surface.handle_key(key(KeyCode::Char('t')));
+    surface.queue.narrow(topic).unwrap();
+
+    surface.handle_key(key(KeyCode::Char('a')));
+
+    let inside = surface.queue.get(topic).unwrap().children.clone();
+    assert_eq!(inside.len(), 1, "the entered topic took no work");
 }
 
 #[rstest]

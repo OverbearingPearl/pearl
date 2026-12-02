@@ -3032,27 +3032,25 @@ impl App {
         self.did(verb, outcome);
     }
 
-    /// The near place is the container the cursor's row shows: a topic is
-    /// entered by pointing at it, and a task is placed on the level it stands
-    /// on. Without this, a hand over a topic went inside while the same key on
-    /// the same row with an empty hand landed beside it: one key, one cursor,
-    /// two answers.
+    /// The near place is the container the human has stepped into: a topic
+    /// entered with `⏎` is a place its parts land in, and a row pointed at is
+    /// a place at its own level.
     ///
-    /// Both ends read the row the same way, because `a` and `i` are one place
-    /// seen from its two ends: pointing at a topic and pressing either puts the
-    /// work inside it -- last with `a`, first with `i` -- and the topic runs
-    /// again for it. The row that pointed at nothing but the level on screen is
-    /// the topic too, so stepping into an empty one and typing is the same act
-    /// as typing on its row.
+    /// Pointing at a topic used to be enough to mean "inside it", and that
+    /// left a level with no way to reach it: a queue whose root held only
+    /// topics could not take a task, because every row at the root was a topic
+    /// and every `a` went into one. The level a row stands on is a place, and
+    /// the way into a topic is the key that steps into it -- the same rule the
+    /// cursor already follows when it draws a part at the root.
+    ///
+    /// Both ends read the level the same way, because `a` and `i` are one place
+    /// seen from its two ends: entered in a topic, `a` puts the work last and
+    /// `i` puts it first; looking at any row from outside, both land beside it.
     fn near_place(&self, position: Position) -> Position {
-        let container = match self.focused_form() {
-            Some((id, Form::Topic)) => Some(id),
-            None => self
-                .queue
-                .scope()
-                .filter(|id| self.queue.get(*id).map(|n| n.form) == Some(Form::Topic)),
-            _ => None,
-        };
+        let container = self
+            .queue
+            .scope()
+            .filter(|id| self.queue.get(*id).map(|n| n.form) == Some(Form::Topic));
         match (position, container) {
             (Position::After, Some(id)) => Position::Into(id),
             (Position::Now, Some(id)) => Position::IntoFirst(id),
@@ -3106,6 +3104,15 @@ impl App {
             self.hand = Some(id);
             return;
         }
+        // A topic dropped on another topic is not a row beside it: two lines
+        // of work dropped on each other are one line. Only the merge reads the
+        // row under the cursor as a container, because only a merge has no
+        // level to land on -- a topic beside a topic's parts would be a topic
+        // inside a topic, which is not a place.
+        let position = match (merges, self.focused_form()) {
+            (true, Some((host, Form::Topic))) => Position::Into(host),
+            _ => position,
+        };
         let word = if merges { "merge" } else { "place" };
         let outcome = self.queue.place_node(id, position);
         if self.did(word, outcome).is_none() {
@@ -3682,11 +3689,8 @@ impl App {
         for part in self.gauge.beside() {
             beside = format!("{beside} | {part}");
         }
-        // A summary written by another model is a price the status has to
-        // name, or the window says one model while the directory pays two.
-        if let Some(writer) = self.settings.stated_fold_model() {
-            beside = format!("{beside} | folded by {writer}");
-        }
+        // The carry is written by the model the row is talking to, so the
+        // window names one model and one price.
         format!(
             "{model} (M) | think {effort} (E) | {} (W) | {} (\\){beside} | mem {mem}{total}",
             self.gauge

@@ -1386,7 +1386,11 @@ fn type_line(app: &mut App, text: &str) {
 }
 
 #[rstest]
-fn given_a_cursor_on_a_topic_when_a_is_pressed_then_the_task_lands_inside_at_its_end() {
+fn given_a_cursor_on_a_topic_at_the_root_when_a_is_pressed_then_the_task_lands_beside_it() {
+    // A topic is a row of the list, and the list is where the cursor stands:
+    // pointing at one is not the same as being inside it. A root that holds
+    // only topics still has to take a row, or the top of the list loses the
+    // ground every line is placed on.
     let mut app = app_with(2);
     app.queue.topic("parser").unwrap();
     let topic = app.queue.view()[2].id;
@@ -1395,6 +1399,52 @@ fn given_a_cursor_on_a_topic_when_a_is_pressed_then_the_task_lands_inside_at_its
     app.handle_key(key(KeyCode::Char('a')));
     type_line(&mut app, "write the lexer");
 
+    assert!(
+        app.queue
+            .get(topic)
+            .unwrap()
+            .children
+            .is_empty(),
+        "the cursor was on the topic, and the task was put inside it"
+    );
+    let roots: Vec<String> = app
+        .queue
+        .view()
+        .iter()
+        .filter(|n| n.parent.is_none())
+        .map(|n| n.title.clone())
+        .collect();
+    assert!(
+        roots.contains(&String::from("write the lexer")),
+        "the task did not land on the list the cursor was reading: {roots:?}"
+    );
+    assert_eq!(
+        roots.last().map(String::as_str),
+        Some("write the lexer"),
+        "`a` put the task after the row it was typed on: {roots:?}"
+    );
+}
+
+#[rstest]
+fn given_a_cursor_on_a_topic_at_the_root_when_i_is_pressed_then_the_task_lands_first_of_the_list() {
+    let mut app = app_with(0);
+    app.queue.topic("parser").unwrap();
+    let topic = app.queue.view()[0].id;
+    app.queue.add_child(topic, "second").unwrap();
+    app.queue.focus_on(topic).unwrap();
+
+    app.handle_key(key(KeyCode::Char('i')));
+    type_line(&mut app, "first");
+
+    // `i` and `a` are two ends of one place, and at the root that place is the
+    // list: the topic keeps its parts, and the new row stands in front of it.
+    let view = app.queue.view();
+    let roots: Vec<&str> = view
+        .iter()
+        .filter(|n| n.parent.is_none())
+        .map(|n| n.title.as_str())
+        .collect();
+    assert_eq!(roots, vec!["first", "parser"], "the task landed elsewhere");
     let inside: Vec<String> = app
         .queue
         .get(topic)
@@ -1405,53 +1455,8 @@ fn given_a_cursor_on_a_topic_when_a_is_pressed_then_the_task_lands_inside_at_its
         .collect();
     assert_eq!(
         inside,
-        vec![String::from("write the lexer")],
-        "the cursor was on the topic, so the task belongs inside it"
-    );
-    assert!(
-        app.queue
-            .view()
-            .iter()
-            .filter(|n| n.parent.is_none())
-            .all(|n| n.title != "write the lexer"),
-        "the task landed beside the topic as well"
-    );
-}
-
-#[rstest]
-fn given_a_cursor_on_a_topic_when_i_is_pressed_then_the_task_lands_first_inside_it() {
-    let mut app = app_with(0);
-    app.queue.topic("parser").unwrap();
-    let topic = app.queue.view()[0].id;
-    app.queue.add_child(topic, "second").unwrap();
-    app.queue.focus_on(topic).unwrap();
-
-    app.handle_key(key(KeyCode::Char('i')));
-    type_line(&mut app, "first");
-
-    // `i` and `a` are two ends of one place: pointing at a topic and pressing
-    // either puts the work inside it. `i` promises "now", and inside a stopped
-    // topic that would be a promise it cannot keep -- so the topic runs again
-    // for the work, and the row at the front of its parts really is next.
-    let view = app.queue.view();
-    let roots: Vec<&str> = view
-        .iter()
-        .filter(|n| n.parent.is_none())
-        .map(|n| n.title.as_str())
-        .collect();
-    assert_eq!(roots, vec!["parser"], "the task landed beside the topic");
-    let inside: Vec<String> = app
-        .queue
-        .get(topic)
-        .unwrap()
-        .children
-        .iter()
-        .map(|id| app.queue.get(*id).unwrap().title.clone())
-        .collect();
-    assert_eq!(inside, vec![String::from("first"), String::from("second")]);
-    assert!(
-        !app.queue.get(topic).unwrap().held,
-        "the topic stayed stopped, so the task placed at its front would wait"
+        vec![String::from("second")],
+        "the task went inside the topic the cursor was on"
     );
 }
 
