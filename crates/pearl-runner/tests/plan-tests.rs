@@ -113,7 +113,8 @@ fn said(request: &CompletionRequest) -> String {
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_priced_a_small_change_when_it_is_run_then_the_work_starts_without_a_key() {
+async fn given_a_row_that_priced_a_small_change_when_it_is_run_then_the_work_starts_without_a_key()
+{
     let dir = TempDir::new().unwrap();
     let script = Script::new(vec![
         Step::Say(SMALL),
@@ -127,7 +128,10 @@ async fn given_a_row_that_priced_a_small_change_when_it_is_run_then_the_work_sta
     let row = a.queue.get(id).unwrap();
     assert_eq!(row.state, NodeState::Done, "a small price should not wait");
     assert_eq!(row.plan.map(|p| p.tokens), Some(20_000));
-    assert_eq!(row.result.as_deref(), Some("changed the view, and the line reads `❯`"));
+    assert_eq!(
+        row.result.as_deref(),
+        Some("changed the view, and the line reads `❯`")
+    );
 
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 2, "the estimate is a round, not the answer");
@@ -195,7 +199,11 @@ async fn given_a_row_that_priced_a_small_change_count_first_when_it_is_run_then_
 
     let row = a.queue.get(id).unwrap();
     assert_eq!(row.state, NodeState::Done);
-    assert_eq!(row.plan.map(|p| p.tokens), Some(12_000), "the price was read as prose");
+    assert_eq!(
+        row.plan.map(|p| p.tokens),
+        Some(12_000),
+        "the price was read as prose"
+    );
 
     let asked = asked.lock().unwrap();
     assert_eq!(asked.len(), 2, "the estimate is a round, not the answer");
@@ -207,10 +215,7 @@ async fn given_a_row_that_priced_a_small_change_count_first_when_it_is_run_then_
 async fn given_a_row_that_priced_more_than_the_preset_when_it_is_run_then_the_row_shows_the_price_and_one_key()
  {
     let dir = TempDir::new().unwrap();
-    let script = Script::new(vec![
-        Step::Say(LARGE),
-        Step::Say("the view now reads `❯`"),
-    ]);
+    let script = Script::new(vec![Step::Say(LARGE), Step::Say("the view now reads `❯`")]);
     let asked = script.asked.clone();
     let mut a = setup(&dir, script, Some("plan 10000"));
     let (id, _) = a.queue.append("rework the marks");
@@ -316,5 +321,13 @@ async fn given_two_rows_that_promised_and_spent_when_a_third_is_priced_then_its_
     assert!(
         first_of_the_third.contains("~2r/20.0k -> 2r/12.0k"),
         "the bills of the two rows before it are not on the line: {first_of_the_third}"
+    );
+    // A pair of numbers is something the model has to divide; the quotient is
+    // what it acts on. So the line carries the quotient, and the task the bill
+    // was earned on, because a miss nobody can name is a miss nobody learns.
+    assert!(
+        first_of_the_third
+            .contains("\"the first row\" ~2r/20.0k -> 2r/12.0k (rounds 1.0x, tokens 0.6x)"),
+        "the line does not say whose bill it is or how far off it ran: {first_of_the_third}"
     );
 }

@@ -106,26 +106,45 @@ impl Queue {
         self.tree.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// What this tree's finished rows promised and what they spent, the last
-    /// `last` of them, oldest first.
+    /// What this tree's priced rows promised and what they spent, the last
+    /// `last` of them, oldest first, each with the name it carried and how it
+    /// ended -- `None` for a row that finished, the word for one that did not.
     ///
     /// The rows the model can learn from are the ones already priced: a
     /// promise and its bill are the only place a calibration lives, and a
     /// loop that reads its predecessors' misses prices the next row better
     /// than one told to grade itself.
-    pub fn priced(&self, last: usize) -> Vec<(crate::Plan, crate::Cost)> {
+    ///
+    /// A row that was stopped or failed is one of them, and it is the one
+    /// most worth reading: work that spent six times its price and was taken
+    /// away before it said what it found is what a wrong estimate looks like
+    /// from the far side, and a ledger that kept only the rows that finished
+    /// would hide exactly the misses it exists to show.
+    pub fn priced(
+        &self,
+        last: usize,
+    ) -> Vec<(String, Option<&'static str>, crate::Plan, crate::Cost)> {
         let tree = self.tree();
-        let mut rows: Vec<(u64, crate::Plan, crate::Cost)> = tree
+        let mut rows: Vec<(u64, String, Option<&'static str>, crate::Plan, crate::Cost)> = tree
             .nodes
             .values()
-            .filter(|n| n.state == NodeState::Done && n.cost.rounds > 0)
-            .filter_map(|n| n.plan.map(|plan| (n.serial, plan, n.cost)))
+            .filter(|n| n.cost.rounds > 0)
+            .filter_map(|n| {
+                let ending = match n.state {
+                    NodeState::Done => None,
+                    NodeState::Cancelled => Some("stopped"),
+                    NodeState::Failed => Some("failed"),
+                    _ => return None,
+                };
+                n.plan
+                    .map(|plan| (n.serial, n.title.clone(), ending, plan, n.cost))
+            })
             .collect();
-        rows.sort_by_key(|(serial, _, _)| *serial);
+        rows.sort_by_key(|(serial, ..)| *serial);
         let from = rows.len().saturating_sub(last);
         rows[from..]
             .iter()
-            .map(|(_, plan, cost)| (*plan, *cost))
+            .map(|(_, title, ending, plan, cost)| (title.clone(), *ending, *plan, *cost))
             .collect()
     }
 
@@ -481,12 +500,7 @@ impl Queue {
     /// what places it there; a line without one is a sentence cut out of the
     /// report. `round` counts from one, and zero means the news is not about a
     /// round at all.
-    pub fn notice(
-        &self,
-        id: TaskId,
-        round: usize,
-        text: impl Into<String>,
-    ) -> Result<Vec<Event>> {
+    pub fn notice(&self, id: TaskId, round: usize, text: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().notice(id, round, text)
     }
 
@@ -1306,12 +1320,7 @@ impl Tree {
         Ok(vec![])
     }
 
-    fn notice(
-        &mut self,
-        id: TaskId,
-        round: usize,
-        text: impl Into<String>,
-    ) -> Result<Vec<Event>> {
+    fn notice(&mut self, id: TaskId, round: usize, text: impl Into<String>) -> Result<Vec<Event>> {
         self.notice_at(id, "", round, text)
     }
 
@@ -1381,7 +1390,11 @@ impl Tree {
     fn handovers(&self) -> std::collections::HashMap<String, String> {
         self.nodes
             .iter()
-            .filter_map(|(id, node)| node.handover.as_ref().map(|said| (id.to_string(), said.clone())))
+            .filter_map(|(id, node)| {
+                node.handover
+                    .as_ref()
+                    .map(|said| (id.to_string(), said.clone()))
+            })
             .collect()
     }
 

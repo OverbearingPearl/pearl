@@ -38,7 +38,12 @@ pub fn words(root: &Path, policy: Policy) -> String {
          how far you have run against it, and a plan that runs out means the next \
          message is the change or the reason there is none. A plan is not an answer: \
          the round after it is the work, so do not end on what you are about to do -- \
-         do it, or write the answer, or say in one sentence what is blocking you.{}",
+         do it, or write the answer, or say in one sentence what is blocking you.\n\n\
+         Before you price, read the line above yours: it names the last rows on this \
+         tree, what each promised and what it spent, and how far off it ran. A tree \
+         with a history is a tree whose prices can be checked -- if rows like this one \
+         ran to three times the rounds they named, say so in your numbers instead of \
+         repeating the estimate they all made.{}",
         place(root, policy),
         hand_off(),
         moves(),

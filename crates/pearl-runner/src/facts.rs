@@ -56,11 +56,36 @@ pub fn handover(node: &pearl_core::TaskNode, stopped: Option<&str>) -> String {
 /// The first line of a reason, short enough to stand in a line that rides
 /// every later request of the line.
 fn one_line(said: &str) -> String {
+    short(said, 160)
+}
+
+/// The first line of a title, cut at `width` characters: a row's name rides
+/// every request of the lines after it, so it is cut to what identifies it.
+fn short(said: &str, width: usize) -> String {
     let line = said.lines().next().unwrap_or_default().trim();
-    match line.char_indices().nth(160) {
+    match line.char_indices().nth(width) {
         Some((at, _)) => format!("{}…", line[..at].trim_end()),
         None => line.to_string(),
     }
+}
+
+/// How far a bill came from the promise it was priced on.
+///
+/// The arithmetic is the part a model skips: told a pair of numbers it reads
+/// them as two facts, and told the quotient it reads a miss. So the ratio is
+/// computed here, once, for the row that has to price the next one.
+fn off(plan: Plan, cost: Cost) -> String {
+    fn ratio(spent: u32, promised: u32) -> String {
+        if promised == 0 {
+            return String::from("?");
+        }
+        format!("{:.1}x", spent as f64 / promised as f64)
+    }
+    format!(
+        "rounds {}, tokens {}",
+        ratio(cost.rounds, plan.rounds),
+        ratio(cost.up, plan.tokens)
+    )
 }
 
 /// Everything the row knows about itself at the moment a round begins.
@@ -79,8 +104,10 @@ pub struct Row<'a> {
     pub at_ceiling: bool,
     /// Whether the tree differs from how the row found it.
     pub changed: bool,
-    /// The last few finished rows on this tree, oldest first.
-    pub ledger: &'a [(Plan, Cost)],
+    /// The last few priced rows on this tree, oldest first: what each was
+    /// called, how it ended (`None` when it finished), what it promised, and
+    /// what it was billed.
+    pub ledger: &'a [(String, Option<&'static str>, Plan, Cost)],
 }
 
 /// The words a round begins with.
@@ -104,21 +131,33 @@ pub fn row(row: &Row<'_>) -> String {
     said.join("\n")
 }
 
-/// What this tree's priced rows promised and what they spent.
+/// What this tree's priced rows promised, what they spent, and whose they
+/// were.
 ///
 /// A distribution and not an opinion: five pairs of numbers the model cannot
 /// reason its way around, at the moment it is choosing its own. The cost is
 /// one line, and it is the same line this row will join when it settles.
-fn ledger(rows: &[(Plan, Cost)]) -> String {
+///
+/// Each pair says which row it belongs to, because a bill with no task on it
+/// cannot be recalled: `~3r/45k -> 6r/37k` is a number, and the same number
+/// beside "read the whole crate and change nothing" is a lesson the row can
+/// apply to the request in front of it.
+fn ledger(rows: &[(String, Option<&'static str>, Plan, Cost)]) -> String {
     let pairs: Vec<String> = rows
         .iter()
-        .map(|(plan, cost)| {
+        .map(|(title, ending, plan, cost)| {
+            let ended = match ending {
+                Some(word) => format!(", {word}"),
+                None => String::new(),
+            };
             format!(
-                "~{}r/{} -> {}r/{}",
+                "\"{}\" ~{}r/{} -> {}r/{} ({}{ended})",
+                short(title, 40),
                 plan.rounds,
                 tokens(plan.tokens),
                 cost.rounds,
-                tokens(cost.up)
+                tokens(cost.up),
+                off(*plan, *cost)
             )
         })
         .collect();
@@ -176,7 +215,11 @@ pub fn at_the_ceiling(rounds: usize, paid: u32, ceiling: usize, budget: u32) -> 
 /// cost, and what the human's next key buys.
 pub fn out_of_ceiling(rounds: usize, paid: u32, ceiling: usize, budget: u32) -> String {
     let bill = if budget > 0 {
-        format!(", {} of the stretch's budget of {}", tokens(paid), tokens(budget))
+        format!(
+            ", {} of the stretch's budget of {}",
+            tokens(paid),
+            tokens(budget)
+        )
     } else {
         String::new()
     };
