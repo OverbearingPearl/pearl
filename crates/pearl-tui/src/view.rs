@@ -584,10 +584,15 @@ pub fn list_rows(queue: &Queue, width: usize) -> Vec<(Option<pearl_core::TaskId>
             // The node was the level's only row, so nothing of that level is
             // left to stand after: the hole goes under the row that held it --
             // a topic's own row, or the end of the roots.
+            //
+            // "Under" is the whole of that row, not its first line: a topic
+            // draws its parts beneath itself, so the hole of a row taken from
+            // after that topic belongs after the parts too. Landing between
+            // the topic and its first part said the row came from inside it.
             view.iter()
                 .rposition(|n| n.parent == parent)
                 .or_else(|| parent.and_then(|p| view.iter().position(|n| n.id == p)))
-                .map_or(rows.len(), |position| position + 1)
+                .map_or(rows.len(), |position| past_subtree(&view, position))
         });
     // The hole is drawn where the row stood, so it steps in under its topic the
     // way the row does: an indent of its own is the only thing that says "this
@@ -602,6 +607,34 @@ pub fn list_rows(queue: &Queue, width: usize) -> Vec<(Option<pearl_core::TaskId>
     );
     rows.insert(at.min(rows.len()), (None, line));
     rows
+}
+
+/// The row just past the last row of `at`'s subtree, in the list's order.
+///
+/// The view is depth first, so a topic's parts follow it directly. A hole that
+/// wants to stand after a topic has to step over them: an insert at the
+/// topic's own row plus one lands between the topic and its first part, which
+/// reads as a row taken out of that topic rather than one taken from below it.
+fn past_subtree(view: &[pearl_core::TaskNode], at: usize) -> usize {
+    let mut end = at + 1;
+    let Some(held) = view.get(at) else {
+        return end;
+    };
+    // Within the topic's own subtree every ancestor is in the view, because a
+    // node is only drawn with the chain that reaches it.
+    let under = |mut node: Option<pearl_core::TaskId>| {
+        while let Some(parent) = node {
+            if parent == held.id {
+                return true;
+            }
+            node = view.iter().find(|n| n.id == parent).and_then(|n| n.parent);
+        }
+        false
+    };
+    while view.get(end).is_some_and(|n| under(n.parent)) {
+        end += 1;
+    }
+    end
 }
 
 /// How far in a row standing on this level stands: the number of topics over

@@ -1585,6 +1585,48 @@ fn given_a_part_lifted_while_looking_at_the_root_when_the_list_is_read_then_the_
     );
 }
 
+/// A topic taken in hand from the end of the list left its hole under the row
+/// before it -- and that row was another topic, so the hole landed between
+/// that topic and its first part, which reads as a part of that topic taken
+/// out rather than a row taken from below it. The hole stands after the whole
+/// subtree the row above it draws, because that is where the row was.
+#[rstest]
+fn given_the_last_topic_lifted_when_the_list_is_read_then_its_hole_is_after_the_row_before_it() {
+    let mut app = app_with(0);
+    app.queue.topic("writer").unwrap();
+    let other = app.queue.view()[0].id;
+    app.queue.add_child(other, "prose").unwrap();
+    app.queue.add_child(other, "poetry").unwrap();
+    let topic = app.queue.topic("parser").unwrap().0;
+    app.queue.add_child(topic, "lexer").unwrap();
+    app.queue.add_child(topic, "grammar").unwrap();
+    app.queue.focus_on(topic).unwrap();
+
+    app.handle_key(key(KeyCode::Char('t')));
+    assert!(app.hand.is_some(), "the lift did not happen");
+
+    let frame = screen(&app, 90, 20);
+    let lines: Vec<&str> = frame.lines().collect();
+    let hole_at = lines
+        .iter()
+        .position(|l| l.contains("(in hand)"))
+        .expect("the hole left the list");
+    // The row before the lifted one is `writer`, and its parts are drawn under
+    // it: the hole belongs after them, not between them and their topic.
+    let last_part = lines
+        .iter()
+        .position(|l| l.contains("poetry"))
+        .expect("the parts of the row before it left the list");
+    assert!(
+        hole_at > last_part,
+        "the hole stands between the topic above it and that topic's parts:\n{frame}"
+    );
+    assert!(
+        lines[hole_at].contains("parser"),
+        "the hole does not carry the words it was taken with:\n{frame}"
+    );
+}
+
 /// And the other half of the same rule: a root row lifted while the human looks
 /// inside a topic has no row of its level on the screen, so no hole -- one at
 /// the bottom of someone else's topic would say it came from there.
