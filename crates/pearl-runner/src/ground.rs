@@ -102,14 +102,19 @@ fn place(root: &Path, policy: Policy) -> String {
 /// parent's context would be chrome with nothing to press. That is why this
 /// belongs to `words()` and not to `child_words()`.
 fn moves() -> &'static str {
-    "\n\nEnd every answer a human will read with the moves you would make next, and let \
-     nothing follow them: a line that says ```next, then one move per line -- the three \
-     you would take, in the order you would take them -- then a line that says ```. Each \
-     move is a sentence the human could send as it stands: something you know how to do \
-     now, not a menu of things you might. The surface reads the block out of the answer, \
-     so the human never reads it as words; every move it names gets a key, and the human \
-     presses one to have that sentence in the line they send from -- or ignores all three \
-     and types their own."
+    "\n\nEnd every answer a human will read with three moves, one of each kind, and let \
+     nothing follow them: a line that says ```next, then one move per line -- first the \
+     move that finishes what this row promised, second the move that splits the row \
+     when the work turned out to be more than one ask, third the move that stops and \
+     hands the rest to someone else, naming what it waits on -- then a line that says \
+     ```. Each move is a sentence the human could send as it stands: something you know \
+     how to do now, not a menu of things you might. Do not rank them and do not mark \
+     one recommended: the human is choosing what the row should be, not who is right, \
+     and a row that says which of its own moves is best is a row asking to be believed \
+     rather than read. The surface reads the block out of the answer, so the human \
+     never reads it as words; every move it names gets a key, and the human presses one \
+     to have that sentence in the line they send from -- or ignores all three and types \
+     their own."
 }
 
 /// The move a task may make when its own window would fill: hand the reading

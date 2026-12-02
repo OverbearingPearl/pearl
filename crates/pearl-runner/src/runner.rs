@@ -1120,6 +1120,20 @@ impl<P: Provider + Sync> Runner<P> {
         if !settled {
             return Ok(());
         }
+        // A settled row leaves the row after it a line, whether it answered or
+        // not: a line of work whose third row failed is read by its fourth, and
+        // "it stopped here, having spent this" is what that row needs. The
+        // rounds themselves are the working, and they stop travelling. This is
+        // written before the rounds fold, because a row with nothing to fold
+        // still leaves a line.
+        if let Some(row) = self.queue.get(id) {
+            let stopped = match row.state {
+                NodeState::Failed => row.error.clone(),
+                NodeState::Cancelled => Some(String::from("the human stopped it")),
+                _ => None,
+            };
+            self.queue.leave(id, facts::handover(&row, stopped.as_deref()))?;
+        }
         // The request this row was given at its last start. A row can run more
         // than once, and the second start's request is the seam this stretch
         // begins at.
@@ -1797,12 +1811,6 @@ impl<P: Provider + Sync> Runner<P> {
             let now = self.tools.as_ref().and_then(fingerprints);
             if let (Some(began_with), Some(now)) = (began_with.as_ref(), now) {
                 self.queue.changed_to(id, moved(began_with, &now))?;
-            }
-            // The answer is for the human; this is for the row after it. A
-            // line of work pays for the rounds behind it, and what it needs
-            // from them is what they promised and what they cost.
-            if let Some(row) = self.queue.get(id) {
-                self.queue.leave(id, facts::handover(&row))?;
             }
             self.queue.complete(id, completion.content)?;
             return Ok(Some(id));

@@ -701,10 +701,11 @@ async fn given_a_row_the_human_cancelled_when_the_next_row_asks_then_it_is_a_lin
 
     let seen = a.provider().seen.lock().unwrap().clone();
     // A cancelled row has no answer to stand for it, so its working becomes the
-    // line -- and the output it had already read stops being billed to the row
-    // that comes next.
+    // line -- which says it was stopped, and by whom -- and the output it had
+    // already read stops being billed to the row that comes next.
     assert!(
-        seen.iter().any(|m| m.starts_with("[folded: 1 round, 1 tool call")),
+        seen.iter()
+            .any(|m| m.starts_with("handed on: read the file") && m.contains("stopped: the human stopped it")),
         "a cancelled row's rounds are still on the next row's request: {seen:?}"
     );
     assert!(
@@ -828,4 +829,34 @@ async fn given_an_endpoint_that_refuses_for_length_when_the_row_goes_on_then_it_
     // And the row still answered, which is the point of folding instead of
     // failing: the prompt was paid for once, and the work came back.
     assert!(a.log().read().unwrap().iter().any(|e| e.content.contains("the log says little")));
+}
+
+/// A provider that never answers: the endpoint is gone, which is the commonest
+/// way a row fails without the model having said anything.
+struct Gone;
+
+impl Provider for Gone {
+    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        Err(ProviderError::Transport(String::from("connection refused")))
+    }
+}
+
+#[tokio::test]
+async fn given_a_row_whose_endpoint_was_gone_when_the_next_row_asks_then_the_line_says_it_stopped()
+{
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let queue = Queue::new();
+    let (id, _) = queue.append("say something");
+    queue.append("and now say something else");
+    let mut a = Runner::new(queue.clone(), Gone, store, "mock");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Failed);
+
+    // A row that failed is not a row that said nothing: the next one reads
+    // where it stopped and what it had spent, and does not inherit its rounds.
+    let line = a.queue.get(id).unwrap().handover.expect("the row left no line");
+    assert!(line.starts_with("handed on: say something"), "{line}");
+    assert!(line.contains("stopped: provider:"), "{line}");
+    assert!(line.contains("connection refused"), "{line}");
 }

@@ -526,14 +526,22 @@ nothing but rule characters is a rule.
 
 A model that has just read the file, the failing test or the diff knows what the
 next act is better than the person watching the screen fill up, so the ground
-asks every answer to end with a fenced block of up to three moves, and the
-surface offers each one on a key:
+asks every answer to end with a fenced block of three moves -- one of each kind,
+not three of the same -- and the surface offers each one on a key:
 
 ```
-M-1  apply the fix to the loop
-M-2  run the failing test
-M-3  show the diff
+M-1  finish it: apply the fix to the loop and run the test that failed
+M-2  split it: the cursor colour is its own ask, and this row is the width
+M-3  hand it over: the glyph has to be chosen by someone who can see the screen
 ```
+
+The three kinds are the three things a row can become: the move that finishes
+what it promised, the move that splits it because the ask turned out to be more
+than one, and the move that stops and hands the rest to someone else. That is a
+choice of kind, which is what the human is actually making; a ranking would be
+the model's opinion of itself, and a row that says which of its own moves is
+best is asking to be believed rather than read. The ground says so in as many
+words, and no move is marked recommended.
 
 `pearl_core::next::split` is the one reading of that block, and it reads the
 *text*, not the glass: the report draws the words without the block and the

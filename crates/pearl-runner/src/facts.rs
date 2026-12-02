@@ -30,7 +30,7 @@ use pearl_core::{Cost, Plan, tokens};
 /// was billed, and whether the tree it was asked about moved. It is short on
 /// purpose: it stands in for every round of the row in every later request of
 /// the line, so its size is what a line of work pays for its history.
-pub fn handover(node: &pearl_core::TaskNode) -> String {
+pub fn handover(node: &pearl_core::TaskNode, stopped: Option<&str>) -> String {
     let moved = match node.changed {
         Some(0) => String::from("nothing in the tree changed"),
         Some(1) => String::from("one path changed"),
@@ -41,12 +41,26 @@ pub fn handover(node: &pearl_core::TaskNode) -> String {
         Some(plan) => format!("promised {plan}"),
         None => String::from("promised nothing"),
     };
+    let where_it_stopped = match stopped.map(one_line) {
+        Some(said) if !said.is_empty() => format!(", stopped: {said}"),
+        _ => String::new(),
+    };
     format!(
-        "handed on: {} -- {moved}, {price}, spent {}r/{} up",
+        "handed on: {} -- {moved}, {price}, spent {}r/{} up{where_it_stopped}",
         node.title,
         node.cost.rounds,
         tokens(node.cost.up),
     )
+}
+
+/// The first line of a reason, short enough to stand in a line that rides
+/// every later request of the line.
+fn one_line(said: &str) -> String {
+    let line = said.lines().next().unwrap_or_default().trim();
+    match line.char_indices().nth(160) {
+        Some((at, _)) => format!("{}…", line[..at].trim_end()),
+        None => line.to_string(),
+    }
 }
 
 /// Everything the row knows about itself at the moment a round begins.
