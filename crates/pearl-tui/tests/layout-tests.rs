@@ -1513,7 +1513,36 @@ fn given_a_cursor_on_a_part_drawn_at_the_root_when_a_capital_a_is_pressed_then_i
         notice.contains("a topic is a root"),
         "the refusal did not say why: {notice}"
     );
+    assert!(
+        notice.contains('t') && notice.contains('A'),
+        "the refusal did not say the way out: {notice}"
+    );
     assert!(!app.is_prompting(), "A opened a line inside a topic");
+}
+
+/// The refusal names the two keys that do what the human meant: `t` lifts the
+/// row out of the topic, and `A` on the lifted row makes it a topic of its own.
+/// The sentence is the whole instruction -- a human who has to guess the way
+/// out reads the refusal as a wall.
+#[rstest]
+fn given_a_part_of_a_topic_when_it_is_lifted_and_a_capital_a_arrives_then_it_is_a_root_topic() {
+    let mut app = app_with(0);
+    let topic = app.queue.topic("parser").unwrap().0;
+    let part = app.queue.add_child(topic, "part").unwrap().0;
+    app.queue.focus_on(part).unwrap();
+
+    app.handle_key(key(KeyCode::Char('t')));
+    app.handle_key(key(KeyCode::Char('A')));
+
+    assert_eq!(
+        app.queue.get(part).unwrap().form,
+        pearl_core::Form::Topic,
+        "the lifted row did not become a topic"
+    );
+    assert!(
+        app.queue.get(part).unwrap().parent.is_none(),
+        "the new topic is still inside the one it came out of"
+    );
 }
 
 /// The hand reads the same row the typed keys read: put down on a part drawn at

@@ -1806,9 +1806,15 @@ impl App {
                         // on -- the row under the cursor -- so the cursor is
                         // the question, not the level on screen: a part drawn
                         // at the root is still inside its topic.
+                        // The refusal names the way out: a human who pressed
+                        // `A` on a part meant "this row should be a topic of
+                        // its own", and that is `t` then `A` -- the lift is
+                        // what takes it out of the topic, and it is the same
+                        // lift every other move uses. A sentence that only
+                        // says the rule leaves them to guess the key.
                         if self.queue.place_level().is_some() {
                             self.notice = Some(String::from(
-                                "a topic is a root: leave this one before starting another",
+                                "a topic is a root: t lifts this row out of the topic, then A makes it one",
                             ));
                             return;
                         }
@@ -3095,7 +3101,7 @@ impl App {
             && self.queue.place_level().is_some()
         {
             self.notice = Some(String::from(
-                "a topic is a root: leave this topic before putting another beside its work",
+                "a topic is a root: u steps out of this topic before putting another beside its work",
             ));
             self.hand = Some(id);
             return;
