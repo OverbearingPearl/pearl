@@ -41,11 +41,14 @@ impl Plan {
     ///
     /// The block is fenced and named so that it can be read without guessing
     /// at prose: a line ```plan, three lines of price, then a closing fence.
-    /// A line says a number and what it counts, in either order -- `rounds: 2`
-    /// and `2 rounds` are the same sentence to a person, and the first model
-    /// to write a price here wrote the second, so the reader takes both.
-    /// Anything else on those lines is ignored, and a block missing a number
-    /// is no estimate: half a price is not a price the human can decide on.
+    /// A number says what it counts, in either order -- `rounds: 2` and
+    /// `2 rounds` are the same sentence to a person, and the first model to
+    /// write a price here wrote the second, so the reader takes both. The three
+    /// may share a line, because one did: `rounds: 3, tokens: 25k, minutes: 3`
+    /// is how a row wrote its price while the reader was taking one pair per
+    /// line, and the row settled unpriced. Anything else on those lines is
+    /// ignored, and a block missing a number is no estimate: half a price is
+    /// not a price the human can decide on.
     pub fn parse(text: &str) -> Option<Self> {
         let mut inside = false;
         let mut rounds = None;
@@ -62,31 +65,51 @@ impl Plan {
             if line.starts_with("```") {
                 break;
             }
-            let mut counted = None;
-            let mut number = None;
+            // A pair is a number and the word that counts it, in either
+            // order, and a line may hold all three: `rounds: 3, tokens: 25k,
+            // minutes: 3` is how one row wrote its price, and a reader that
+            // took one pair per line read that as prose and settled the row
+            // unpriced. So the numbers are paired as they arrive, and a word
+            // still waiting for its number keeps waiting until it comes.
+            let mut last: Option<u32> = None;
+            let mut wanting: Option<&str> = None;
             for word in line.split(|c: char| c == ':' || c.is_whitespace() || c == ',') {
                 let word = word.trim().trim_end_matches('.');
                 if word.is_empty() {
                     continue;
                 }
-                match word.to_ascii_lowercase().trim_end_matches('s') {
-                    "round" => counted = Some("round"),
-                    "token" => counted = Some("token"),
-                    "minute" | "min" => counted = Some("minute"),
-                    _ if number.is_none() => number = count(word),
-                    _ => {}
+                let kind = match word.to_ascii_lowercase().trim_end_matches('s') {
+                    "round" => Some("round"),
+                    "token" => Some("token"),
+                    "minute" | "min" => Some("minute"),
+                    _ => None,
+                };
+                let Some(word_kind) = kind else {
+                    match count(word) {
+                        Some(number) => match wanting.take() {
+                            Some(kind) => said(kind, number, &mut rounds, &mut tokens, &mut minutes),
+                            None => last = Some(number),
+                        },
+                        None => {}
+                    }
+                    continue;
+                };
+                match last.take() {
+                    Some(number) => said(word_kind, number, &mut rounds, &mut tokens, &mut minutes),
+                    None => wanting = Some(word_kind),
                 }
-            }
-            let (Some(counted), Some(number)) = (counted, number) else {
-                continue;
-            };
-            match counted {
-                "round" => rounds = Some(number),
-                "token" => tokens = Some(number),
-                _ => minutes = Some(number),
             }
         }
         Some(Self::new(rounds?, tokens?, minutes?))
+    }
+}
+
+/// File one number under the thing it counts.
+fn said(kind: &str, number: u32, rounds: &mut Option<u32>, tokens: &mut Option<u32>, minutes: &mut Option<u32>) {
+    match kind {
+        "round" => *rounds = Some(number),
+        "token" => *tokens = Some(number),
+        _ => *minutes = Some(number),
     }
 }
 

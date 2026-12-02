@@ -35,3 +35,17 @@ fn given_a_plan_outside_its_fence_when_the_answer_is_read_then_it_is_prose_and_n
 
     assert_eq!(Plan::parse(said), None);
 }
+
+/// The third shape a price arrives in: all three on one line, separated by
+/// commas, which reads as one sentence to a person and as one line to a reader
+/// that takes a number per line. This is the text a row actually wrote on this
+/// repository's own log, and the row settled unpriced: `promised nothing` on
+/// the line it left behind, one round later.
+#[test]
+fn given_a_plan_whose_three_counts_share_one_line_when_it_is_read_then_the_price_is_the_one_that_was_said(
+) {
+    let said = "我先查一下仓库里 pre-commit / checks hook 的实际行为。\n\n\
+                ```plan\nrounds: 3, tokens: 25k, minutes: 3\n```\n";
+
+    assert_eq!(Plan::parse(said), Some(Plan::new(3, 25_000, 3)));
+}
