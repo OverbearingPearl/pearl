@@ -82,3 +82,66 @@ fn given_the_flags_were_never_pushed_when_the_screen_is_restored_then_nothing_is
         "the screen was not left: {sent:?}"
     );
 }
+
+/// A terminal that a story can read back after it has been written to: the
+/// surface under test owns the writer until it is dropped, so the bytes have
+/// to live somewhere else than inside it.
+#[derive(Clone, Default)]
+struct Tape(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+
+impl std::io::Write for Tape {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Tape {
+    fn sent(&self) -> String {
+        String::from_utf8(self.0.borrow().clone()).expect("the terminal was sent bytes that are not text")
+    }
+}
+
+#[test]
+fn given_the_flags_were_pushed_when_the_screen_is_dropped_without_being_handed_back_then_they_are_popped()
+ {
+    let tape = Tape::default();
+    {
+        // No `hand_back`: this is the path an error or a panic takes out of the
+        // event loop, and it is the one the human's terminal was left on.
+        let _screen = pearl_tui::Screen::new(tape.clone(), true);
+    }
+    let sent = tape.sent();
+
+    assert!(
+        cfg!(windows) || sent.contains(POPPED),
+        "the flags outlived the screen: {sent:?}"
+    );
+    assert!(
+        sent.contains("\x1b[?1049l"),
+        "the screen was left in the alternate buffer: {sent:?}"
+    );
+    assert!(
+        sent.contains("\x1b[?2004l"),
+        "paste stayed bracketed: {sent:?}"
+    );
+}
+
+#[test]
+fn given_the_screen_was_handed_back_when_it_is_dropped_then_the_flags_are_popped_once() {
+    let tape = Tape::default();
+    {
+        let mut screen = pearl_tui::Screen::new(tape.clone(), true);
+        screen.hand_back();
+    }
+    let sent = tape.sent();
+
+    let popped = sent.matches(POPPED).count();
+    assert!(
+        cfg!(windows) || popped == 1,
+        "the flags were popped {popped} times: {sent:?}"
+    );
+}

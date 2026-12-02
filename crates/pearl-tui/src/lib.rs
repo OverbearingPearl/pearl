@@ -285,6 +285,11 @@ pub fn run_with_usage(
     let asked = ask_for_keys(&mut stdout, keys_capable());
     app.keys_capable = asked;
     restore_on_panic(asked);
+    // Armed the moment the flags are pushed, and not a line later: from here on
+    // the terminal is owed a pop, and every `?` between this line and the last
+    // frame returns without reaching the restore that used to sit at the end of
+    // this function.
+    let mut screen = Screen::new(io::stdout(), asked);
     enable_raw_mode()?;
     execute!(stdout, EnableBracketedPaste)?;
     execute!(stdout, EnterAlternateScreen)?;
@@ -300,8 +305,11 @@ pub fn run_with_usage(
         &mut save,
         &mut files,
     );
-    disable_raw_mode()?;
-    restore(terminal.backend_mut(), asked);
+    // The screen is handed back here rather than after the frame's own backend
+    // has been dropped: a `?` anywhere above this line, in the drawing or in
+    // the poll, is a terminal left holding a flag stack that the next program
+    // reads keys through. `Screen` says the same thing on the way out of one.
+    screen.hand_back();
     terminal.show_cursor()?;
     done(app);
     result
@@ -382,6 +390,50 @@ pub fn restore(out: &mut impl io::Write, asked: bool) {
         pop_key_flags(out).ok();
     }
     execute!(out, DisableBracketedPaste, LeaveAlternateScreen).ok();
+}
+
+/// The terminal the surface borrowed, held so that it is given back on every
+/// way out -- the last frame, an error on the way to it, or a panic.
+///
+/// A function that ends with `disable_raw_mode(); restore(...)` only hands the
+/// terminal back when it gets that far. This one hands it back when it is
+/// dropped, which is the one thing Rust runs on every path.
+pub struct Screen<W: io::Write> {
+    out: W,
+    asked: bool,
+    armed: bool,
+}
+
+impl<W: io::Write> Screen<W> {
+    pub fn new(out: W, asked: bool) -> Self {
+        Screen {
+            out,
+            asked,
+            armed: true,
+        }
+    }
+
+    /// Give it back now. The first call does the work and the second does
+    /// nothing, so a caller that has already handed it back is not a caller
+    /// who pops a flag stack that is no longer pushed.
+    pub fn hand_back(&mut self) {
+        if !self.armed {
+            return;
+        }
+        self.armed = false;
+        restore(&mut self.out, self.asked);
+        // `restore` writes through `execute!`, which flushes; the raw mode
+        // comes off last so the terminal is not asked to echo the sequences on
+        // their way out.
+        io::Write::flush(&mut self.out).ok();
+        disable_raw_mode().ok();
+    }
+}
+
+impl<W: io::Write> Drop for Screen<W> {
+    fn drop(&mut self) {
+        self.hand_back();
+    }
 }
 
 /// One frame of the surface: the queue and its report, then a line for each
