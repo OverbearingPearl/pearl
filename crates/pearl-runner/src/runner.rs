@@ -1636,7 +1636,24 @@ impl<P: Provider + Sync> Runner<P> {
             if let (Some(began_with), Some(now)) = (began_with.as_ref(), now) {
                 self.queue.changed_to(id, moved(began_with, &now))?;
             }
-            self.queue.complete(id, completion.content)?;
+            // A row that read drunk was asked for words and has answered in
+            // them, so the work is not finished -- it is out of this row's
+            // hands. The moves it would have offered are not offered here: a
+            // key the human has to press to continue the row is the work
+            // handed back over their head, and what the row can name it can
+            // start. The first move becomes the row after it, which is queued
+            // and goes on at once; the words that would have offered the
+            // moves are not the answer, so the answer is what is left of it.
+            let answered = if drunk {
+                let (words, moves) = pearl_core::next::split(&completion.content);
+                if let Some(the_move) = moves.first() {
+                    self.queue.continue_after(id, the_move.clone())?;
+                }
+                words.to_string()
+            } else {
+                completion.content.clone()
+            };
+            self.queue.complete(id, answered)?;
             return Ok(Some(id));
         }
     }

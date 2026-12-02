@@ -249,6 +249,21 @@ impl Queue {
         self.tree().add_child(parent, title)
     }
 
+    /// Open the row after a row, in the place that row stands in.
+    ///
+    /// A row that stops because it cannot go on leaves the rest of its work
+    /// to a row of its own rather than to a key the human must press: the run
+    /// opened it, so it is queued and goes on at once. It lands beside the row
+    /// it continues, at the level the human was looking at, and a topic that
+    /// had finished opens again because work was put in it.
+    pub fn continue_after(
+        &self,
+        row: TaskId,
+        title: impl Into<String>,
+    ) -> Result<(TaskId, Vec<Event>)> {
+        self.tree().continue_after(row, title)
+    }
+
     /// Add one bill to a task: what the round cost, and what it was doing.
     /// Presentation, like `note`: a task that has already settled still gets
     /// its bill, and a missing id is ignored. A caller that knows only the cost
@@ -1166,6 +1181,39 @@ impl Tree {
             return Err(Verb::Nest.wrong_state(parent, state));
         }
         self.place(Request::task(title), Position::Into(parent))
+    }
+
+    fn continue_after(
+        &mut self,
+        row: TaskId,
+        title: impl Into<String>,
+    ) -> Result<(TaskId, Vec<Event>)> {
+        let title = title.into();
+        // Nothing typed is not a row, for the same reason a human's door
+        // refuses it: a row with no words costs a request with no question.
+        if title.trim().is_empty() {
+            return Err(QueueError::Empty);
+        }
+        let parent = self.node(row)?.parent;
+        if let Some(parent) = parent {
+            self.open_host(parent)?;
+        }
+        let id = TaskId::new();
+        let mut node = TaskNode::with_form(id, parent, title.clone(), Form::Task);
+        node.parent = parent;
+        node.serial = self.stamped();
+        self.nodes.insert(id, node);
+        // Beside the row it continues, not at the end of the list: a line of
+        // work goes on where it stopped, and the row after it is placed where
+        // a human pressing `a` on it would have put their own.
+        let side = self.side(parent)?;
+        let at = side
+            .iter()
+            .position(|r| *r == row)
+            .map(|i| i + 1)
+            .unwrap_or(side.len());
+        side.insert(at, id);
+        Ok((id, vec![Event::Appended { id, title }]))
     }
 
     fn steer(&mut self, id: TaskId, text: impl Into<String>) -> Result<Vec<Event>> {

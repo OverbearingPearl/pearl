@@ -64,4 +64,5 @@
 | 0064 | [Why a repository outside the tree is inside the write root](0064-why-a-repository-outside-the-tree-is-inside-the-write-root.md) |  |
 | 0065 | [Why a topic's row is a task's row slanted](0065-why-a-topics-row-is-a-tasks-row-slanted.md) |  |
 | 0066 | [Why the row is the unit of undo](0066-why-the-row-is-the-unit-of-undo.md) |  |
+| 0067 | [Why a row that reads drunk opens the row after it](0067-why-a-row-that-reads-drunk-opens-the-row-after-it.md) |  |
 

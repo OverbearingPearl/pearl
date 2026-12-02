@@ -438,8 +438,8 @@ const VERBS: &[Verb] = &[
         keys: "z",
         row: Some("z undo"),
         tail: false,
-        en: "undo the last command the model ran in its shell, putting back the files that command changed",
-        zh: "撤销模型上一次在 shell 里跑的命令，把它改动的文件恢复原样",
+        en: "take this row's writes back, putting every file the row changed on disk back as it stood when the row began -- a row is one undo, because a command is not a thing anyone asked for",
+        zh: "撤回这一行写下的所有改动，把行开始时磁盘上的样子放回去：撤销的单位是行，不是某一条命令",
     },
     Verb {
         group: "record",

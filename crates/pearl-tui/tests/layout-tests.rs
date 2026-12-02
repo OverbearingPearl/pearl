@@ -202,7 +202,7 @@ fn given_the_keys_the_surface_answers_when_help_is_opened_then_each_is_named() {
     // the key it names.
     let screen = whole_help(&mut app, 140, 40);
     for named in [
-        "the last command the model ran in its shell",
+        "take this row's writes back",
         "⇧⇩ one task",
         "close whatever is open",
         "Alt+⇧⇩ one line",

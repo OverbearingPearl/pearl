@@ -567,6 +567,19 @@ drawn in the dimmer weight the bills use, and a wrapped one hangs under itself
 rather than under the key, because a second line starting at the margin reads as
 a second move (ADR 62).
 
+**A row that cannot go on does not offer its moves.** A row that reads drunk
+is asked for words with the tools off the table, so the round it answers in is
+the round it stops in, and what it has left is work it knows how to start.
+Offering that as a key is the run handing the decision back to the human and
+stopping where the row was already stuck -- on the log this was read from, the
+same loop bought 2.8M input tokens over 135 rounds and changed no file. So the
+block is read out of the answer, and the first move it named becomes the row
+after it, at the same level, queued, and the run goes on with it: `✚ find the
+cursor glyph` reads under `✓ find the cursor glyph`, and that row can read
+drunk in its turn and open the row after itself (ADR 67). Every other answer
+still offers its moves, because a row that answered does not need a press to
+know it answered.
+
 **What travels between lines of work is the rows, not the talk.** A request
 reads the rows at or above the one in hand, on its own line: the topic it sits
 under, or the shared line. `Queue::context_tasks` names them and the log view

@@ -266,3 +266,87 @@ async fn given_a_row_that_promised_more_than_it_spent_when_the_report_is_read_th
         "the report does not put the promise beside what was spent: {report}"
     );
 }
+
+/// The answer a row gives once the tools are gone, and the three moves it
+/// names in the block the surface reads out.
+const CLOSING: &str = "The glyph is not on disk yet; what is left is to write it.
+
+```next
+finish the cursor glyph in view.rs
+split the row between the cursor and the topic
+stop and ask which glyph reads as a cursor
+```";
+
+/// A provider that reads for `rounds` rounds and then answers in words: the
+/// shape a row settles in when it reads drunk.
+struct Naming {
+    round: AtomicUsize,
+    rounds: usize,
+}
+
+impl Provider for Naming {
+    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let n = self.round.fetch_add(1, Ordering::SeqCst);
+        if n >= self.rounds {
+            return Ok(Completion::text(CLOSING, "mock"));
+        }
+        Ok(Completion {
+            content: String::new(),
+            reasoning: None,
+            model: "mock".into(),
+            tool_calls: vec![pearl_provider::ToolCall {
+                id: format!("c{n}"),
+                kind: "function".into(),
+                function: pearl_provider::Function {
+                    name: "read".into(),
+                    arguments: r#"{"path":"work.txt"}"#.into(),
+                },
+            }],
+            usage: Usage::default(),
+        })
+    }
+}
+
+// A row that reads drunk has work left it knows how to start, and the screen
+// says so by opening that work as the row after it. The alternative -- three
+// keys under the answer -- is the run handing the decision back to the human
+// and stopping there, which is where the row already was.
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_reads_drunk_when_the_report_is_read_then_the_work_is_a_row_and_not_a_key()
+{
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("work.txt"), "alpha\n").unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let queue = Queue::new();
+    let mut runner = Runner::new(
+        queue.clone(),
+        Naming {
+            round: AtomicUsize::new(0),
+            rounds: 12,
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (id, _) = queue.append("find the cursor glyph");
+    for _ in 0..20 {
+        if queue.get(id).unwrap().is_settled() {
+            break;
+        }
+        runner.step().await.unwrap();
+    }
+
+    let app = pearl_tui::App::new(queue.clone());
+    let report = rows_text!(pearl_tui::report_lines(&app, 100));
+    assert!(
+        !report.contains("Alt-1") && !report.contains("M-1"),
+        "the settled row still offers a key to press: {report}"
+    );
+    let screen = pearl_tui::screen(&app, 100, 24);
+    assert!(
+        screen.contains("finish the cursor glyph in view.rs"),
+        "the work it left is not on the screen as a row: {screen}"
+    );
+}
