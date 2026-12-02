@@ -1321,7 +1321,7 @@ impl<P: Provider + Sync> Runner<P> {
             // cannot arrive in a tool result on one branch and not at all on
             // another -- and a fact rebuilt from the row cannot be folded
             // away, because it is never stored in the stream.
-            let facts = facts::row(&facts::Row {
+            let told = facts::Row {
                 round: rounds,
                 carried: self.read_view,
                 point: self.settings.fold_at(),
@@ -1330,7 +1330,13 @@ impl<P: Provider + Sync> Runner<P> {
                 calls: last_calls,
                 fresh: new_share(&self.queue.bills_since(id, 0)),
                 ledger: &self.queue.priced(5),
-            });
+            };
+            // A row that reads drunk is asked for words, and the door is shut
+            // for that round: an instruction under a list of tools is advice,
+            // and the log this came from is a row that read the same file
+            // fifteen rounds running while every tool stayed on the table.
+            let drunk = matches!(facts::sober(&told).0, facts::Sober::Drunk);
+            let facts = facts::row(&told);
             if !facts.is_empty() {
                 // Before the last thing the human said, never after it: a
                 // greeting is the request, and a request with a gauge under it
@@ -1415,7 +1421,7 @@ impl<P: Provider + Sync> Runner<P> {
                 ),
                 messages: messages.clone(),
                 stream: false,
-                tools: specs.clone(),
+                tools: if drunk { Vec::new() } else { specs.clone() },
             };
             // A provider that refuses ends this task, not the run: the
             // surface still has a queue and the human still has other work.
