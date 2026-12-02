@@ -2029,15 +2029,27 @@ impl<P: Provider + Sync> Runner<P> {
         ended: Result<Ending, String>,
     ) -> Result<(), RunnerError> {
         let child = spawn.child;
+        // Where the row stands decides what its last stretch leaves behind.
+        //
+        // A row the human stopped with the space bar is going on: the next
+        // stretch begins against the copy it was given and the before-image
+        // beside its log, so a paused child keeps both (ADR 61). Its rounds
+        // stop where they stand, and nothing about the stretch is landed or
+        // thrown away.
+        //
         // The human's cancel walks the tree, so a child can be settled by the
         // press before its last round is read back here. There is no row left
         // to report to, and work nobody asked for any more does not land in
-        // the trunk -- and its copy goes the way a landed one goes, because a
-        // whole workspace per child is not free. What it wrote is still in its
-        // own log, which is where the row is read.
-        if stopped(&self.queue, child) {
-            Self::unmake(&spawn.workspace);
-            return Ok(());
+        // the trunk -- nor does the work of a row that failed, because a copy
+        // left behind in the scratch root is never read again. What it wrote
+        // is still in its own log, which is where the row is read.
+        match self.queue.get(child).map(|node| node.state) {
+            Some(NodeState::Paused) => return Ok(()),
+            Some(NodeState::Running) => {}
+            _ => {
+                Self::unmake(&spawn.workspace);
+                return Ok(());
+            }
         }
         // A landing happens at the end of the child's last round. Naming that
         // round is what places the line in the child's report, where the

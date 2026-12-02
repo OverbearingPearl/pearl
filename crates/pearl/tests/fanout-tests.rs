@@ -222,7 +222,7 @@ async fn until(queue: &Queue, id: pearl_core::TaskId, want: pearl_core::NodeStat
 
 #[rstest]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn given_a_child_stopped_before_its_answer_when_space_is_pressed_on_its_row_then_the_screen_shows_its_answer()
+async fn given_a_child_working_beside_its_parent_when_the_screen_is_read_then_its_answer_reaches_the_eye()
  {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use pearl_tui::App;
@@ -234,7 +234,7 @@ async fn given_a_child_stopped_before_its_answer_when_space_is_pressed_on_its_ro
         queue.clone(),
         Tired {
             seen: AtomicUsize::new(0),
-            answer_at: Settings::new("mock").rounds() + 1,
+            answer_at: 1,
         },
         Store::open(dir.path().join("log.jsonl")).unwrap(),
         "mock",
@@ -264,19 +264,16 @@ async fn given_a_child_stopped_before_its_answer_when_space_is_pressed_on_its_ro
         found.expect("the parent never asked for a child")
     };
 
-    // The row says where it stopped and how to go on; the person reads that
-    // before pressing anything.
-    until(&queue, child, pearl_core::NodeState::Paused).await;
-    queue.focus_on(child).unwrap();
-    let stopped = pearl_tui::render_to_string(&queue, 100, 30);
-    assert!(
-        stopped.contains("another"),
-        "the row does not say what space would do:\n{stopped}"
-    );
-
-    // The key: space on the stopped row.
-    app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+    // No key in hand: a child with room to work runs to its answer, because
+    // the point at which work stops is the row's to read, not a number the
+    // loop counts up to and holds it at.
     until(&queue, child, pearl_core::NodeState::Done).await;
+    queue.focus_on(child).unwrap();
+    let settled = pearl_tui::render_to_string(&queue, 100, 30);
+    assert!(
+        !settled.contains("space"),
+        "the row still asks for a key to go on:\n{settled}"
+    );
 
     // The whole promise: the child answered, and the person can read it.
     let screen = pearl_tui::render_to_string(&queue, 100, 30);
@@ -293,7 +290,7 @@ async fn given_a_child_stopped_before_its_answer_when_space_is_pressed_on_its_ro
 
 #[rstest]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn given_a_child_stopped_before_its_answer_when_the_product_is_opened_again_then_space_still_goes_on()
+async fn given_a_child_the_human_stopped_when_the_product_is_opened_again_then_space_still_goes_on()
  {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use pearl_tui::App;
@@ -310,7 +307,7 @@ async fn given_a_child_stopped_before_its_answer_when_the_product_is_opened_agai
         queue.clone(),
         Tired {
             seen: AtomicUsize::new(0),
-            answer_at: Settings::new("mock").rounds() + 1,
+            answer_at: 1_000,
         },
         store.clone(),
         "mock",
@@ -337,6 +334,19 @@ async fn given_a_child_stopped_before_its_answer_when_the_product_is_opened_agai
         }
         found.expect("the parent never asked for a child")
     };
+    // The person stops the child where it stands, before it can answer and
+    // after it has written what it wrote. The copy is made when the child's
+    // first stretch begins, so the file is the evidence and not the state.
+    until(&queue, child, pearl_core::NodeState::Running).await;
+    let copy = pearl_runner::spawn::child_copy(dir.path(), child);
+    for _ in 0..2_000 {
+        if copy.join("work.txt").exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    queue.focus_on(child).unwrap();
+    app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
     until(&queue, child, pearl_core::NodeState::Paused).await;
     // The parent's own line finishes after the fan-in, and the watcher writes
     // the list on its next look: give it that look, so the record on disk is
@@ -370,9 +380,9 @@ async fn given_a_child_stopped_before_its_answer_when_the_product_is_opened_agai
         pearl_core::NodeState::Paused,
         "the stopped child did not come back stopped"
     );
-    // The copy sits beside the trunk, not in it, so the child's own copy does
-    // not carry the copies: the runner names it.
-    let copy = pearl_runner::spawn::child_copy(dir.path(), child);
+    // A copy kept beside the trunk is the row's way back: the next stretch
+    // lands against what it was given, so the copy has to have outlived the
+    // launch (ADR 61).
     assert!(
         copy.join("work.txt").exists(),
         "the child's copy did not outlive the launch"
