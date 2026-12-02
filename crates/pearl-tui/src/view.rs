@@ -357,11 +357,25 @@ fn lay_out(
         && n.state == pearl_core::NodeState::Done
         && let Some(paths) = n.changed
     {
-        let said = match paths {
+        let mut said = match paths {
             0 => String::from("nothing in the tree changed"),
             1 => String::from("one path changed"),
             n => format!("{n} paths changed"),
         };
+        // A row that promised three rounds, spent one and changed nothing is
+        // the shape of an answer that announced work instead of doing it --
+        // and of a question that was answered, which is why this states the
+        // numbers and not a judgement. The two are one line apart on the
+        // screen, which is what lets a person tell them apart at a glance.
+        if paths == 0
+            && let Some(plan) = n.plan
+            && plan.rounds > n.cost.rounds
+        {
+            said.push_str(&format!(
+                "; promised ~{} rounds, spent {}",
+                plan.rounds, n.cost.rounds
+            ));
+        }
         lines.push(Line::styled(said, dim));
         lines.push(Line::default());
     }

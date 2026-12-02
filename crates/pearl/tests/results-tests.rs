@@ -211,3 +211,58 @@ async fn given_a_row_that_settled_when_the_report_is_read_then_it_shows_the_line
         "the line it left does not say the tree was untouched: {report}"
     );
 }
+
+/// A row that prices three rounds and answers in one is the shape a human
+/// cannot tell from a question answered well -- so the line states the two
+/// numbers and leaves the judgement to the person reading it.
+struct Pricer {
+    rounds: AtomicUsize,
+}
+
+impl Provider for Pricer {
+    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let said = if self.rounds.fetch_add(1, Ordering::SeqCst) == 0 {
+            "I will find where the downloads are wired.\n\n\
+             ```plan\nrounds: 3, tokens: 25k, minutes: 3\n```\n"
+        } else {
+            "the manifest names no trigger for it"
+        };
+        let mut done = Completion::text(said, "mock");
+        done.usage = Usage {
+            prompt_tokens: 4_500,
+            completion_tokens: 60,
+            cached_tokens: 0,
+        };
+        Ok(done)
+    }
+}
+
+// The row promised three rounds, spent two, and touched nothing: on the screen
+// that is one line saying so, next to the answer it produced instead.
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_promised_more_than_it_spent_when_the_report_is_read_then_the_line_names_both_numbers()
+ {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let queue = Queue::new();
+    let mut runner = Runner::new(
+        queue.clone(),
+        Pricer {
+            rounds: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    queue.append("where is the downloads workflow wired");
+    runner.run().await.unwrap();
+
+    let app = pearl_tui::App::new(queue);
+    let report = rows_text!(pearl_tui::report_lines(&app, 100));
+    assert!(
+        report.contains("nothing in the tree changed; promised ~3 rounds, spent 2"),
+        "the report does not put the promise beside what was spent: {report}"
+    );
+}

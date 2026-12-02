@@ -36,7 +36,9 @@ pub fn words(root: &Path, policy: Policy) -> String {
          press one key. Talk yourself out of work you do not need while you price it, \
          because the estimate is what you will be held to: every round after it reads \
          how far you have run against it, and a plan that runs out means the next \
-         message is the change or the reason there is none.{}",
+         message is the change or the reason there is none. A plan is not an answer: \
+         the round after it is the work, so do not end on what you are about to do -- \
+         do it, or write the answer, or say in one sentence what is blocking you.{}",
         place(root, policy),
         hand_off(),
         moves(),

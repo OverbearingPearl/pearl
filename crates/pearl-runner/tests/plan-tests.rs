@@ -138,6 +138,42 @@ async fn given_a_row_that_priced_a_small_change_when_it_is_run_then_the_work_sta
     );
 }
 
+// The price this story carries is the third shape a real row wrote: all three
+// counts on one line, separated by commas. The row settled unpriced and Done
+// after one round, having announced the work it never did. The price is the
+// one a person reads, so it has to be the one the loop reads.
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_priced_its_work_on_one_line_when_it_is_run_then_the_work_starts() {
+    let dir = TempDir::new().unwrap();
+    let script = Script::new(vec![
+        Step::Say(
+            "我先查一下仓库里 pre-commit 的实际行为。\n\n\
+             ```plan\nrounds: 3, tokens: 25k, minutes: 3\n```",
+        ),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Say("the hook formats one file at a time"),
+    ]);
+    let asked = script.asked.clone();
+    let mut a = setup(&dir, script, None);
+    let (id, _) = a.queue.append("check the hook");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(
+        row.plan,
+        Some(pearl_core::Plan::new(3, 25_000, 3)),
+        "the price on one line was not read"
+    );
+    assert_eq!(row.state, NodeState::Done);
+    assert_eq!(
+        row.cost.rounds, 3,
+        "the price, the work it priced, and the answer: three rounds"
+    );
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 3, "price, work, answer");
+}
+
 // The price this story carries is the one the first real row wrote, word
 // before number, and the row answered without the work ever starting: the
 // estimate had been read as prose. A price a person would read is a price.

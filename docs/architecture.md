@@ -906,7 +906,11 @@ A row's answer is words and the tree is the fact, so a stretch counts the paths
 whose fingerprints differ from the ones it began with and the row carries the
 number. The report draws it above the answer -- `nothing in the tree changed`,
 `one path changed`, `3 paths changed` -- because `Done` is a state and the count
-is what a person can check against the answer.
+is what a person can check against the answer. A row that promised more rounds
+than it spent adds its two numbers to that line -- `nothing in the tree changed;
+promised ~3 rounds, spent 1` -- because a row that announced work and a row that
+answered a question both end this way, and the price is the one thing on the
+screen that tells them apart.
 
 While the number is still zero the round is told so in its own words, in the
 row's facts (`### A row's facts are rebuilt, not folded` below). The loop does
@@ -1343,7 +1347,9 @@ and a fenced plan of rounds, tokens and minutes. Under the preset the work
 starts in the next round; over it the row waits with the price on its own line
 and one key that runs it, because a question asked before the spend is one
 press and a wall after it is a person deciding what the machine should try
-next. Every round after the price is told where it stands against the plan --
+next. The price is not an answer either: the round after it is the work, so the
+ground says to do the work, write the answer, or name what blocks it, and never
+to end on what the row is about to do. Every round after the price is told where it stands against the plan --
 `round 3 of 2 ... are past it` -- which is what makes a loop converge instead of
 being stopped: the number that says the work is over is in the round's own
 answer, not in a key the human has to press.
