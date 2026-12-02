@@ -1134,7 +1134,9 @@ prompt nobody had asked for. So the action table answers nothing while Control
 or Alt is held -- `C-c` is the one chord the surface answers, and it is answered
 before any mode is consulted; inside a draft it puts the words down rather than
 deleting them, because a paragraph is not something a stray chord gets to
-throw away, and it quits only when nothing is open -- and a prompt takes text
+throw away, and it quits only when nothing is open and no row is still running
+-- a surface that leaves takes the runner with it, so the rows are the human's
+to cancel first, and the same refusal answers `q` -- and a prompt takes text
 only while neither is held. `C-M-v` in the emacs keyboard still pages the
 report: motion is asked first, and it is the layer that names its own chords.
 

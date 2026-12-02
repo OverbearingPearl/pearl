@@ -8,7 +8,7 @@
 //! changed the keyboard underneath the human.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use pearl_core::Queue;
+use pearl_core::{NodeState, Queue};
 use pearl_tui::{App, Mode, screen};
 use rstest::rstest;
 
@@ -116,6 +116,30 @@ fn given_any_keyboard_when_control_c_arrives_then_the_surface_still_quits() {
     let mut app = app_with_task("a task");
     app.handle_key(chord(KeyCode::Char('c'), KeyModifiers::CONTROL));
     assert!(app.quit, "Ctrl-C no longer quits");
+}
+
+#[rstest]
+fn given_a_running_task_when_control_c_arrives_then_the_surface_stays_and_says_why() {
+    // The chord and the letter are two doors into one exit, and an exit takes
+    // the runner with it. So `C-c` is turned down by the same sentence `q` is,
+    // rather than being the way around a refusal it can see on the screen.
+    let queue = Queue::new();
+    let (id, _) = queue.append("a task");
+    queue.start(id).unwrap();
+    let mut app = App::new(queue);
+    app.handle_key(chord(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert!(!app.quit, "C-c walked out while the runner was working");
+    let said = app.notice.clone().unwrap_or_default();
+    assert!(
+        said.contains("still running") && said.contains("c cancels"),
+        "the refusal did not say what to do instead: {said}"
+    );
+
+    // Cancel the row by hand and the same chord leaves.
+    app.handle_key(key(KeyCode::Char('c')));
+    assert_eq!(app.queue.view()[0].state, NodeState::Cancelled);
+    app.handle_key(chord(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert!(app.quit, "C-c still refused once nothing was left running");
 }
 
 #[rstest]

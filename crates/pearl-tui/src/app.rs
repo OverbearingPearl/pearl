@@ -530,8 +530,8 @@ const VERBS: &[Verb] = &[
         keys: "q|C-c",
         row: Some("q quit"),
         tail: true,
-        en: "quit, leaving the queue as it is; C-c puts a draft down and closes a list before it quits",
-        zh: "退出，队列保持原样；C-c 先放下草稿、关掉清单，再退出",
+        en: "quit, leaving the queue as it is; it waits while a task is running -- cancel the rows first -- and C-c puts a draft down and closes a list before it quits",
+        zh: "退出，队列保持原样；还有任务在跑时不退出，先把那些行取消掉；C-c 先放下草稿、关掉清单，再退出",
     },
 ];
 
@@ -1363,6 +1363,13 @@ impl App {
             self.read_at = 0;
             return;
         }
+        // Nothing is open, so the chord asked to leave -- and leaving takes
+        // the runner with it, exactly as `q` does. The two doors are held by
+        // one refusal, so a human who reaches for either is told the same
+        // thing: the rows go first.
+        if self.quit_refused() {
+            return;
+        }
         self.quit = true;
     }
 
@@ -1704,6 +1711,9 @@ impl App {
                     self.notice = Some(String::from(
                         "quit: a task is in your hand; a places it, ␛ puts it back where it was",
                     ));
+                    return;
+                }
+                if self.quit_refused() {
                     return;
                 }
                 self.quit = true;
@@ -3112,6 +3122,46 @@ impl App {
             .map(|n| n.title.clone())
     }
 
+    /// How many tasks a runner has actually taken up: working, stopped on a
+    /// question, or set aside. A placed row that no runner has touched yet is
+    /// not one of them -- quitting leaves the queue as it is, and that row is
+    /// still there to be started next time -- and a settled row -- done,
+    /// failed, cancelled -- is history, and history is not a reason to stay.
+    /// `q` and `C-c` read this so neither can walk out on a runner that is
+    /// working.
+    fn live_tasks(&self) -> usize {
+        self.queue
+            .view()
+            .iter()
+            .filter(|n| {
+                matches!(
+                    n.state,
+                    NodeState::Running | NodeState::AwaitingInput | NodeState::Paused
+                )
+            })
+            .count()
+    }
+
+    /// Refuse to leave while a runner is still working: a surface that quits
+    /// takes the runner with it, and the rows are the human's to cancel, not
+    /// the terminal's to abandon. The way out is one key per row, and then
+    /// `q` and `C-c` mean what they say.
+    ///
+    /// The sentence is written once. `q` and `C-c` are two doors into the same
+    /// refusal, and two copies of a sentence about the same state are two
+    /// sentences that drift apart. Answers whether it refused.
+    fn quit_refused(&mut self) -> bool {
+        let live = self.live_tasks();
+        if live == 0 {
+            return false;
+        }
+        self.notice = Some(format!(
+            "quit: {live} {} still running; c cancels the row under the cursor, and q or C-c quits once nothing is left running",
+            if live == 1 { "task is" } else { "tasks are" }
+        ));
+        true
+    }
+
     /// What is in force, in one line. A knob nobody can read is a knob nobody
     /// trusts: the human has to see the model and the window they are on.
     /// The status row as whole items, most important first, so a narrow
@@ -3242,8 +3292,10 @@ impl App {
         // is what it opens; the way out is a row like any other.
         let mut items = vec![String::from("? keys")];
         // Quitting with a task in the hand is refused -- the words would be
-        // lost -- so the row does not offer it while the hand holds one.
-        if self.hand.is_none() {
+        // lost -- and quitting over a runner that is still working is refused
+        // too, so the row offers `q` only when the key would be taken: a row
+        // that shows a quit it will turn down is a row that lies.
+        if self.hand.is_none() && self.live_tasks() == 0 {
             items.extend(
                 VERBS
                     .iter()

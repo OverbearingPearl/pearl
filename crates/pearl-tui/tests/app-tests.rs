@@ -256,6 +256,70 @@ fn given_a_task_in_hand_when_quit_is_pressed_then_the_surface_stays_and_says_why
 }
 
 #[rstest]
+fn given_a_placed_row_no_runner_has_touched_when_quit_is_pressed_then_the_surface_leaves(
+    mut one_queued: App,
+) {
+    one_queued.handle_key(key(KeyCode::Char('q')));
+    assert!(
+        one_queued.quit,
+        "a row no runner has started kept the surface open: {}",
+        one_queued.notice.clone().unwrap_or_default()
+    );
+}
+
+#[rstest]
+fn given_a_running_task_when_quit_is_pressed_then_the_surface_stays_and_says_why(
+    mut one_queued: App,
+) {
+    let id = one_queued.queue.view()[0].id;
+    one_queued.queue.start(id).unwrap();
+    one_queued.handle_key(key(KeyCode::Char('q')));
+    assert!(
+        !one_queued.quit,
+        "quit walked out while the runner was working"
+    );
+    assert_eq!(
+        one_queued.queue.get(id).unwrap().state,
+        NodeState::Running,
+        "the key changed the task on its way out"
+    );
+    let notice = one_queued.notice.clone().unwrap_or_default();
+    assert!(
+        notice.contains("still running") && notice.contains("c cancels"),
+        "the refusal did not say what to do instead: {notice}"
+    );
+}
+
+#[rstest]
+fn given_the_rows_cancelled_by_hand_when_quit_is_pressed_then_the_surface_leaves(
+    mut one_queued: App,
+) {
+    let id = one_queued.queue.view()[0].id;
+    one_queued.queue.start(id).unwrap();
+    one_queued.handle_key(key(KeyCode::Char('c')));
+    assert_eq!(
+        one_queued.queue.get(id).unwrap().state,
+        NodeState::Cancelled,
+        "the row was not cancelled, so nothing was cleared to quit"
+    );
+    one_queued.handle_key(key(KeyCode::Char('q')));
+    assert!(
+        one_queued.quit,
+        "quit still refused once nothing was left running: {}",
+        one_queued.notice.clone().unwrap_or_default()
+    );
+}
+
+#[rstest]
+fn given_only_finished_rows_when_quit_is_pressed_then_the_surface_leaves(mut one_queued: App) {
+    let id = one_queued.queue.view()[0].id;
+    one_queued.queue.start(id).unwrap();
+    one_queued.queue.complete(id, "done").unwrap();
+    one_queued.handle_key(key(KeyCode::Char('q')));
+    assert!(one_queued.quit, "history kept the surface open");
+}
+
+#[rstest]
 fn given_a_task_in_hand_when_escape_arrives_then_it_is_put_back_where_it_was(mut one_queued: App) {
     let before = one_queued
         .queue
