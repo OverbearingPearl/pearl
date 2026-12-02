@@ -140,32 +140,6 @@ fn given_a_model_off_the_ladder_when_it_is_cycled_then_it_joins_the_ladder() {
 }
 
 #[rstest]
-fn given_edited_knobs_when_they_are_saved_and_loaded_then_they_come_back() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let path = dir.path().join("config");
-    let s = Settings::new("m");
-    s.apply("dialect openai").unwrap();
-    s.apply("model deepseek-reasoner").unwrap();
-    s.apply("effort high").unwrap();
-    s.apply("window 64000").unwrap();
-    s.apply("rounds 120").unwrap();
-    s.save(&path).unwrap();
-
-    let back = Settings::new("m");
-    let read = back.load(&path).unwrap();
-    assert_eq!(read, 9, "not every knob came back");
-    assert_eq!(
-        back.dialect(),
-        pearl_core::Dialect::OpenAi,
-        "the dialect has to load before the rung it allows"
-    );
-    assert_eq!(back.model(), "deepseek-reasoner");
-    assert_eq!(back.effort().map(|e| e.as_str()), Some("high"));
-    assert_eq!(back.window(), 64_000);
-    assert_eq!(back.rounds(), 120);
-}
-
-#[rstest]
 fn given_no_config_file_when_it_is_loaded_then_the_defaults_stand() {
     let dir = tempfile::TempDir::new().unwrap();
     let s = Settings::new("deepseek-chat");
@@ -209,6 +183,20 @@ fn given_a_chosen_keyboard_when_the_defaults_are_saved_and_loaded_then_it_return
     let back = Settings::new("m");
     back.load(&path).unwrap();
     assert_eq!(back.keys(), Keys::Emacs);
+}
+
+#[rstest]
+fn given_the_window_and_the_trigger_when_they_are_saved_and_loaded_then_the_fold_point_comes_back() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("config");
+    let s = Settings::new("deepseek-chat");
+    s.apply("window 32000").unwrap();
+    s.apply("trigger 0.5").unwrap();
+    s.save(&path).unwrap();
+    let back = Settings::new("deepseek-chat");
+    back.load(&path).unwrap();
+    assert_eq!(back.window(), 32_000);
+    assert_eq!(back.fold_at(), 16_000, "the point is the window's share");
 }
 
 #[rstest]
@@ -259,90 +247,6 @@ fn given_the_window_ladder_when_it_is_walked_then_it_reaches_the_windows_models_
     );
 }
 
-// A fold is a page of prose written from a transcript, and the model that
-// writes the code is the expensive one. The human who has a cheap model on the
-// same endpoint should be able to say so once and have every fold go to it.
-#[rstest]
-fn given_a_cheaper_model_named_for_the_fold_when_the_settings_are_asked_then_the_fold_and_the_work_differ()
- {
-    let s = Settings::new("deepseek-chat");
-    let said = s.apply("fold deepseek-chat").unwrap();
-    assert!(said.contains("deepseek-chat"), "{said}");
-    s.apply("model deepseek-reasoner").unwrap();
-    assert_eq!(s.model(), "deepseek-reasoner");
-    assert_eq!(
-        s.fold_model(),
-        "deepseek-chat",
-        "the fold followed the work to the expensive model"
-    );
-}
-
-#[rstest]
-fn given_no_fold_model_named_when_the_settings_are_asked_then_the_fold_goes_where_the_work_goes() {
-    let s = Settings::new("deepseek-chat");
-    assert_eq!(s.fold_model(), "deepseek-chat");
-    s.apply("fold deepseek-flash").unwrap();
-    s.apply("fold auto").unwrap();
-    assert_eq!(s.fold_model(), "deepseek-chat", "auto did not come back");
-}
-
-#[rstest]
-fn given_a_fold_model_named_when_the_config_is_saved_and_read_back_then_the_fold_still_goes_to_it()
-{
-    let dir = tempfile::TempDir::new().unwrap();
-    let path = dir.path().join("config");
-    let s = Settings::new("deepseek-chat");
-    s.apply("fold deepseek-flash").unwrap();
-    s.save(&path).unwrap();
-
-    let back = Settings::new("deepseek-chat");
-    back.load(&path).unwrap();
-    assert_eq!(back.fold_model(), "deepseek-flash");
-}
-
-// The router sends every request to the endpoint the chosen candidate names.
-// A fold model on another house would be asked of the wrong server, which
-// answers 404 and leaves the history unfolded -- so it is refused where it is
-// typed, with the reason.
-#[rstest]
-fn given_a_fold_model_on_another_house_when_it_is_named_then_it_is_refused_with_the_reason() {
-    let s = Settings::new("deepseek-chat");
-    s.apply("candidate https://api.anthropic.com claude-sonnet-4")
-        .unwrap();
-    let err = s.apply("fold claude-sonnet-4").unwrap_err();
-    assert!(err.contains("endpoint"), "{err}");
-    assert_eq!(
-        s.fold_model(),
-        "deepseek-chat",
-        "a refused line moved something"
-    );
-}
-
-// A stretch the human named has to survive the night: a config that forgets it
-// hands the next launch a wall of a different height, and the row's notice
-// would name a number the human never chose.
-#[rstest]
-fn given_a_stretch_named_when_the_config_is_saved_and_read_back_then_it_is_still_the_stretch() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let path = dir.path().join("config");
-    let s = Settings::new("deepseek-chat");
-    s.apply("rounds 120").unwrap();
-    s.save(&path).unwrap();
-
-    let back = Settings::new("deepseek-chat");
-    back.load(&path).unwrap();
-    assert_eq!(back.rounds(), 120);
-    assert_eq!(Settings::new("deepseek-chat").rounds(), 64);
-}
-
-#[rstest]
-fn given_a_stretch_of_no_rounds_when_it_is_named_then_it_is_refused_with_the_range() {
-    let s = Settings::new("deepseek-chat");
-    let said = s.apply("rounds 0").unwrap_err();
-    assert!(said.contains("between 1 and 1000"), "{said}");
-    assert_eq!(s.rounds(), 64, "a refused line changed the knob");
-}
-
 #[rstest]
 fn given_a_config_line_naming_a_suite_when_it_is_applied_then_its_words_are_kept() {
     let settings = Settings::new("deepseek-chat");
@@ -354,90 +258,4 @@ fn given_a_config_line_naming_a_suite_when_it_is_applied_then_its_words_are_kept
 
     settings.apply("tests -").unwrap();
     assert_eq!(settings.tests(), None, "`-` did not forget the suite");
-}
-
-#[rstest]
-fn given_no_ceiling_named_when_the_fold_point_is_read_then_the_window_share_decides() {
-    let s = Settings::new("deepseek-chat");
-    assert_eq!(s.fold_at(), 48_000, "128k folding at its 0.375 share");
-    s.apply("window 1000000").unwrap();
-    assert_eq!(s.fold_at(), 375_000, "the share rides the window");
-}
-
-#[rstest]
-fn given_a_window_set_past_the_ceiling_when_the_fold_point_is_read_then_the_ceiling_decides() {
-    let s = Settings::new("deepseek-chat");
-    s.apply("window 1000000").unwrap();
-    s.apply("ceiling 48000").unwrap();
-    assert_eq!(
-        s.fold_at(),
-        48_000,
-        "a wide window must not push the fold past the ceiling"
-    );
-}
-
-#[rstest]
-fn given_a_ceiling_named_auto_when_it_is_named_then_the_share_decides_again() {
-    let s = Settings::new("deepseek-chat");
-    s.apply("ceiling 48000").unwrap();
-    s.apply("window 1000000").unwrap();
-    assert_eq!(s.fold_at(), 48_000);
-    s.apply("ceiling auto").unwrap();
-    assert_eq!(s.fold_at(), 375_000, "`auto` gave the decision back");
-}
-
-#[rstest]
-fn given_a_ceiling_too_small_when_it_is_named_then_it_is_refused_and_nothing_changes() {
-    let s = Settings::new("deepseek-chat");
-    let said = s.apply("ceiling 999").unwrap_err();
-    assert!(said.contains("at least 1000"), "{said}");
-    assert_eq!(s.fold_at(), 48_000, "a refused line changed the knob");
-}
-
-#[rstest]
-fn given_a_ceiling_named_when_the_config_is_saved_then_it_comes_back() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let path = dir.path().join("config");
-    let s = Settings::new("deepseek-chat");
-    s.apply("ceiling 48000").unwrap();
-    s.save(&path).unwrap();
-
-    let back = Settings::new("deepseek-chat");
-    back.load(&path).unwrap();
-    back.apply("window 1000000").unwrap();
-    assert_eq!(back.fold_at(), 48_000, "the ceiling survived the file");
-}
-
-#[rstest]
-fn given_a_ceiling_in_force_when_the_window_line_is_read_then_the_reply_names_the_true_fold_point()
-{
-    let s = Settings::new("deepseek-chat");
-    s.apply("ceiling 48000").unwrap();
-    let said = s.apply("window 1000000").unwrap();
-    assert!(
-        said.contains("48000") || said.contains("48.0k") || said.contains("48000"),
-        "the reply must not promise a fold point the ceiling overrules: {said}"
-    );
-}
-
-#[rstest]
-fn given_a_budget_named_when_the_config_is_saved_then_it_comes_back() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let path = dir.path().join("config");
-    let s = Settings::new("deepseek-chat");
-    s.apply("budget 600000").unwrap();
-    s.save(&path).unwrap();
-
-    let back = Settings::new("deepseek-chat");
-    back.load(&path).unwrap();
-    assert_eq!(back.budget(), 600_000);
-    assert_eq!(Settings::new("deepseek-chat").budget(), 0, "the default is off");
-}
-
-#[rstest]
-fn given_a_budget_named_off_when_it_is_named_then_the_stretch_runs_to_its_rounds() {
-    let s = Settings::new("deepseek-chat");
-    s.apply("budget 600000").unwrap();
-    s.apply("budget 0").unwrap();
-    assert_eq!(s.budget(), 0, "`0` turned the budget off");
 }

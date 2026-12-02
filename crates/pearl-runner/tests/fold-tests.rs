@@ -56,23 +56,6 @@ impl Recorder {
             .unwrap_or_default()
     }
 
-    /// Which model each request was addressed to, and whether it was a fold.
-    fn models_asked(&self) -> Vec<(String, bool)> {
-        self.requested
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|r| {
-                (
-                    r.model.clone(),
-                    r.messages
-                        .iter()
-                        .any(|m| m.content.contains("You are folding")),
-                )
-            })
-            .collect()
-    }
-
     fn last_messages(&self) -> Vec<String> {
         self.requested
             .lock()
@@ -521,39 +504,6 @@ async fn given_one_task_that_folds_its_own_rounds_when_it_runs_then_its_request_
     }
 }
 
-// Writing a page of prose from a transcript is not the work the expensive
-// model is for. The human who names a cheaper one on the same endpoint should
-// have every fold go to it, and the work still go where they chose.
-#[rstest]
-#[tokio::test]
-async fn given_a_cheaper_model_named_for_the_fold_when_the_history_folds_then_the_summary_is_asked_of_it()
- {
-    let dir = TempDir::new().unwrap();
-    let store = seed(&dir, 20);
-    let settings = small_window();
-    settings.apply("fold cheap-writer").unwrap();
-    let recorder = Recorder::new();
-    let mut runner = Runner::new(Queue::new(), recorder, store, "mock")
-        .with_fold(tight())
-        .with_settings(settings);
-    runner.queue.append("the next task");
-
-    runner.run().await.unwrap();
-
-    let asked = runner.provider().models_asked();
-    assert_eq!(runner.provider().folds(), 1, "the history never folded");
-    assert!(
-        asked
-            .iter()
-            .any(|(m, folding)| *folding && m == "cheap-writer"),
-        "the fold went to the working model: {asked:?}"
-    );
-    assert!(
-        asked.iter().any(|(m, folding)| !*folding && m == "mock"),
-        "the work followed the fold to the cheap model: {asked:?}"
-    );
-}
-
 // A fold rewrites the head of the conversation, and the endpoint's cache is a
 // promise about prefixes: the first request after a fold is billed the whole
 // conversation at full price. On the log this was read from, two folds cost
@@ -638,23 +588,39 @@ async fn given_a_row_that_resumed_after_a_hold_when_its_history_folds_again_then
         left: Mutex::new(10),
     };
     let settings = small_window();
-    settings.apply("rounds 5").unwrap();
     let mut runner = Runner::new(Queue::new(), provider, store, "mock")
         .with_fold(tight())
         .with_settings(settings)
         .with_tools(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
-    let (id, _) = runner.queue.append("one long task");
+    let queue = runner.queue.clone();
+    let (stop, stop_rx) = tokio::sync::watch::channel(false);
+    let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
+    let (id, _) = queue.append("one long task");
 
-    runner.run().await.unwrap();
-    assert_eq!(
-        runner.queue.get(id).unwrap().state,
-        pearl_core::NodeState::Paused,
-        "the round limit did not stop the stretch"
-    );
-    runner.queue.run(id).unwrap();
-    runner.run().await.unwrap();
+    // The human stops the row where it stands, then gives it another stretch:
+    // the numbers on the notices are the row's, so a resumed stretch must not
+    // start counting from one again.
+    let mut seen = 0;
+    while queue.get(id).map(|n| n.bills.len()).unwrap_or(0) < 3 && seen < 2_000 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        seen += 1;
+    }
+    queue.hold(id, "").unwrap();
+    let mut seen = 0;
+    while queue.get(id).map(|n| n.state) != Some(pearl_core::NodeState::Paused) && seen < 2_000 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        seen += 1;
+    }
+    queue.run(id).unwrap();
+    let mut seen = 0;
+    while queue.get(id).map(|n| n.state) != Some(pearl_core::NodeState::Done) && seen < 2_000 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        seen += 1;
+    }
+    let _ = stop.send(true);
+    let _ = serving.await;
 
-    let notices = runner.queue.get(id).unwrap().notices;
+    let notices = queue.get(id).unwrap().notices;
     let folds: Vec<&String> = notices.iter().filter(|n| n.contains("history: folded")).collect();
     assert!(
         folds.len() >= 2,
@@ -677,127 +643,6 @@ async fn given_a_row_that_resumed_after_a_hold_when_its_history_folds_again_then
     assert!(
         backwards.is_empty(),
         "noted goes backwards in a list that is in order, at rounds {backwards:?}: {notices:?}"
-    );
-}
-
-struct Prose {
-    requested: Mutex<Vec<CompletionRequest>>,
-    prose: String,
-}
-
-impl Provider for Prose {
-    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
-        let folding = request
-            .messages
-            .iter()
-            .any(|m| m.content.contains("You are folding"));
-        let content = if folding {
-            self.prose.clone()
-        } else {
-            "the task is done".to_string()
-        };
-        self.requested.lock().unwrap().push(request);
-        Ok(Completion {
-            content,
-            reasoning: None,
-            model: "mock".into(),
-            tool_calls: vec![],
-            usage: Usage {
-                prompt_tokens: 4_000,
-                completion_tokens: 20,
-                cached_tokens: 0,
-            },
-        })
-    }
-}
-
-/// The sizes a fold notice claims, in the unit the header writes: `12.4k` or
-/// `840`.
-fn sizes(notice: &str) -> Option<(f64, f64)> {
-    let said = notice.split(", ").nth(1)?;
-    let mut halves = said.split(" → ");
-    let left = halves.next()?.trim();
-    let right = halves.next()?.split(',').next()?.trim();
-    let weigh = |text: &str| -> Option<f64> {
-        match text.strip_suffix('k') {
-            Some(k) => k.parse::<f64>().ok().map(|n| n * 1000.0),
-            None => text.parse::<f64>().ok(),
-        }
-    };
-    Some((weigh(left)?, weigh(right)?))
-}
-
-/// A page of prose is what a fold writes, and prose is not free. A history
-/// whose old entries already go out as a line each is what a page can cost
-/// more than.
-#[tokio::test]
-async fn given_a_page_that_costs_more_than_the_lines_it_replaces_when_the_window_is_full_then_no_fold_is_written()
- {
-    let dir = TempDir::new().unwrap();
-    let store = seed_output(&dir, 60, 800);
-    let prose = Prose {
-        requested: Mutex::new(Vec::new()),
-        prose: "y".repeat(30_000),
-    };
-    let mut runner = Runner::new(Queue::new(), prose, store, "mock")
-        .with_settings(some_window(4_000));
-    let (id, _) = runner.queue.append("the next task");
-
-    runner.run().await.unwrap();
-
-    let notices = runner.queue.get(id).unwrap().notices;
-    assert!(
-        !notices.iter().any(|n| n.contains("folded")),
-        "a page larger than the lines it replaced was written anyway: {notices:?}"
-    );
-    // The row still finished: a window that cannot be made smaller by folding
-    // is the endpoint's to refuse, not the loop's to fail over.
-    assert_eq!(
-        runner.queue.get(id).unwrap().state,
-        pearl_core::NodeState::Done,
-        "the row stopped over a fold it did not write"
-    );
-    // Asked at most twice: once as the budget stands, once with the tail given
-    // up. A third request buys the same page it already knows is too long.
-    assert!(
-        runner.provider().requested.lock().unwrap().len() <= 4,
-        "the fold was asked for over and over"
-    );
-}
-
-/// The window is a setting, so a story sets it the way the human does.
-fn some_window(tokens: u32) -> pearl_core::Settings {
-    let settings = pearl_core::Settings::new("mock");
-    settings.apply(&format!("window {tokens}")).unwrap();
-    settings
-}
-
-#[tokio::test]
-async fn given_a_page_smaller_than_the_lines_it_replaces_when_the_window_is_full_then_the_notice_says_the_history_shrank()
- {
-    let dir = TempDir::new().unwrap();
-    let store = seed_output(&dir, 60, 800);
-    let prose = Prose {
-        requested: Mutex::new(Vec::new()),
-        prose: "y".repeat(6_000),
-    };
-    let mut runner = Runner::new(Queue::new(), prose, store, "mock")
-        .with_settings(some_window(4_000));
-    let (id, _) = runner.queue.append("the next task");
-
-    runner.run().await.unwrap();
-
-    let notices = runner.queue.get(id).unwrap().notices;
-    let folded: Vec<&String> = notices.iter().filter(|n| n.contains("folded")).collect();
-    assert_eq!(folded.len(), 1, "the history folded once: {notices:?}");
-    let (before, after) = sizes(folded[0]).expect("the notice says both sizes");
-    // Both sizes are what the request carries, so the second can be read
-    // against the first: a fold that prints a number in a different measure
-    // reads as one that made the window bigger when it made it smaller.
-    assert!(
-        after < before,
-        "the notice says the fold grew the window: {}",
-        folded[0]
     );
 }
 

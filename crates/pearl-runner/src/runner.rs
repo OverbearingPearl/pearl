@@ -80,14 +80,25 @@ fn touched(name: &str, args: &str) -> Vec<String> {
     paths
 }
 
-/// What a child's row says when its rounds run out. The same key goes on:
-/// unlike a row of the human's, a child has a copy of the trunk and a log of
-/// its own still standing, and the key picks both up rather than starting it
-/// again.
-fn a_child_out_of_rounds(rounds: usize) -> String {
-    format!(
-        "paused after {rounds} rounds of tools without an answer -- space gives it another {rounds}"
-    )
+/// How long one shell command may run. This is the one bound left, and it is
+/// not about the run: a command that never ends holds a round open forever, and
+/// the answer to that is a clock on the command, not a wall on the work.
+const COMMAND_LIMIT: u64 = 600;
+
+/// The share of a row's bill that was new: what each round added over what the
+/// conversation already carried. A round that adds nothing but its own question
+/// is the row reading itself.
+fn new_share(bills: &[pearl_core::Bill]) -> f64 {
+    let paid: u32 = bills.iter().map(|b| b.cost.up).sum();
+    if paid == 0 {
+        return 1.0;
+    }
+    let new: u32 = bills
+        .iter()
+        .map(|b| b.added.unwrap_or(b.cost.up))
+        .sum::<u32>()
+        .min(paid);
+    new as f64 / paid as f64
 }
 
 /// How many paths differ between two readings of the tree: written, edited,
@@ -212,12 +223,9 @@ fn names_a_write(command: &str) -> bool {
     false
 }
 
-/// How a child's run ended. Spending its rounds is not a failure: the rounds
-/// it did are in its log and its writes are in its copy, and the row can buy
-/// it another stretch.
+/// How a child's run ended.
 enum Ending {
     Answered(String),
-    OutOfRounds,
 }
 
 /// What a child's row says when the human took it away mid-flight. The parent
@@ -441,7 +449,7 @@ impl<P: Provider + Sync> Runner<P> {
     ) -> Self {
         let tools = ToolRegistry::new(root, policy)
             .with_scope(scope)
-            .with_limit(self.settings.timeout());
+            .with_limit(Some(std::time::Duration::from_secs(COMMAND_LIMIT)));
         // The log is a file in the workspace more often than not, and it grows
         // while a command runs. Naming it here is what keeps an undo of that
         // command from rewriting the conversation that recorded it.
@@ -712,7 +720,7 @@ impl<P: Provider + Sync> Runner<P> {
         let before = self.carried(shown);
         // The fold is a page of prose written from a transcript, which is not
         // what the working model is priced for. The human names the cheap one.
-        let model = self.settings.fold_model();
+        let model = self.settings.model();
         let summarizer = ModelSummary::new(&self.provider, &model, self.gauge.clone())
             .for_row(self.queue.clone(), id);
         let mut budget = self.budget();
@@ -1213,19 +1221,6 @@ impl<P: Provider + Sync> Runner<P> {
             self.store.append(EntryRole::User, s)?;
         }
         self.queue.drain_steering(id)?;
-        // A price that waited on the key is a price the human has taken: the
-        // key is their answer, and it is said in their name before the work,
-        // so the first round of this stretch is the work and not a second
-        // reading of the price. The debt is set on the round that stopped and
-        // cleared on the round that reads it, so a row that ran through its
-        // price never comes back here.
-        if self.queue.plan_owed(id)
-            && let Some(plan) = self.queue.plan(id)
-        {
-            self.queue.plan_paid(id)?;
-            self.store
-                .append(EntryRole::User, facts::plan_taken(Some(plan)))?;
-        }
         let said = self.store.append(EntryRole::User, title.clone())?;
         self.request = Some((id, said, title));
         // A nested task is a decomposition: its parts ran first, and the whole
@@ -1240,10 +1235,6 @@ impl<P: Provider + Sync> Runner<P> {
         let specs = self.all_specs();
 
         let mut rounds = 0;
-        // The stretch's bill starts from what the row had paid when it began:
-        // a row the human resumed was born billed, and the rounds before the
-        // hold are not this stretch's debt.
-        let spend_at = self.queue.get(id).map(|n| n.cost.up).unwrap_or(0);
         // How many rounds in a row have asked for exactly one read. A run of
         // them is a task reading instead of working, and the loop says so in
         // the round's own answer rather than letting it stay silent.
@@ -1259,9 +1250,13 @@ impl<P: Provider + Sync> Runner<P> {
         // words is the one who can tell what the words are worth, and the
         // number it reads costs nothing but the fingerprint it already takes.
         let mut stirred = false;
-        // Whether this stretch has spent its one instruction round at the
-        // ceiling. The second crossing is the stop.
-        let mut told_ceiling = false;
+        // The round on which the tree last moved, this stretch. A row that
+        // reads without changing anything is what the loop calls tipsy, and
+        // the count is the one fact behind that word.
+        let mut moved_at = 0usize;
+        // The calls the last round asked for. A round of one call after
+        // another is a conversation held one question at a time.
+        let mut last_calls = 0usize;
         // A read the model already made: the arguments, how many tool answers
         // the conversation held when it was answered, the round, and the text.
         // The count is what makes the answer findable again after a fold: the
@@ -1319,57 +1314,33 @@ impl<P: Provider + Sync> Runner<P> {
                 looking = 0;
                 messages.push(ChatMessage::new(Role::User, text));
             }
-            let budget = self.settings.budget();
-            // The bill, not the clock: a round re-sends the conversation, so
-            // a row of small rounds can spend a window of tokens inside its
-            // round count. The bill read here is the one the last round's
-            // answer earned -- the round in flight has not been asked for yet.
-            let paid = self
-                .queue
-                .get(id)
-                .map(|n| n.cost.up.saturating_sub(spend_at))
-                .unwrap_or(0);
-            let ceiling = self.settings.rounds();
-            let mut at_ceiling = false;
-            if rounds > ceiling || (budget > 0 && paid >= budget) {
-                // A ceiling is a last resort, so it is spent on a question
-                // before it is spent on a stop: the round that crosses it is
-                // told what the next message has to be, and a round that
-                // answers in words is an answer. Only a round that asks for
-                // tools there ends the stretch -- holding the row is what
-                // hands the decision back, and a decision handed back once is
-                // one the human has to make again every stretch.
-                if told_ceiling {
-                    // The round that found the ceiling is the one the row is
-                    // on now, and it has not run: the count the line says is
-                    // the rounds that did.
-                    self.queue
-                        .note(id, facts::out_of_ceiling(rounds.saturating_sub(1), paid, ceiling, budget))?;
-                    self.queue.hold(id, "")?;
-                    return Ok(Some(id));
-                }
-                told_ceiling = true;
-                at_ceiling = true;
-            }
-            // Everything true of the row, in one message, rebuilt every round:
-            // the price against what it has spent, whether the tree has moved,
-            // what this tree's last priced rows promised and spent, and the
-            // ceiling on the round that crossed it. One place writes these
-            // words, so a fact cannot arrive in a tool result on one branch and
-            // not at all on another -- and a fact rebuilt from the row cannot
-            // be folded away, because it is never stored in the stream.
+            // Everything true of the row, in one message, rebuilt every
+            // round: the room left against the point, how the row reads,
+            // whether the tree has moved, and what this tree's last rows
+            // promised and spent. One place writes these words, so a fact
+            // cannot arrive in a tool result on one branch and not at all on
+            // another -- and a fact rebuilt from the row cannot be folded
+            // away, because it is never stored in the stream.
             let facts = facts::row(&facts::Row {
-                plan: self.queue.plan(id),
                 round: rounds,
-                paid: self.queue.get(id).map(|n| n.cost.up).unwrap_or(0),
-                ceiling,
-                budget,
-                at_ceiling,
+                carried: self.read_view,
+                point: self.settings.fold_at(),
                 changed: stirred,
+                since: rounds.saturating_sub(1).saturating_sub(moved_at),
+                calls: last_calls,
+                fresh: new_share(&self.queue.bills_since(id, 0)),
                 ledger: &self.queue.priced(5),
             });
             if !facts.is_empty() {
-                messages.push(ChatMessage::new(Role::User, facts));
+                // Before the last thing the human said, never after it: a
+                // greeting is the request, and a request with a gauge under it
+                // reads as the gauge being what was asked. On later rounds the
+                // last turn is a tool result, and the facts lead it.
+                let at = match messages.last().map(|m| m.role) {
+                    Some(Role::User) => messages.len() - 1,
+                    _ => messages.len(),
+                };
+                messages.insert(at, ChatMessage::new(Role::User, facts));
             }
             // The clock starts before the fold and before any retry, because
             // it is the human's wait that the line reports, not the length of
@@ -1758,10 +1729,7 @@ impl<P: Provider + Sync> Runner<P> {
                                      need belong in one message]"
                                 ));
                             }
-                            said.push_str(&format!(
-                                "\n[round {rounds} of {}]",
-                                self.settings.rounds()
-                            ));
+                            said.push_str(&format!("\n[round {rounds}]"));
                             messages.push(ChatMessage::tool_result(call.id.clone(), said));
                         }
                         // The round's line is one round-trip: the model's wait
@@ -1769,6 +1737,10 @@ impl<P: Provider + Sync> Runner<P> {
                         self.queue
                             .add_time(id, tools_began.elapsed().as_millis() as u64);
                         stirred |= worked;
+                        last_calls = asked.len();
+                        if worked {
+                            moved_at = rounds;
+                        }
                     }
                 }
                 for call in &completion.tool_calls {
@@ -1780,7 +1752,7 @@ impl<P: Provider + Sync> Runner<P> {
                     self.store.append_answered(call.id.clone(), text.clone())?;
                     messages.push(ChatMessage::tool_result(
                         call.id.clone(),
-                        format!("{text}\n[round {rounds} of {}]", self.settings.rounds()),
+                        format!("{text}\n[round {rounds}]"),
                     ));
                 }
                 continue;
@@ -1789,34 +1761,20 @@ impl<P: Provider + Sync> Runner<P> {
             self.keep_thinking(id, &completion)?;
             self.store
                 .append(EntryRole::Assistant, completion.content.clone())?;
-            // A row's first message is what the work will cost. Under the
-            // preset the work starts at once; over it the row waits for one
-            // key, with the price written on it, because a question asked
-            // before the spend is cheaper than a wall after it. The estimate
-            // never ends a row: the answer to a request is the change, and the
-            // price of making it is not the change.
-            if self.queue.plan(id).is_none() {
-                if let Some(plan) = pearl_core::Plan::parse(&completion.content) {
-                    let preset = self.settings.plan();
-                    self.queue.plan_the_row(id, plan)?;
-                    if preset > 0 && plan.tokens > preset {
-                        self.queue.note(id, facts::priced(plan))?;
-                        self.queue.hold(id, "")?;
-                        return Ok(Some(id));
-                    }
-                }
-            }
-            if self.queue.plan_owed(id) {
-                // The price is said and the round after it is the work: the
-                // debt is one round, not a state the row can stay in. A row
-                // that says nothing but its price would otherwise price itself
-                // forever.
-                self.queue.plan_paid(id)?;
+            // A row's first message says what the work will cost. The number
+            // is recorded and never gates anything: it is what the row
+            // promised, and the promise is read back to it every round against
+            // what it has spent. A question asked before a spend hands the
+            // decision to the human; the row does the work it was given.
+            if self.queue.plan(id).is_none()
+                && let Some(plan) = pearl_core::Plan::parse(&completion.content)
+            {
+                self.queue.plan_the_row(id, plan)?;
+                // The price is not the work. The round after it is, so the
+                // loop goes on with the words the row owes itself: a row that
+                // answers with a price has answered nothing yet.
                 messages.push(ChatMessage::new(Role::Assistant, completion.content.clone()));
-                messages.push(ChatMessage::new(
-                    Role::User,
-                    facts::plan_taken(pearl_core::Plan::parse(&completion.content)),
-                ));
+                messages.push(ChatMessage::new(Role::User, facts::plan_taken(Some(plan))));
                 continue;
             }
             // What the tree looks like now, so the row can say whether its
@@ -2027,7 +1985,6 @@ impl<P: Provider + Sync> Runner<P> {
                     Ok(store) => {
                         let tools = child_tools(
                             hands,
-                            settings,
                             queue,
                             &s.workspace,
                             &s.log,
@@ -2105,14 +2062,6 @@ impl<P: Provider + Sync> Runner<P> {
                 // the machine keeps it.
                 Self::unmake(&spawn.workspace);
             }
-            Ok(Ending::OutOfRounds) => {
-                // The copy is the only place its writes are, and the log the
-                // only place its rounds are. Both stay, because the key that
-                // goes on is a key that goes on from here.
-                let rounds = self.settings.rounds();
-                self.queue.note(child, a_child_out_of_rounds(rounds))?;
-                self.queue.hold(child, "")?;
-            }
             Err(why) => {
                 // A child that failed has not landed, so what it wrote is
                 // still only in its copy -- and that copy is the only record
@@ -2155,7 +2104,6 @@ impl<P: Provider + Sync> Runner<P> {
         let store = Store::open(&log)?;
         let tools = child_tools(
             self.tools.as_ref(),
-            &self.settings,
             &self.queue,
             &workspace,
             &log,
@@ -2346,10 +2294,9 @@ async fn run_child<P: Provider>(
         store
             .append(
                 EntryRole::User,
-                format!(
-                    "[going on: the human gave this task another {} rounds; the rounds \
-                     above are work in progress, not an answer]",
-                    settings.rounds()
+                String::from(
+                    "[going on: the human gave this task another stretch; the rounds above \
+                     are work in progress, not an answer]",
                 ),
             )
             .map_err(|e| e.to_string())?;
@@ -2382,12 +2329,6 @@ async fn run_child<P: Provider>(
             return Err(TAKEN_AWAY.into());
         }
         rounds += 1;
-        if rounds > settings.rounds() {
-            // The work so far is in this log and in the copy it wrote to.
-            // Stopping is not failing: the row says so and space buys another
-            // stretch of the same length, from here.
-            return Ok(Ending::OutOfRounds);
-        }
         // A child's conversation is its work, and its older outputs are worth
         // as little to it as they are to the parent: the same line as the
         // newest few are the work in hand. Without this a child that reads
@@ -2492,11 +2433,7 @@ async fn run_child<P: Provider>(
                         .map_err(|e| e.to_string())?;
                     messages.push(ChatMessage::tool_result(
                         call.id.clone(),
-                        format!(
-                            "{}\n[round {rounds} of {}]",
-                            output.content,
-                            settings.rounds()
-                        ),
+                        format!("{}\n[round {rounds}]", output.content),
                     ));
                 }
                 continue;
@@ -2516,7 +2453,6 @@ async fn run_child<P: Provider>(
 /// it, not run on for the bound.
 fn child_tools(
     parent: Option<&ToolRegistry>,
-    settings: &Settings,
     queue: &Queue,
     workspace: &Path,
     log: &Path,
@@ -2526,7 +2462,8 @@ fn child_tools(
         return None;
     }
     let policy = parent.map(|t| t.policy()).unwrap_or(Policy::ReadOnly);
-    let mut tools = ToolRegistry::new(workspace, policy).with_limit(settings.timeout());
+    let mut tools = ToolRegistry::new(workspace, policy)
+        .with_limit(Some(std::time::Duration::from_secs(COMMAND_LIMIT)));
     tools.for_row(queue.clone(), child);
     tools.own().add(log);
     tools.own().add(log.with_extension("lock"));

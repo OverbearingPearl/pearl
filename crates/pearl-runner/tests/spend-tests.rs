@@ -173,63 +173,6 @@ async fn given_a_row_that_keeps_paying_windows_when_each_is_crossed_then_the_row
 
 #[rstest]
 #[tokio::test]
-async fn given_a_stretch_whose_bill_reached_its_budget_when_the_next_round_begins_then_the_row_stops_saying_what_it_cost()
-{
-    let dir = TempDir::new().unwrap();
-    let plan = Billed::new(vec![
-        vec![("read", r#"{"path":"a.txt"}"#)],
-        vec![("read", r#"{"path":"a.txt"}"#)],
-        vec![("read", r#"{"path":"a.txt"}"#)],
-        vec![("read", r#"{"path":"a.txt"}"#)],
-    ]);
-    let mut a = setup(&dir, plan);
-    a.settings().apply("budget 1500").unwrap();
-    let (id, _) = a.queue.append("read it four times");
-    a.run().await.unwrap();
-
-    // 600 a round: the third round's bill put the stretch at 1800, past the
-    // 1500 it was allowed. The fourth round is the ceiling's own -- it is
-    // asked for the change, and it asks for a read instead, which is where
-    // the stretch ends.
-    let row = a.queue.get(id).unwrap();
-    assert_eq!(row.state, NodeState::Paused, "the budget was not the wall: {:?}", row.error);
-    assert!(row.error.is_none(), "a spent budget was reported as a failure");
-    let said = row.activity.clone().unwrap_or_default();
-    assert!(
-        said.contains("budget") && said.contains("asked for the change"),
-        "the row does not say what happened or how to go on: {said:?}"
-    );
-    assert_eq!(row.cost.rounds, 4, "the ceiling round was not paid for");
-}
-
-#[rstest]
-#[tokio::test]
-async fn given_a_row_that_resumed_after_its_budget_when_the_human_gives_it_space_then_the_new_stretch_has_the_budget_again()
-{
-    let dir = TempDir::new().unwrap();
-    let plan = Billed::new(vec![
-        vec![("read", r#"{"path":"a.txt"}"#)],
-        vec![("read", r#"{"path":"a.txt"}"#)],
-        vec![("read", r#"{"path":"a.txt"}"#)],
-        vec![("read", r#"{"path":"a.txt"}"#)],
-    ]);
-    let mut a = setup(&dir, plan);
-    a.settings().apply("budget 1500").unwrap();
-    let (id, _) = a.queue.append("read it four times");
-    a.run().await.unwrap();
-    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Paused);
-
-    // The stretch's bill is its own: a row the human resumed was born
-    // billed, and the rounds before the hold are not the new stretch's debt.
-    a.queue.run(id).unwrap();
-    a.run().await.unwrap();
-    let row = a.queue.get(id).unwrap();
-    assert_eq!(row.state, NodeState::Done, "the resume paid the old bill again: {:?}", row.error);
-    assert_eq!(row.cost.rounds, 5, "four reads and the answer were the whole of it");
-}
-
-#[rstest]
-#[tokio::test]
 async fn given_no_budget_named_when_a_row_runs_then_it_never_stops_for_money() {
     let dir = TempDir::new().unwrap();
     let plan = Billed::new(vec![

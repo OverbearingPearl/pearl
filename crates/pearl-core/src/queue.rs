@@ -462,21 +462,6 @@ impl Queue {
         let mut tree = self.tree();
         let node = tree.node_mut(id)?;
         node.plan = Some(plan);
-        // The price is said; the work has not started, so the loop owes it one
-        // round before the row may call itself finished.
-        node.plan_owed = true;
-        Ok(())
-    }
-
-    /// Whether the row said its price and has not yet spent a round of work.
-    pub fn plan_owed(&self, id: TaskId) -> bool {
-        self.get(id).map(|n| n.plan_owed).unwrap_or(false)
-    }
-
-    /// The row's first round of work is behind it: the estimate has been paid
-    /// for, and an answer in words may now be the answer.
-    pub fn plan_paid(&self, id: TaskId) -> Result<()> {
-        self.tree().node_mut(id)?.plan_owed = false;
         Ok(())
     }
 

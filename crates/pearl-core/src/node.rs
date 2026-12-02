@@ -148,12 +148,6 @@ pub struct TaskNode {
     /// round would have to guess at again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<crate::Plan>,
-    /// Whether the row has said its price and not yet done a round of work.
-    /// The estimate is a message, not the task: a row that stops at the price
-    /// has answered nothing, so the loop owes it one more round -- once, which
-    /// is what this flag is for. It clears the moment a round calls a tool.
-    #[serde(default)]
-    pub plan_owed: bool,
     pub frame: Option<Frame>,
     pub question: Option<String>,
     /// What came of the work. The log holds it as the message that answered, so
@@ -238,7 +232,6 @@ impl TaskNode {
             children: Vec::new(),
             steering: Vec::new(),
             plan: None,
-            plan_owed: false,
             frame: None,
             question: None,
             result: None,

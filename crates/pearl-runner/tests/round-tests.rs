@@ -84,7 +84,10 @@ fn facts(request: &CompletionRequest) -> String {
     request
         .messages
         .iter()
-        .filter(|m| m.role == pearl_provider::Role::User && m.content.starts_with("[the tree has"))
+        .filter(|m| {
+            m.role == pearl_provider::Role::User
+                && (m.content.starts_with("[the tree has") || m.content.contains("\n[the tree has"))
+        })
         .map(|m| m.content.clone())
         .collect::<Vec<_>>()
         .join("\n")
@@ -113,7 +116,7 @@ async fn given_a_round_that_ran_a_tool_when_the_next_is_asked_then_the_answer_na
     assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
 
     let asked = asked.lock().unwrap();
-    let want = format!("[round 1 of {}]", Settings::new("mock").rounds());
+    let want = String::from("[round 1]");
     let last = answers(&asked[1]).pop().expect("a tool answer");
     assert!(
         last.contains(&want),
@@ -260,7 +263,7 @@ async fn given_a_row_that_reads_past_the_kept_results_when_the_older_fold_then_t
 }
 
 #[rstest]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn given_a_row_the_human_gave_another_stretch_when_the_older_outputs_refold_then_no_round_one_says_so()
  {
     // A stretch is born into a conversation that already holds folds: the
@@ -272,44 +275,53 @@ async fn given_a_row_the_human_gave_another_stretch_when_the_older_outputs_refol
     let mut rounds = Vec::new();
     for i in 0..40 {
         std::fs::write(dir.path().join(format!("f{i}.txt")), "x".repeat(60).repeat(5)).unwrap();
-        rounds.push(vec![("read", format!(r#"{{"path":"f{i}.txt"}}"#).leak() as &str)]);
+        rounds.push(vec![
+            // Slow enough that a human's keypress can land between rounds.
+            ("bash", r#"{"command":"sleep 0.05"}"#),
+            ("read", format!(r#"{{"path":"f{i}.txt"}}"#).leak() as &str),
+        ]);
     }
     let plan = Plan::new(rounds);
     let store = Store::open(dir.path().join("log.jsonl")).unwrap();
-    let mut settings = Settings::new("mock");
-    settings.apply("rounds 30").unwrap();
     let mut a = Runner::new(Queue::new(), plan, store, "mock")
-        .with_settings(settings)
+        .with_settings(Settings::new("mock"))
         .with_tools(dir.path(), Policy::WorkspaceWrite);
-    let (id, _) = a.queue.append("read forty files across two stretches");
-    a.run().await.unwrap();
-    assert_eq!(
-        a.queue.get(id).unwrap().state,
-        NodeState::Paused,
-        "the first stretch did not stop for want of rounds"
-    );
+    let queue = a.queue.clone();
+    let (stop, stop_rx) = tokio::sync::watch::channel(false);
+    let serving = tokio::spawn(async move { a.serve(stop_rx).await });
+    let (id, _) = queue.append("read forty files across two stretches");
 
-    a.queue.run(id).unwrap();
-    a.run().await.unwrap();
-    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+    // The human stops the row where it stands, and gives it the rest.
+    while queue.get(id).map(|n| n.bills.len()).unwrap_or(0) < 5 {
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+    queue.hold(id, "").unwrap();
+    while queue.get(id).map(|n| n.state) != Some(NodeState::Paused) {
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+    queue.run(id).unwrap();
+    while queue.get(id).map(|n| n.state) != Some(NodeState::Done) {
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+    let _ = stop.send(true);
+    let _ = serving.await;
 
-    let node = a.queue.get(id).unwrap();
+    let node = queue.get(id).unwrap();
     let folds: Vec<&String> = node
         .notices
         .iter()
         .filter(|n| n.contains("results: folded"))
         .collect();
-    assert_eq!(
-        folds.len(),
-        1,
-        "the fold was said once for the work that caused it, got {folds:?}"
-    );
     assert!(
-        after_the_clock(folds[0]).starts_with("round 29:"),
-        "the notice names the round the row was on when the fold grew, not \
-         a stretch's first: {}",
-        folds[0]
+        !folds.is_empty(),
+        "the stretch folded its own rounds and said nothing: {folds:?}"
     );
+    for fold in &folds {
+        assert!(
+            !after_the_clock(fold).starts_with("round 1:"),
+            "the resumed stretch numbered a fold from one again: {fold}"
+        );
+    }
 }
 
 #[rstest]
@@ -558,7 +570,7 @@ async fn given_a_row_that_wrote_a_file_when_it_settles_then_the_row_counts_that_
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_read_and_then_answered_when_the_tree_is_untouched_then_the_answer_says_so() {
+async fn given_a_row_that_read_and_then_answered_when_the_tree_is_untouched_then_the_request_says_so() {
     // The claim a loop cannot read: the row says the work is done, and the
     // tree is exactly as it found it. The loop does not argue -- it says the
     // fact in the round the model is deciding in, and the row is not held, so
@@ -611,79 +623,6 @@ async fn given_a_row_that_wrote_and_then_read_when_the_next_round_is_asked_then_
     assert_eq!(a.queue.get(id).unwrap().changed, Some(1));
 }
 
-#[rstest]
-#[tokio::test]
-async fn given_a_row_whose_ceiling_came_before_its_answer_when_the_last_round_answers_in_words_then_the_row_settles()
- {
-    // The ceiling is a last resort, and a last resort earns its round: the
-    // row is told what the next message has to be, and a message in words is
-    // an answer even if it arrives a round late. Before this the ceiling
-    // stopped the row without ever saying why, and the only way on was a key
-    // that bought the same rounds again.
-    let dir = TempDir::new().unwrap();
-    let plan = Plan::new(vec![
-        vec![("read", r#"{"path":"a.txt"}"#)],
-        vec![("read", r#"{"path":"b.txt"}"#)],
-    ]);
-    let asked = plan.asked.clone();
-    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
-    let mut settings = Settings::new("mock");
-    settings.apply("rounds 2").unwrap();
-    let mut a = Runner::new(Queue::new(), plan, store, "mock")
-        .with_settings(settings)
-        .with_tools(dir.path(), Policy::WorkspaceWrite);
-    let (id, _) = a.queue.append("read two files and say what they hold");
-    a.run().await.unwrap();
-
-    let row = a.queue.get(id).unwrap();
-    assert_eq!(row.state, NodeState::Done, "the ceiling round was not taken as an answer");
-    let asked = asked.lock().unwrap();
-    let last = asked.last().expect("the ceiling round's request");
-    assert!(
-        said(last).contains("[the ceiling: 3 rounds and"),
-        "the round past the ceiling was not told what it was for: {:?}",
-        said(last)
-    );
-    assert!(
-        said(last).contains("no tool calls"),
-        "the ceiling round did not say what it could be spent on: {:?}",
-        said(last)
-    );
-}
-
-#[rstest]
-#[tokio::test]
-async fn given_a_row_whose_ceiling_round_asks_for_a_tool_when_the_next_round_begins_then_the_stretch_stops()
- {
-    let dir = TempDir::new().unwrap();
-    let plan = Plan::new(vec![
-        vec![("read", r#"{"path":"a.txt"}"#)],
-        vec![("read", r#"{"path":"b.txt"}"#)],
-        vec![("read", r#"{"path":"c.txt"}"#)],
-    ]);
-    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
-    let mut settings = Settings::new("mock");
-    settings.apply("rounds 2").unwrap();
-    let mut a = Runner::new(Queue::new(), plan, store, "mock")
-        .with_settings(settings)
-        .with_tools(dir.path(), Policy::WorkspaceWrite);
-    let (id, _) = a.queue.append("read three files");
-    a.run().await.unwrap();
-
-    let row = a.queue.get(id).unwrap();
-    assert_eq!(row.state, NodeState::Paused, "a round that asked for tools past the ceiling ran on");
-    let said = row.activity.clone().unwrap_or_default();
-    assert!(
-        said.contains("asked for the change, and asked for tools instead"),
-        "the row does not say why it stopped: {said:?}"
-    );
-}
-
-// A line of work is a list of rows, and each row reads the log of the ones
-// above it. That is how "carry on" works -- and it is also why a line gets
-// slowly unaffordable: a row was read in full by every row after it. A row
-// that settled leaves one line instead, saying what it promised and what it was
-// billed, and the rounds behind it stop riding the requests ahead of them.
 #[rstest]
 #[tokio::test]
 async fn given_a_settled_row_when_the_row_after_it_is_sent_then_its_rounds_are_one_line() {

@@ -177,30 +177,6 @@ async fn given_a_fan_out_whose_child_is_mid_command_when_the_human_presses_then_
     );
 }
 
-/// The setting the bound comes from, so the value the tool is given and the
-/// value the human typed are one thing and not two.
-#[rstest]
-fn given_a_settings_line_when_a_timeout_is_set_then_the_tool_is_given_that_many_seconds() {
-    let settings = Settings::new("mock");
-    assert_eq!(
-        settings.timeout(),
-        Some(Duration::from_secs(600)),
-        "a launch that says nothing gets no bound at all"
-    );
-    settings.apply("timeout 90").unwrap();
-    assert_eq!(settings.timeout(), Some(Duration::from_secs(90)));
-    settings.apply("timeout 0").unwrap();
-    assert_eq!(
-        settings.timeout(),
-        None,
-        "zero is how a human asks for no bound"
-    );
-    assert!(
-        settings.apply("timeout 999999").is_err(),
-        "a bound past a day is a typo, not a setting"
-    );
-}
-
 /// The arming the runner does, from the other end: a row the human pressed on
 /// while a command runs is a row no further round is spent on, and the command
 /// it was in the middle of is stopped rather than run to its end. This is the
@@ -245,9 +221,7 @@ async fn given_a_run_whose_command_is_still_going_when_the_human_presses_then_th
 /// Settings with the command bound taken out of the way, so the only thing
 /// that can end this round is the human's press.
 fn bounded() -> Settings {
-    let settings = Settings::new("mock");
-    settings.apply("timeout 0").unwrap();
-    settings
+    Settings::new("mock")
 }
 
 /// Asks for one shell command that never ends, then answers. With `presses`,

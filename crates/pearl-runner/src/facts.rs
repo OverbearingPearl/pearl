@@ -13,17 +13,62 @@
 //! cannot lose it, and there is one function to read when the question is "what
 //! does the model know about this row".
 //!
-//! What a row is told:
+//! The gauges, and nothing else:
 //!
-//! - the price it promised, against the rounds and tokens it has spent;
-//! - that the tree has not changed, when it has not (an answer is words, and
+//! - the room left: how much of the window's point the request is carrying.
+//!   The point is `window * trigger`, and it is the only size in the system;
+//! - how sober the row looks, and the one fact that made it say so. This is
+//!   read from what the row has done, never from the effort sent to the
+//!   endpoint: effort is a control, sobriety is an observation;
+//! - whether the tree has changed, when it has not (an answer is words, and
 //!   the tree is the fact);
-//! - what the last few priced rows on this tree promised and spent, because a
-//!   model that can read its predecessors' misses prices the next one better
-//!   than one told to grade itself;
-//! - the ceiling, on the round it is crossed.
+//! - what the last few rows on this tree promised and spent.
 
 use pearl_core::{Cost, Plan, tokens};
+
+/// How much of the point a request may carry before the row is told to
+/// converge on its own. The rest of the room is what a round of tool output
+/// needs, and the human's trigger is what decides the point.
+const TIP: f64 = 0.8;
+
+/// The rounds without a change in the tree at which a row reads as tipsy, and
+/// then as drunk.
+const TIPSY_SINCE: usize = 4;
+const DRUNK_SINCE: usize = 8;
+
+/// The share of a row's own bill that is new, under which the row is reading
+/// more than it is learning. Only read once a row is long enough for the
+/// ratio to say anything: the first rounds always carry the request.
+const THIN: f64 = 0.25;
+const THIN_FROM: usize = 5;
+
+/// The calls in one round under which the row is asking twice for what one
+/// message could have asked for once.
+const FEW_CALLS: usize = 1;
+const SINGLE_CALLS: usize = 4;
+
+/// How the row looks from the outside.
+///
+/// A word and the fact behind it, and nothing else: the loop has no bound to
+/// enforce and no wall to build. A bound that stops work is a decision taken
+/// away from the human and handed back as a keypress; a word is read by the
+/// model that can still do something about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sober {
+    Sober,
+    Tipsy,
+    Drunk,
+}
+
+impl Sober {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Sober::Sober => "sober",
+            Sober::Tipsy => "tipsy",
+            Sober::Drunk => "drunk",
+        }
+    }
+}
 
 /// What a settled row leaves for the row after it: the answer is what the human
 /// reads, and this is what the next row needs -- what the row promised, what it
@@ -90,31 +135,79 @@ fn off(plan: Plan, cost: Cost) -> String {
 
 /// Everything the row knows about itself at the moment a round begins.
 pub struct Row<'a> {
-    /// What the row said its work would cost, once it has said it.
-    pub plan: Option<Plan>,
     /// The round about to run, counted from the start of this stretch's row.
     pub round: usize,
-    /// Prompt tokens the row has paid so far, across stretches.
-    pub paid: u32,
-    /// The rounds this stretch's ceiling allows.
-    pub ceiling: usize,
-    /// The tokens this stretch's budget allows, or 0 for none.
-    pub budget: u32,
-    /// Whether this is the round that crossed the ceiling.
-    pub at_ceiling: bool,
+    /// The weight the last request carried, in tokens.
+    pub carried: u32,
+    /// The point past which the carry is asked for, in tokens.
+    pub point: u32,
     /// Whether the tree differs from how the row found it.
     pub changed: bool,
-    /// The last few priced rows on this tree, oldest first: what each was
-    /// called, how it ended (`None` when it finished), what it promised, and
-    /// what it was billed.
+    /// Rounds since the tree last moved, this stretch.
+    pub since: usize,
+    /// Tool calls in the round before this one.
+    pub calls: usize,
+    /// The share of this row's own bill that was new, 0..1.
+    pub fresh: f64,
+    /// The last few rows on this tree, oldest first: what each was called,
+    /// how it ended (`None` when it finished), what it promised, and what it
+    /// was billed.
     pub ledger: &'a [(String, Option<&'static str>, Plan, Cost)],
+}
+
+/// How sober the row looks, and the fact that says so.
+///
+/// The thresholds are magic numbers, and they are magic numbers on purpose:
+/// they are the experience of watching rows wander, and they are written in
+/// this one place so the next person can argue with them instead of hunting
+/// them across the loop. Nothing here stops a row and nothing here changes the
+/// effort sent to the endpoint -- a row that is drunk is still the one who
+/// knows what it was asked.
+pub fn sober(row: &Row<'_>) -> (Sober, String) {
+    if row.since >= DRUNK_SINCE {
+        return (
+            Sober::Drunk,
+            format!(
+                "[the loop reads drunk: {} rounds in a row have changed nothing in the tree. \
+                 Write the answer now, in words, with no tool calls -- what is missing is a \
+                 change, and another look is not one]",
+                row.since
+            ),
+        );
+    }
+    if row.since >= TIPSY_SINCE {
+        return (
+            Sober::Tipsy,
+            format!(
+                "[the loop reads tipsy: {} rounds in a row have changed nothing in the tree. \
+                 Either write the answer from what you have, or make the change]",
+                row.since
+            ),
+        );
+    }
+    if row.round >= THIN_FROM && row.fresh < THIN {
+        return (
+            Sober::Tipsy,
+            format!(
+                "[the loop reads tipsy: only {:.0}% of this row's {} is new -- the rest is the \
+                 same conversation re-sent. Make the change, or answer, rather than read it \
+                 again]",
+                row.fresh * 100.0,
+                tokens(row.carried.max(1))
+            ),
+        );
+    }
+    if row.calls >= SINGLE_CALLS && row.calls <= FEW_CALLS {
+        return (Sober::Sober, String::new());
+    }
+    (Sober::Sober, String::new())
 }
 
 /// The words a round begins with.
 pub fn row(row: &Row<'_>) -> String {
     let mut said = Vec::new();
-    if let Some(plan) = row.plan {
-        said.push(progress(plan, row.round, row.paid));
+    if row.round > 1 || row.point > 0 {
+        said.push(room(row));
     }
     if row.round > 1 && !row.changed {
         said.push(String::from(
@@ -122,26 +215,47 @@ pub fn row(row: &Row<'_>) -> String {
              on disk]",
         ));
     }
+    let (sober, because) = sober(row);
+    if sober != Sober::Sober && !because.is_empty() {
+        said.push(because);
+    }
     if !row.ledger.is_empty() {
         said.push(ledger(row.ledger));
-    }
-    if row.at_ceiling {
-        said.push(at_the_ceiling(row.round, row.paid, row.ceiling, row.budget));
     }
     said.join("\n")
 }
 
-/// What this tree's priced rows promised, what they spent, and whose they
-/// were.
+/// How much room is left, said as a share and as numbers: the one size the
+/// system still has, so the model can see the wall before it is against it.
+fn room(row: &Row<'_>) -> String {
+    if row.point == 0 {
+        return String::new();
+    }
+    let share = row.carried as f64 / row.point as f64;
+    if share >= TIP {
+        format!(
+            "[the room: {:.0}% of the point, {} of {}. Fold now: write the carry block -- what \
+             this row has established, what it tried and what it learned, what is left -- and \
+             the rounds before it will be replaced by that page]",
+            share * 100.0,
+            tokens(row.carried),
+            tokens(row.point)
+        )
+    } else {
+        format!(
+            "[the room: {:.0}% of the point, {} of {}]",
+            share * 100.0,
+            tokens(row.carried),
+            tokens(row.point)
+        )
+    }
+}
+
+/// What this tree's rows promised, what they spent, and whose they were.
 ///
-/// A distribution and not an opinion: five pairs of numbers the model cannot
+/// A distribution and not an opinion: pairs of numbers the model cannot
 /// reason its way around, at the moment it is choosing its own. The cost is
 /// one line, and it is the same line this row will join when it settles.
-///
-/// Each pair says which row it belongs to, because a bill with no task on it
-/// cannot be recalled: `~3r/45k -> 6r/37k` is a number, and the same number
-/// beside "read the whole crate and change nothing" is a lesson the row can
-/// apply to the request in front of it.
 fn ledger(rows: &[(String, Option<&'static str>, Plan, Cost)]) -> String {
     let pairs: Vec<String> = rows
         .iter()
@@ -169,75 +283,8 @@ fn ledger(rows: &[(String, Option<&'static str>, Plan, Cost)]) -> String {
     format!("[{count}, promised -> spent: {}]", pairs.join(", "))
 }
 
-/// How far the plan has run, said to the row every round.
-///
-/// This is the whole of the convergence pressure: a number the model can read,
-/// against the number it promised, at the moment it is deciding what to do
-/// next. A wall would say the same thing once, to the human, after the money
-/// is spent -- and the press it asks for buys another stretch of the same
-/// wandering. Past the plan the sentence stops being advice: the next message
-/// is the change, or the reason there is none.
-pub fn progress(plan: Plan, round: usize, paid: u32) -> String {
-    if round as u32 > plan.rounds || paid > plan.tokens {
-        format!(
-            "[plan: {plan}; round {round} and {} billed are past it. The next message is the \
-             change it names and what proves it, or one sentence naming what blocks it]",
-            tokens(paid)
-        )
-    } else {
-        format!(
-            "[plan: {plan}; round {round} of {}, {} billed so far. Converge: the change it \
-             names, and then stop]",
-            plan.rounds,
-            tokens(paid)
-        )
-    }
-}
-
-/// What a row is told when a stretch has run past its ceiling: the round is
-/// bought, and what it can be spent on is words.
-///
-/// The stop that follows is the harness's, not a question for the human: a
-/// model that asks for another tool after this line has been told what the
-/// round is for, and the row says so on its line rather than in a prompt.
-pub fn at_the_ceiling(rounds: usize, paid: u32, ceiling: usize, budget: u32) -> String {
-    let _ = (ceiling, budget);
-    format!(
-        "[the ceiling: {rounds} rounds and {} billed. The next message must be the change the \
-         request names, or one sentence naming what blocks it -- no tool calls, because a round \
-         that asks for one ends this stretch]",
-        tokens(paid),
-    )
-}
-
-/// What a row's line says when the ceiling round asked for tools instead of
-/// answering. The same shape as the notes beside it: what happened, what it
-/// cost, and what the human's next key buys.
-pub fn out_of_ceiling(rounds: usize, paid: u32, ceiling: usize, budget: u32) -> String {
-    let bill = if budget > 0 {
-        format!(
-            ", {} of the stretch's budget of {}",
-            tokens(paid),
-            tokens(budget)
-        )
-    } else {
-        String::new()
-    };
-    format!(
-        "stopped: {rounds} rounds of tools against a ceiling of {ceiling}{bill} -- the round \
-         before was asked for the change, and asked for tools instead; space gives it another \
-         {ceiling}"
-    )
-}
-
-/// What a row reads when its estimate is over the preset and it is waiting
-/// for one key: the price, and nothing else the human has to work out.
-pub fn priced(plan: Plan) -> String {
-    format!("this looks like {plan} -- space runs it")
-}
-
-/// What a row reads after it has said its price: the estimate is taken, and
-/// the next round is the work it names rather than another estimate.
+/// What a row's first message is for while the gate on it is still written:
+/// kept until the estimate path is rebuilt around the carry.
 pub fn plan_taken(plan: Option<Plan>) -> String {
     match plan {
         Some(plan) => format!(

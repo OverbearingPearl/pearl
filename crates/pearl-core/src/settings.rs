@@ -84,32 +84,6 @@ struct Knobs {
     effort: Option<Effort>,
     window: u32,
     trigger: f64,
-    /// The largest the fold point may reach, however wide the window. A wide
-    /// window rides the endpoint's prefix cache, and the cache's price is a
-    /// fraction of full price but not zero: a row that climbs for hundreds of
-    /// rounds pays the fraction on every round, and the share of a
-    /// million-token window is a fold point no row of tools ever reaches.
-    /// `None` is the share alone, which is what a window the human sized to
-    /// the model wants.
-    ceiling: Option<u32>,
-    /// How many rounds of tools a row may spend before it stops and asks for
-    /// another stretch. It was a bound on the prompt when the round count was
-    /// the only thing between a task and a full window; folding bounds the
-    /// prompt now, so this is about the human's patience and the bill.
-    rounds: usize,
-    /// The most upstream tokens one stretch may bill before it stops and
-    /// asks for another. Rounds bound the model's patience; this bounds the
-    /// bill -- a round re-sends the conversation, so a row of many small
-    /// rounds can spend a window of tokens inside its round count. Zero is
-    /// off, which is what a human who never asked for a wall wants.
-    budget: u32,
-    /// The largest estimate a row may take on without asking. A row's first
-    /// message says what the work will cost; under this the work starts at
-    /// once, and over it the row waits for one key with the price on the row,
-    /// because the human's attention is the scarce thing and a question asked
-    /// before the spend is cheaper than a wall after it. Zero never asks,
-    /// which is what a human who wants to be surprised wants.
-    plan: u32,
     keys: Keys,
     /// A dialect the human stated, overriding the house's. None means read it
     /// off the endpoint, which is right until the endpoint proves otherwise.
@@ -117,10 +91,6 @@ struct Knobs {
     /// The house `-` stands for. Core cannot read it off an empty endpoint,
     /// and the process that knows it says so once at startup.
     launch_house: String,
-    /// The model a fold is asked of, when the human named one. None means the
-    /// chosen one, which is right until someone says otherwise: writing a page
-    /// of prose from a transcript is not the work the expensive model is for.
-    fold_model: Option<String>,
     /// Rungs an endpoint answered with a 4xx that named the thinking field.
     /// Keyed by the address that answered -- `-` for the launch endpoint, the
     /// same spelling a candidate line uses -- because a refusal is a fact
@@ -131,10 +101,6 @@ struct Knobs {
     /// Pearl does not guess a suite from the files it finds: a guess that runs
     /// the wrong command is worse than none, and the answer is one config line.
     tests: Option<String>,
-    /// How many seconds one shell command may run before it is stopped. Zero
-    /// means no bound, which is what a launch that never says otherwise wants
-    /// from a `cargo build` it started on purpose.
-    timeout: u64,
 }
 
 /// How the human moves. A style owns motion; the product's actions keep their
@@ -191,17 +157,11 @@ impl Settings {
                 effort: None,
                 window: 128_000,
                 trigger: 0.375,
-                ceiling: None,
-                rounds: 64,
-                budget: 0,
-                plan: 150_000,
                 keys: Keys::Plain,
                 dialect: None,
                 launch_house: String::from("deepseek"),
-                fold_model: None,
                 refused: BTreeMap::new(),
                 tests: None,
-                timeout: 600,
             })),
         }
     }
@@ -265,21 +225,6 @@ impl Settings {
         }
     }
 
-    /// The model a fold is asked of: the one named for it, else the one the
-    /// work goes to.
-    pub fn fold_model(&self) -> String {
-        let k = self.knobs();
-        k.fold_model
-            .clone()
-            .unwrap_or_else(|| k.candidates[k.chosen].model.clone())
-    }
-
-    /// The fold model when the human stated one. A derived default is not
-    /// news, and a config file should not carry what it never chose.
-    pub fn stated_fold_model(&self) -> Option<String> {
-        self.knobs().fold_model.clone()
-    }
-
     pub fn effort(&self) -> Option<Effort> {
         self.knobs().effort
     }
@@ -297,47 +242,15 @@ impl Settings {
         self.knobs().trigger
     }
 
-    /// How long one shell command may run before it is stopped, or `None`
-    /// when the human asked for no bound.
-    ///
-    /// A command is the one thing in a round that the run cannot walk away
-    /// from: the wait on it used to be a syscall with no bound, so a `cargo
-    /// test` blocked on a lock held the whole run, and the human's cancel was
-    /// only read between rounds. Ten minutes is longer than the slowest build
-    /// this has been used on and shorter than an hour of nothing.
-    pub fn timeout(&self) -> Option<std::time::Duration> {
-        let secs = self.knobs().timeout;
-        (secs > 0).then(|| std::time::Duration::from_secs(secs))
-    }
-
-    /// How many rounds of tools one stretch of a row is worth.
-    pub fn rounds(&self) -> usize {
-        self.knobs().rounds
-    }
-
-    /// The most upstream tokens one stretch may bill, or `0` for no bound.
-    pub fn budget(&self) -> u32 {
-        self.knobs().budget
-    }
-
-    /// The largest estimate that runs without a question, in tokens.
-    pub fn plan(&self) -> u32 {
-        self.knobs().plan
-    }
-
-    /// The prompt size at which the oldest messages fold into a summary: the
-    /// window's share, held under the ceiling when one is named.
+    /// The prompt size at which the oldest messages fold into the carry: the
+    /// window's share, which is the only number besides the window itself.
     pub fn fold_at(&self) -> u32 {
         Self::fold_point_of(&self.knobs())
     }
 
     /// The same, for a caller already holding the knobs.
     fn fold_point_of(k: &Knobs) -> u32 {
-        let share = (k.window as f64 * k.trigger) as u32;
-        match k.ceiling {
-            Some(c) => share.min(c),
-            None => share,
-        }
+        (k.window as f64 * k.trigger) as u32
     }
 
     /// Apply one line the human typed. Nothing changes unless the whole line
@@ -450,27 +363,6 @@ impl Settings {
                 k.keys = Keys::parse(value).ok_or("keys is plain, vim or emacs")?;
                 Ok(format!("keys {value}"))
             }
-            "fold" => {
-                if value == "auto" {
-                    k.fold_model = None;
-                    return Ok(String::from("fold auto: the working model writes it"));
-                }
-                // Every request goes to the endpoint the chosen candidate
-                // names, so a fold model listed on another house would be
-                // asked of the wrong server. Refused here, where the human
-                // can read why, rather than as a 404 that leaves the history
-                // unfolded.
-                let at = k.candidates[k.chosen].endpoint.clone();
-                if let Some(c) = k.candidates.iter().find(|c| c.model == value) {
-                    if c.endpoint != at {
-                        return Err(format!(
-                            "{value} is on another endpoint: a fold is asked of the one in force"
-                        ));
-                    }
-                }
-                k.fold_model = Some(String::from(value));
-                Ok(format!("fold {value}"))
-            }
             "window" => {
                 let n: u32 = value.parse().map_err(|_| "window is a number of tokens")?;
                 if n < 1_000 {
@@ -478,57 +370,6 @@ impl Settings {
                 }
                 k.window = n;
                 Ok(format!("window {n}, folds at {}", Self::fold_point_of(&k)))
-            }
-            "rounds" => {
-                let n: usize = value
-                    .parse()
-                    .map_err(|_| "rounds is a number of tool rounds")?;
-                if !(1..=1_000).contains(&n) {
-                    return Err(String::from("rounds is between 1 and 1000"));
-                }
-                k.rounds = n;
-                Ok(format!("rounds {n} to a stretch"))
-            }
-            "budget" => {
-                let n: u32 = value.parse().map_err(|_| "budget is a number of tokens")?;
-                if n > 100_000_000 {
-                    return Err(String::from("budget is at most 100M tokens"));
-                }
-                k.budget = n;
-                Ok(if n == 0 {
-                    String::from("budget off: a stretch runs to its rounds")
-                } else {
-                    format!("budget {}, one stretch's bill", crate::tokens(n))
-                })
-            }
-            "plan" => {
-                let n: u32 = value.parse().map_err(|_| "plan is a number of tokens")?;
-                if n > 100_000_000 {
-                    return Err(String::from("plan is at most 100M tokens"));
-                }
-                k.plan = n;
-                Ok(if n == 0 {
-                    String::from("plan off: every estimate runs without a word")
-                } else {
-                    format!(
-                        "plan {}, an estimate at or under it runs at once",
-                        crate::tokens(n)
-                    )
-                })
-            }
-            "timeout" => {
-                let n: u64 = value
-                    .parse()
-                    .map_err(|_| "timeout is a number of seconds")?;
-                if n > 86_400 {
-                    return Err(String::from("timeout is at most a day"));
-                }
-                k.timeout = n;
-                Ok(if n == 0 {
-                    String::from("timeout off: a command runs until it ends")
-                } else {
-                    format!("timeout {n}s to a command")
-                })
             }
             "trigger" => {
                 let f: f64 = value
@@ -543,22 +384,8 @@ impl Settings {
                     Self::fold_point_of(&k)
                 ))
             }
-            "ceiling" => {
-                if value == "auto" {
-                    k.ceiling = None;
-                    return Ok(String::from("ceiling auto: the window's share decides"));
-                }
-                let n: u32 = value
-                    .parse()
-                    .map_err(|_| "ceiling is a number of tokens")?;
-                if n < 1_000 {
-                    return Err(String::from("ceiling is at least 1000 tokens"));
-                }
-                k.ceiling = Some(n);
-                Ok(format!("ceiling {n}, folds at {}", Self::fold_point_of(&k)))
-            }
             other => Err(format!(
-                "no setting called {other}: models, add, remove, edit, choose, model, effort, refused, window, trigger, ceiling, rounds, budget, timeout, fold"
+                "no setting called {other}: models, add, remove, edit, choose, model, effort, refused, window, trigger, keys, dialect, tests"
             )),
         }
     }
@@ -886,20 +713,7 @@ impl Settings {
         }
         lines.push(format!("window {}", k.window));
         lines.push(format!("trigger {}", k.trigger));
-        if let Some(c) = k.ceiling {
-            lines.push(format!("ceiling {c}"));
-        }
-        lines.push(format!("rounds {}", k.rounds));
-        if k.budget > 0 {
-            lines.push(format!("budget {}", k.budget));
-        }
-        if k.plan != 150_000 {
-            lines.push(format!("plan {}", k.plan));
-        }
         lines.push(format!("keys {}", k.keys.as_str()));
-        if let Some(m) = &k.fold_model {
-            lines.push(format!("fold {m}"));
-        }
         // The dialect goes first: it decides which effort rungs the lines
         // below are allowed to name, and a file read top to bottom has to
         // know that before it meets one.
