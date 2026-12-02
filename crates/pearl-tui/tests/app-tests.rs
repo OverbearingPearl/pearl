@@ -291,6 +291,30 @@ fn given_a_running_task_when_quit_is_pressed_then_the_surface_stays_and_says_why
 }
 
 #[rstest]
+fn given_a_row_held_at_a_question_when_quit_is_pressed_then_the_surface_leaves(
+    mut one_queued: App,
+) {
+    // A row that stopped is not a row in flight: nothing is being written
+    // while the human is away, and the queue keeps the row and the question
+    // for the next launch. Holding the terminal open for it kept the surface
+    // hostage to a question the human had already chosen to answer later.
+    let id = one_queued.queue.view()[0].id;
+    one_queued.queue.start(id).unwrap();
+    one_queued.queue.hold(id, "").unwrap();
+    assert_eq!(
+        one_queued.queue.get(id).unwrap().state,
+        NodeState::Paused,
+        "the row in the way is not paused"
+    );
+    one_queued.handle_key(key(KeyCode::Char('q')));
+    assert!(
+        one_queued.quit,
+        "a paused row kept the surface open: {}",
+        one_queued.notice.clone().unwrap_or_default()
+    );
+}
+
+#[rstest]
 fn given_the_rows_cancelled_by_hand_when_quit_is_pressed_then_the_surface_leaves(
     mut one_queued: App,
 ) {

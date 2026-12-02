@@ -3128,23 +3128,19 @@ impl App {
             .map(|n| n.title.clone())
     }
 
-    /// How many tasks a runner has actually taken up: working, stopped on a
-    /// question, or set aside. A placed row that no runner has touched yet is
-    /// not one of them -- quitting leaves the queue as it is, and that row is
-    /// still there to be started next time -- and a settled row -- done,
-    /// failed, cancelled -- is history, and history is not a reason to stay.
+    /// How many rows a runner is working in this instant: a row in flight,
+    /// and nothing else. A row that stopped on a question, was set aside by
+    /// the human, or settled is a row no runner is holding: quitting leaves
+    /// the queue as it stands, and a row that is not moving is still there to
+    /// be started or resumed next time. Only a call in flight would be walked
+    /// out on, and that is what the refusal is for.
     /// `q` and `C-c` read this so neither can walk out on a runner that is
     /// working.
-    fn live_tasks(&self) -> usize {
+    fn running_tasks(&self) -> usize {
         self.queue
             .view()
             .iter()
-            .filter(|n| {
-                matches!(
-                    n.state,
-                    NodeState::Running | NodeState::AwaitingInput | NodeState::Paused
-                )
-            })
+            .filter(|n| n.state == NodeState::Running)
             .count()
     }
 
@@ -3157,12 +3153,12 @@ impl App {
     /// refusal, and two copies of a sentence about the same state are two
     /// sentences that drift apart. Answers whether it refused.
     fn quit_refused(&mut self) -> bool {
-        let live = self.live_tasks();
+        let live = self.running_tasks();
         if live == 0 {
             return false;
         }
         self.notice = Some(format!(
-            "quit: {live} {} still running; c cancels the row under the cursor, and q or C-c quits once nothing is left running",
+            "quit: {live} {} still running; c cancels the row under the cursor, and q or C-c quits once nothing is running",
             if live == 1 { "task is" } else { "tasks are" }
         ));
         true
@@ -3301,7 +3297,7 @@ impl App {
         // lost -- and quitting over a runner that is still working is refused
         // too, so the row offers `q` only when the key would be taken: a row
         // that shows a quit it will turn down is a row that lies.
-        if self.hand.is_none() && self.live_tasks() == 0 {
+        if self.hand.is_none() && self.running_tasks() == 0 {
             items.extend(
                 VERBS
                     .iter()
