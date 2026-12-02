@@ -935,17 +935,16 @@ nothing on purpose. On the log this was read from, a row ran 135 rounds and
 
 The loop tells the model two kinds of thing, and the split is the rule that
 keeps the two from being patched into each other. **What is true of the row** is
-rebuilt every round from the node -- the price against what has been billed,
-that the tree has not moved, what the tree's last priced rows promised and
-spent, the ceiling on the round that crosses it -- so it cannot be folded away:
+rebuilt every round from the node -- the room left in the window, how the row
+reads, that the tree has not moved, and what the tree's last priced rows
+promised and spent -- so it cannot be folded away:
 it never enters the stream, it is drawn into the request. **What happened in
 the work** is a message, is logged, and may be projected.
 
 `crates/pearl-runner/src/facts.rs` is the only place those sentences are
 written. Before it, each sentence was written where it was needed: the price
-against the plan in its own user turn, the ceiling in another, the untouched
-tree stapled to the last tool result of the round, the question inside the
-human's turn. Every one was right alone; the set meant a fact could arrive in a
+in its own user turn, the room in another, the untouched tree stapled to the
+last tool result of the round, the question inside the human's turn. Every one was right alone; the set meant a fact could arrive in a
 tool result on one branch and not at all on another, and a policy question
 ("what does the model know about this row?") had five answers.
 
@@ -1340,42 +1339,24 @@ a price and not a safety margin: every round of the climb to it is billed again
 from the start of the conversation, so the night costs the mean of the sawtooth
 rather than its peak (ADR 37).
 
-`rounds <n>` is how many rounds of tools one stretch of a row is worth, 64 by
-default and 1 to 1000. It was a bound on the prompt when the round count was the
-only thing between a task and a full window; folding bounds the prompt now, so
-the count is about the human's patience and the bill. A row that reaches it is
-given one more round and told what the round is for -- `[the ceiling: 65 rounds
-and 2.8M billed. The next message must be the change the request names, or one
-sentence naming what blocks it -- no tool calls]` -- and a message in words is
-an answer. Only a ceiling round that asks for a tool ends the stretch, and the
-row's line says so, with the key that buys another. The order matters: a stop
-first hands the decision to the human before the model has been told what it
-was, which is how a person ends up pressing space to watch the same rounds
-again. `budget <n>` spends its ceiling the same way.
+A row is not stopped by a count, a bill, or an estimate. The loop had four of
+those -- `rounds`, `budget`, `plan`, `ceiling` -- and each one was a number a
+machine wrote about work it could not measure, paid for with a keypress the
+human made without knowing what the next round would do. The knob that remains
+is the window: `w` and `W` move it, `trigger` sets the share the history folds
+at, and the fold point is the product of the two.
 
-`plan <n>` is the largest estimate a row may take on without asking, in
-upstream tokens, 150k by default and `0` for a row that never asks. A row's
-first message is a price rather than the work: one sentence naming the change
-and a fenced plan of rounds, tokens and minutes. Under the preset the work
-starts in the next round; over it the row waits with the price on its own line
-and one key that runs it, because a question asked before the spend is one
-press and a wall after it is a person deciding what the machine should try
-next. The key is the answer, so it is written in the human's name before the
-stretch that follows -- `the plan is taken` -- and the round after it is the
-work, not a second reading of the price. The price is not an answer either: the round after it is the work, so the
-ground says to do the work, write the answer, or name what blocks it, and never
-to end on what the row is about to do. Every round after the price is told where it stands against the plan --
-`round 3 of 2 ... are past it` -- which is what makes a loop converge instead of
-being stopped: the number that says the work is over is in the round's own
-answer, not in a key the human has to press.
+`plan <n>`, `rounds <n>`, `budget <n>`, `fold <model>` and `timeout <n>` are
+gone, and the file that named them is read by a launch that ignores what it
+does not know. A price is still written -- the first message of a row is one
+sentence and a fenced plan of rounds, tokens and minutes -- because the row's
+own promise is what its later rounds and its line are read against, and the
+ledger pays for nothing: it is the row's word, not a gate. What stops a row is
+the human, and what ends it is an answer.
 
-`fold <model>` names a different model for the summary alone: writing a page of
-prose from a transcript is not what the working model is priced for. `fold auto`
-returns it to the working one. The id is asked of the endpoint in force, so a
-model listed on another house is refused where it is typed rather than as a 404
-that leaves the history unfolded. When one is named the status line says
-`fold <model>`, because a window that names one model while the log pays two
-is a window that lies about the price.
+A command still has a bound, because a shell command can run for a day:
+`COMMAND_LIMIT` is ten minutes, hard-coded, and it kills the command rather
+than the row.
 
 ### The node state machine
 
@@ -1387,12 +1368,10 @@ model context, so "do not forget" is a system guarantee. A parent finishes only
 when every child has settled or is paused waiting for the human: a child that
 spent its rounds is not work the parent is still doing (ADR 61).
 
-A row spends at most 64 rounds — a model call and the tools it asked for —
-without an answer. Then it stops where it stands in `Paused`, with the count and
-the key that buys another 64 in its own words, because the loop needs a bound
-and the human needs a bound they can pass: the work on the row up to there is
-real, and failing it would throw that away with a reason only the log could
-read.
+A row is not stopped by its round count, and a row that stops leaves a line.
+The stop that used to exist here bought one more round to say what it was for
+and then ended a row that was still working; what is left is the human's key
+and the line the row writes when it settles.
 
 ### Editing the queue: take and place
 
@@ -1509,8 +1488,7 @@ that announced them is still on the row, and saying the count again at "round
 1" was the one line a long report did not need.
 
 A tool answer also carries a line the loop adds about the round itself:
-`[round N of M]`, because a budget the model can read is something it can plan
-against rather than a wall it meets; one nudge from the third round in a row
+`[round N]`; one nudge from the third round in a row
 that each asked for a single call, whatever the tool, because the calls one
 already knows about belong in one message; and, for a file read again unchanged,
 `[unchanged since round N]` instead of the same text a second time -- only while
@@ -1650,8 +1628,11 @@ working directory had already made true -- so the rule moved into the words the
 task is born with, where pi puts its own: `Use read to examine files instead of
 cat or sed`.
 
-**Looking is a tool, not a shell command.** `read` takes `offset` and `limit`
-and returns numbered lines under a budget of 2000 lines and 64 KiB, cutting any
+**Looking is a tool, not a shell command.** `read` takes `paths` and answers
+each file under its own `== name` heading, so the ten files a change touches are
+one round instead of ten; `offset` and `limit` window each of them, and an
+answer holds 60,000 characters, naming the files that did not fit. It returns
+numbered lines under a budget of 2000 lines and 64 KiB per file, cutting any
 one line at 2000 characters; the cut says how many lines are left and the offset
 to continue from. It streams the file, so only the window is held. This is not
 only a convenience: a shell op captures a whole-workspace baseline before it
