@@ -164,7 +164,7 @@ async fn given_a_fan_out_whose_child_is_mid_command_when_the_human_presses_then_
     let spawned = runner.spawn(id, &["the slow part"]).unwrap();
 
     let began = Instant::now();
-    let _ = runner.run_children(&spawned).await;
+    let _ = runner.run_children(&spawned, id).await;
 
     assert!(
         began.elapsed() < Duration::from_secs(5),

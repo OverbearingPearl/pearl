@@ -604,7 +604,7 @@ async fn given_children_that_answered_in_their_own_logs_when_the_window_is_reope
         let (parent, _) = runner.queue.append("the big task");
         runner.queue.start(parent).unwrap();
         let spawned = runner.spawn(parent, &["part A", "part B"]).unwrap();
-        runner.run_children(&spawned).await.unwrap();
+        runner.run_children(&spawned, parent).await.unwrap();
         runner
             .log()
             .clone()

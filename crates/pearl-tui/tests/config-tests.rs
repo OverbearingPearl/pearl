@@ -62,21 +62,23 @@ fn given_a_surface_when_it_is_drawn_then_the_screen_names_what_is_in_force() {
 
 #[rstest]
 fn given_a_write_behind_you_when_undo_is_pressed_then_the_surface_asks_for_it() {
-    let mut app = App::new(Queue::new());
+    let queue = Queue::new();
+    queue.append("write the parser");
+    let mut app = App::new(queue);
     app.handle_key(key(KeyCode::Char('z')));
     assert!(app.undo_requested.is_some(), "the undo key did nothing at all");
 }
 
 #[rstest]
 fn given_an_undo_that_worked_when_it_settles_then_the_surface_says_what_went_back() {
-    let mut app = App::new(Queue::new());
+    let queue = Queue::new();
+    queue.append("write the parser");
+    let mut app = App::new(queue);
     app.handle_key(key(KeyCode::Char('z')));
-    app.settle_undo(Ok(String::from(
-        "undone op 2 (echo x > x.txt): 1 path(s) restored",
-    )));
+    app.settle_undo(Ok(String::from("taken back: 1 path(s) restored")));
     assert!(app.undo_requested.is_none());
     let screen = pearl_tui::screen(&app, 90, 24);
-    assert!(screen.contains("undone op 2"), "{screen}");
+    assert!(screen.contains("taken back"), "{screen}");
 }
 
 #[rstest]

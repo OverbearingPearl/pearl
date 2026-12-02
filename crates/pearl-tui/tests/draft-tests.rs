@@ -9,7 +9,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use pearl_core::Queue;
-use pearl_tui::{App, Mode, caret, cell_style, screen};
+use pearl_tui::{App, caret, cell_style, screen};
 use rstest::rstest;
 
 fn key(code: KeyCode) -> KeyEvent {

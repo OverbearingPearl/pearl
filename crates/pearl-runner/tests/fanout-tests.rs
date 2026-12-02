@@ -437,7 +437,7 @@ async fn given_a_child_that_changes_a_file_the_parent_changed_when_it_settles_th
     // The parent writes the file while the child works on its copy.
     std::fs::write(dir.path().join("painted.txt"), "the parent's rewrite").unwrap();
 
-    a.run_children(&spawned).await.unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
 
     assert_eq!(
         std::fs::read_to_string(dir.path().join("painted.txt")).unwrap(),
@@ -484,9 +484,12 @@ async fn given_a_suite_that_refuses_the_change_when_a_child_settles_then_nothing
         notices.contains("test the painting failed"),
         "the refusal did not name what the suite said: {notices:?}"
     );
+    // The row itself may have other writes, but the landing that was refused
+    // is not one of them: what it would have put back is not in the ledger.
+    let undone = a.take_back(parent).unwrap().unwrap_or_default();
     assert!(
-        a.take_back(parent).unwrap().is_none(),
-        "a refused landing left something to undo"
+        undone.contains("0 path(s)") || undone.contains("nothing to restore"),
+        "a refused landing left something to undo: {undone}"
     );
 }
 
@@ -587,7 +590,7 @@ async fn given_a_child_that_landed_when_it_settles_then_its_copy_is_thrown_away(
     );
     assert!(copy.join("readme.txt").exists(), "the child got no copy");
 
-    a.run_children(&spawned).await.unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
 
     // Its work landed in the trunk, so the copy is a second workspace that
     // belongs to nobody, and the shelf it stood on goes with it.
@@ -669,7 +672,7 @@ async fn given_a_fan_out_taken_away_mid_round_when_its_child_would_ask_again_the
 
     // A fan-out called off is not a failure of the fan-out: the rows already
     // say what happened, so the round it was called from carries on.
-    let settled = a.run_children(&spawned).await.unwrap();
+    let settled = a.run_children(&spawned, root).await.unwrap();
     assert_eq!(settled, 1, "the child never came back");
 
     // One request and no more. Without the check the child asked, and paid,

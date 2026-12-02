@@ -61,7 +61,7 @@ async fn given_fanned_out_parent_when_children_settle_then_parent_finishes() {
     a.queue.complete(parent, "orchestrated").unwrap();
     assert_eq!(a.queue.get(parent).unwrap().state, NodeState::Running);
     // The children run the way a fan-out runs them, and settle.
-    assert_eq!(a.run_children(&spawned).await.unwrap(), 2);
+    assert_eq!(a.run_children(&spawned, parent).await.unwrap(), 2);
     for s in &spawned {
         assert_eq!(a.queue.get(s.child).unwrap().state, NodeState::Done);
     }
@@ -79,7 +79,7 @@ async fn given_fan_out_when_children_run_then_human_focus_stays_on_parent() {
     a.queue.start(parent).unwrap();
     a.queue.focus_on(parent).unwrap();
     let spawned = a.spawn(parent, &["part A", "part B"]).unwrap();
-    a.run_children(&spawned).await.unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
     // Execution fanned out; attention did not. One focus, on the parent.
     assert_eq!(a.queue.focus(), Some(parent));
 }
@@ -94,7 +94,7 @@ async fn given_subagent_when_it_runs_then_its_log_is_separate_from_parent() {
     a.queue.start(parent).unwrap();
     let spawned = a.spawn(parent, &["child task"]).unwrap();
     let s = &spawned[0];
-    a.run_children(&spawned).await.unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
     // The child's answer is in the child's log, not the parent's.
     let child_entries = Store::open(&s.log).unwrap().read().unwrap();
     assert!(child_entries.iter().any(|e| e.content == "child answer"));
@@ -115,7 +115,7 @@ async fn given_a_child_when_it_answers_then_its_own_log_carries_what_the_round_c
     let (parent, _) = a.queue.append("the big task");
     a.queue.start(parent).unwrap();
     let spawned = a.spawn(parent, &["part A"]).unwrap();
-    a.run_children(&spawned).await.unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
 
     let own = Store::open(&spawned[0].log).unwrap().read().unwrap();
     let bills: Vec<&pearl_log::Entry> = own
@@ -173,7 +173,7 @@ async fn given_a_child_round_the_endpoint_served_from_cache_when_it_is_billed_th
     let (parent, _) = a.queue.append("the big task");
     a.queue.start(parent).unwrap();
     let spawned = a.spawn(parent, &["part A"]).unwrap();
-    a.run_children(&spawned).await.unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
 
     let cost = a.queue.get(spawned[0].child).unwrap().cost;
     assert_eq!(
@@ -236,7 +236,7 @@ async fn given_a_read_only_launch_when_a_child_tries_to_write_then_the_copy_stay
     let (parent, _) = a.queue.append("the big task");
     a.queue.start(parent).unwrap();
     let spawned = a.spawn(parent, &["part A"]).unwrap();
-    a.run_children(&spawned).await.unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
     let copy = spawned[0].workspace.clone();
     assert!(
         !copy.join("out.txt").exists(),
@@ -365,7 +365,7 @@ async fn given_a_child_that_reads_the_same_file_when_it_keeps_going_then_its_old
     let (parent, _) = a.queue.append("read the file until you know it");
     a.queue.start(parent).unwrap();
     let spawned = a.spawn(parent, &["read it"]).unwrap();
-    a.run_children(&spawned).await.unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
     assert_eq!(a.queue.get(spawned[0].child).unwrap().state, NodeState::Done);
 
     let asked = a.provider().asked.lock().unwrap();
@@ -414,7 +414,7 @@ async fn given_a_child_when_it_asks_then_it_is_told_where_it_works_and_that_it_i
     let (parent, _) = a.queue.append("read the file until you know it");
     a.queue.start(parent).unwrap();
     let spawned = a.spawn(parent, &["read it"]).unwrap();
-    a.run_children(&spawned).await.unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
 
     let asked = a.provider().asked.lock().unwrap();
     let first = asked
@@ -464,7 +464,7 @@ async fn given_a_child_when_it_is_born_then_it_is_told_which_tool_each_kind_of_w
     let (parent, _) = a.queue.append("read the file until you know it");
     a.queue.start(parent).unwrap();
     let spawned = a.spawn(parent, &["read it"]).unwrap();
-    a.run_children(&spawned).await.unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
 
     let asked = a.provider().asked.lock().unwrap();
     let first = asked

@@ -205,7 +205,7 @@ async fn given_an_edit_tool_call_when_the_human_undoes_it_then_the_file_is_as_it
         tools.ops()
     );
 
-    let undone = tools.ledger().take_back("task").unwrap();
+    let undone = tools.take_back().unwrap();
 
     assert_eq!(undone.paths, 1, "the write was not taken back");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep this");

@@ -84,7 +84,7 @@ async fn given_a_file_the_agent_created_when_the_row_is_taken_back_then_the_file
         "the write was not taken back"
     );
     assert!(
-        undone.contains("made.txt"),
+        undone.contains("1 path(s) restored"),
         "the undo did not say what it undid: {undone}"
     );
 }
@@ -123,7 +123,11 @@ async fn given_no_write_when_an_undo_is_asked_for_then_it_says_there_is_nothing(
     #[cfg(not(windows))]
     let mut a = runner(&dir, "true");
     let (row, _) = a.queue.append("do nothing");
-    assert!(a.take_back(row).unwrap().is_none());
+    let said = a.take_back(row).unwrap().expect("the row offered an undo");
+    assert!(
+        said.contains("0 path(s) restored"),
+        "a row that wrote nothing was not said to have nothing: {said}"
+    );
 }
 
 #[rstest]
