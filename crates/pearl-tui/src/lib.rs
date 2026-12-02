@@ -825,8 +825,8 @@ fn draw_read(app: &App, frame: &mut ratatui::Frame, area: Rect) {
     };
     let mut lines = vec![Line::styled(
         format!(
-            " {title}  ({}|PgUp|PgDn scroll, any other key closes)",
-            app.list_motion()
+            " {title}  ({} scroll, any other key closes)",
+            app.read_motion()
         ),
         style::strong(),
     )];

@@ -3355,6 +3355,11 @@ impl App {
             KeyCode::Char('p') if style == Keys::Emacs && ctrl => -1,
             KeyCode::Char('v') if style == Keys::Emacs && ctrl => 10,
             KeyCode::Char('v') if style == Keys::Emacs && alt => -10,
+            // The screen `f` opens is a document, so it pages the way the
+            // style pages one: a vim hand's `f`|`b` here rather than the
+            // screen closing under the key it expected to move it.
+            KeyCode::Char('f') if style == Keys::Vim && !alt && !ctrl => 10,
+            KeyCode::Char('b') if style == Keys::Vim && !alt && !ctrl => -10,
             _ => return false,
         };
         let at = self.read_at as isize + line;
@@ -3614,6 +3619,25 @@ impl App {
             Keys::Plain => "⇧⇩",
             Keys::Vim => "j|k",
             Keys::Emacs => "C-n|C-p",
+        }
+    }
+
+    /// How this style moves a screen that is one long document -- the files
+    /// `f` lists and the request `v` shows. Both halves are here rather than
+    /// in the caller, because the line beside them is one line: a header that
+    /// named a key `scroll_read` ignores would send a hand after a key that
+    /// closes the screen.
+    ///
+    /// The arrows and `PgUp`|`PgDn` answer in every style and are named only
+    /// by the one that has nothing else, for the same reason the pane rules
+    /// leave them out: a key written on the window it moves is learned where
+    /// the eye already is, and a rule that lists what every hand can press
+    /// buries what this hand presses.
+    pub fn read_motion(&self) -> &'static str {
+        match self.settings.keys() {
+            Keys::Plain => "⇧⇩|PgUp|PgDn",
+            Keys::Vim => "j|k|f|b",
+            Keys::Emacs => "C-n|C-p|C-v|M-v",
         }
     }
 

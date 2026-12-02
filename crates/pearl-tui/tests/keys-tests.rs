@@ -1212,9 +1212,46 @@ fn given_emacs_keys_when_the_read_screen_is_open_then_its_own_keys_scroll_it() {
     assert_eq!(app.read_at, 11, "C-v did not page the read screen");
     let drawn = screen(&app, 80, 20);
     assert!(
-        drawn.contains("C-n|C-p|PgUp|PgDn scroll"),
+        drawn.contains("C-n|C-p|C-v|M-v scroll"),
         "the read screen did not name its own keys:\n{drawn}"
     );
+}
+
+/// Every style's read screen names the keys that actually move it, and every
+/// key it names moves it. A hint that promised `PgUp|PgDn` to a vim hand would
+/// leave out `f`|`b`, and a hint that promised `f`|`b` to a plain hand would
+/// teach a key that closes the screen.
+#[rstest]
+#[case(Keys::Plain, "⇧⇩|PgUp|PgDn scroll", &[KeyCode::PageDown, KeyCode::PageUp])]
+#[case(Keys::Vim, "j|k|f|b scroll", &[KeyCode::Char('f'), KeyCode::Char('b')])]
+fn given_a_style_when_the_read_screen_is_open_then_the_hint_names_its_paging_keys(
+    #[case] style: Keys,
+    #[case] hint: &str,
+    #[case] paging: &[KeyCode],
+) {
+    // The screen is set up rather than reached by a key: `f` only asks the
+    // surface for the files and the caller answers with the words, and under
+    // vim `f` is the queue's page key before it is anything else. What this
+    // story is about is the line drawn at the top, not the way in.
+    let mut app = reading_app(style);
+    app.read = true;
+    app.read_text = Some((0..200).map(|i| format!("line {i}\n")).collect());
+    let drawn = screen(&app, 80, 20);
+    assert!(
+        drawn.contains(hint),
+        "the read screen did not name {hint:?} in {style:?}:\n{drawn}"
+    );
+    // Named keys must move: a hint is a promise, and one that closes the
+    // screen instead of paging it is worse than no hint at all.
+    let mut app = reading_app(style);
+    app.read = true;
+    app.read_text = Some((0..200).map(|i| format!("line {i}\n")).collect());
+    for code in paging {
+        let before = app.read_at;
+        app.handle_key(key(*code));
+        assert!(app.read, "{code:?} closed the read screen in {style:?}");
+        assert_ne!(app.read_at, before, "{code:?} did not page in {style:?}");
+    }
 }
 
 // The usage report names the keys a hand never pressed, so it has to know every
