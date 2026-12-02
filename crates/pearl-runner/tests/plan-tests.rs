@@ -9,7 +9,9 @@
 
 use pearl_core::{NodeState, Queue, Settings};
 use pearl_log::Store;
-use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
+use pearl_provider::{
+    Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall, Usage,
+};
 use pearl_runner::{Policy, Runner};
 use rstest::rstest;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -50,7 +52,14 @@ impl Provider for Script {
         self.asked.lock().unwrap().push(request);
         let n = self.round.fetch_add(1, Ordering::SeqCst);
         match self.steps.get(n) {
-            Some(Step::Say(text)) => Ok(Completion::text(*text, "mock")),
+            Some(Step::Say(text)) => Ok(Completion {
+                usage: Usage {
+                    prompt_tokens: 6_000,
+                    completion_tokens: 60,
+                    cached_tokens: 0,
+                },
+                ..Completion::text(*text, "mock")
+            }),
             Some(Step::Call(calls)) => {
                 let tool_calls = calls
                     .iter()
@@ -69,7 +78,11 @@ impl Provider for Script {
                     reasoning: None,
                     model: "mock".into(),
                     tool_calls,
-                    usage: Default::default(),
+                    usage: Usage {
+                        prompt_tokens: 6_000,
+                        completion_tokens: 60,
+                        cached_tokens: 0,
+                    },
                 })
             }
             None => Ok(Completion::text("answered", "mock")),
@@ -223,5 +236,45 @@ async fn given_a_row_that_ran_past_its_own_price_when_the_next_round_is_asked_th
     assert!(
         past.contains("are past it") && past.contains("The next message is the change"),
         "a row past its own price was not told to converge: {past}"
+    );
+}
+
+// A price is a number a model can be told, and a number it can read is a
+// number it can be calibrated by. Its own promises are not enough: what makes
+// the next estimate better is the bill the last ones earned, in this tree. The
+// line costs about forty tokens and cannot be argued with.
+#[rstest]
+#[tokio::test]
+async fn given_two_rows_that_promised_and_spent_when_a_third_is_priced_then_its_first_request_carries_their_bills()
+ {
+    let dir = TempDir::new().unwrap();
+    let script = Script::new(vec![
+        Step::Say(SMALL),
+        Step::Say("first done"),
+        Step::Say(SMALL),
+        Step::Say("second done"),
+        Step::Say(SMALL),
+        Step::Say("third done"),
+    ]);
+    let asked = script.asked.clone();
+    let mut a = setup(&dir, script, None);
+    a.queue.append("the first row");
+    a.queue.append("the second row");
+    a.queue.append("the third row");
+    a.run().await.unwrap();
+
+    // A row in a line reads the log of the rows above it, so the third row's
+    // request carries the other two as well -- the ledger is what it carries
+    // that they cannot: their price against their bill.
+    let asked = asked.lock().unwrap();
+    let first_of_the_third = said(asked.last().unwrap());
+    assert!(first_of_the_third.contains("the third row"));
+    assert!(
+        first_of_the_third.contains("[the last 2 rows on this tree, promised -> spent:"),
+        "the third row priced without the bills of the two before it: {first_of_the_third}"
+    );
+    assert!(
+        first_of_the_third.contains("~2r/20.0k -> 2r/12.0k"),
+        "the bills of the two rows before it are not on the line: {first_of_the_third}"
     );
 }

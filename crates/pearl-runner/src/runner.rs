@@ -6,6 +6,7 @@
 //! every result, so a file edit is revertible from the log. The model is
 //! chosen per request; the queue is the subject the loop serves.
 
+use crate::facts;
 use crate::spawn::{Spawned, SubagentPool, child_copy, child_log, read_base};
 use crate::summary::ModelSummary;
 use crate::tools::ToolRegistry;
@@ -35,85 +36,6 @@ fn wants_ask(c: &pearl_provider::Completion) -> bool {
 
 fn wants_fanout(c: &pearl_provider::Completion) -> bool {
     c.tool_calls.iter().any(|t| t.function.name == FANOUT)
-}
-
-/// What a row is told when its rounds run out. It says what happened, how
-/// much was spent, and the key that buys another stretch: a bound the human
-/// can neither see nor pass is a wall, and the work on the row up to here is
-/// real. The number is the one the human set, not one the loop chose.
-/// What a row is told when a stretch has run past its ceiling: the round is
-/// bought, and what it can be spent on is words.
-///
-/// The stop that follows is the harness's, not a question for the human: a
-/// model that asks for another tool after this line has been told what the
-/// round is for, and the row says so on its line rather than in a prompt.
-fn at_the_ceiling(rounds: usize, paid: u32) -> String {
-    format!(
-        "[the ceiling: {rounds} rounds and {} billed. The next message must be the change the \
-         request names, or one sentence naming what blocks it -- no tool calls, because a round \
-         that asks for one ends this stretch]",
-        pearl_core::tokens(paid),
-    )
-}
-
-/// What a row's line says when the ceiling round asked for tools instead of
-/// answering. The same shape as the notes beside it: what happened, what it
-/// cost, and what the human's next key buys.
-fn out_of_ceiling(rounds: usize, paid: u32, ceiling: usize, budget: u32) -> String {
-    let bill = if budget > 0 {
-        format!(", {} of the stretch's budget of {}", pearl_core::tokens(paid), pearl_core::tokens(budget))
-    } else {
-        String::new()
-    };
-    format!(
-        "stopped: {rounds} rounds of tools against a ceiling of {ceiling}{bill} -- the round \
-         before was asked for the change, and asked for tools instead; space gives it another \
-         {ceiling}"
-    )
-}
-
-/// What a row reads when its estimate is over the preset and it is waiting
-/// for one key: the price, and nothing else the human has to work out.
-fn priced(plan: pearl_core::Plan) -> String {
-    format!("this looks like {plan} -- space runs it")
-}
-
-/// What a row reads after it has said its price: the estimate is taken, and
-/// the next round is the work it names rather than another estimate.
-fn plan_taken(plan: Option<pearl_core::Plan>) -> String {
-    match plan {
-        Some(plan) => format!(
-            "[the plan is taken: {plan}. Now the work it names, and stop at the change it promised]"
-        ),
-        None => String::from(
-            "[the plan is taken. Now the work it names, and stop at the change it promised]",
-        ),
-    }
-}
-
-/// How far the plan has run, said to the row every round.
-///
-/// This is the whole of the convergence pressure: a number the model can read,
-/// against the number it promised, at the moment it is deciding what to do
-/// next. A wall would say the same thing once, to the human, after the money
-/// is spent -- and the press it asks for buys another stretch of the same
-/// wandering. Past the plan the sentence stops being advice: the next message
-/// is the change, or the reason there is none.
-fn progress(plan: pearl_core::Plan, round: usize, paid: u32) -> String {
-    if round as u32 > plan.rounds || paid > plan.tokens {
-        format!(
-            "[plan: {plan}; round {round} and {} billed are past it. The next message is the \
-             change it names and what proves it, or one sentence naming what blocks it]",
-            pearl_core::tokens(paid)
-        )
-    } else {
-        format!(
-            "[plan: {plan}; round {round} of {}, {} billed so far. Converge: the change it \
-             names, and then stop]",
-            plan.rounds,
-            pearl_core::tokens(paid)
-        )
-    }
 }
 
 /// The clock the report reads by: local time, to the minute. A queue has no
@@ -1345,16 +1267,6 @@ impl<P: Provider + Sync> Runner<P> {
                 )?;
                 return Ok(Some(id));
             }
-            // What the row said its work would cost, against what it has
-            // spent: a number it can read every round is what lets a loop
-            // converge on its own. The alternative -- a wall that stops the
-            // row and asks the human -- spends their attention instead of the
-            // model's rounds, and the press it asks for buys another stretch
-            // of the same wandering.
-            if let Some(plan) = self.queue.plan(id) {
-                let paid = self.queue.get(id).map(|n| n.cost.up).unwrap_or(0);
-                messages.push(ChatMessage::new(Role::User, progress(plan, rounds, paid)));
-            }
             // What the human said while the last round was running lands here,
             // at the boundary between rounds and never mid-token: the round is
             // over, so a correction reaches the model before the next request
@@ -1384,6 +1296,7 @@ impl<P: Provider + Sync> Runner<P> {
                 .map(|n| n.cost.up.saturating_sub(spend_at))
                 .unwrap_or(0);
             let ceiling = self.settings.rounds();
+            let mut at_ceiling = false;
             if rounds > ceiling || (budget > 0 && paid >= budget) {
                 // A ceiling is a last resort, so it is spent on a question
                 // before it is spent on a stop: the round that crosses it is
@@ -1397,12 +1310,32 @@ impl<P: Provider + Sync> Runner<P> {
                     // on now, and it has not run: the count the line says is
                     // the rounds that did.
                     self.queue
-                        .note(id, out_of_ceiling(rounds.saturating_sub(1), paid, ceiling, budget))?;
+                        .note(id, facts::out_of_ceiling(rounds.saturating_sub(1), paid, ceiling, budget))?;
                     self.queue.hold(id, "")?;
                     return Ok(Some(id));
                 }
                 told_ceiling = true;
-                messages.push(ChatMessage::new(Role::User, at_the_ceiling(rounds, paid)));
+                at_ceiling = true;
+            }
+            // Everything true of the row, in one message, rebuilt every round:
+            // the price against what it has spent, whether the tree has moved,
+            // what this tree's last priced rows promised and spent, and the
+            // ceiling on the round that crossed it. One place writes these
+            // words, so a fact cannot arrive in a tool result on one branch and
+            // not at all on another -- and a fact rebuilt from the row cannot
+            // be folded away, because it is never stored in the stream.
+            let facts = facts::row(&facts::Row {
+                plan: self.queue.plan(id),
+                round: rounds,
+                paid: self.queue.get(id).map(|n| n.cost.up).unwrap_or(0),
+                ceiling,
+                budget,
+                at_ceiling,
+                changed: stirred,
+                ledger: &self.queue.priced(5),
+            });
+            if !facts.is_empty() {
+                messages.push(ChatMessage::new(Role::User, facts));
             }
             // The clock starts before the fold and before any retry, because
             // it is the human's wait that the line reports, not the length of
@@ -1795,18 +1728,6 @@ impl<P: Provider + Sync> Runner<P> {
                                 "\n[round {rounds} of {}]",
                                 self.settings.rounds()
                             ));
-                            // A row that has run rounds and left the tree as
-                            // it found it is told so, once per round it stays
-                            // that way: the loop cannot read an answer and
-                            // tell a finished job from a cheerful one, so the
-                            // fact rides the round in which the model is
-                            // deciding what to do next.
-                            if !stirred && !worked {
-                                said.push_str(
-                                    "\n[nothing in the tree has changed yet: what the request \
-                                     asked for is not on disk]",
-                                );
-                            }
                             messages.push(ChatMessage::tool_result(call.id.clone(), said));
                         }
                         // The round's line is one round-trip: the model's wait
@@ -1845,7 +1766,7 @@ impl<P: Provider + Sync> Runner<P> {
                     let preset = self.settings.plan();
                     self.queue.plan_the_row(id, plan)?;
                     if preset > 0 && plan.tokens > preset {
-                        self.queue.note(id, priced(plan))?;
+                        self.queue.note(id, facts::priced(plan))?;
                         self.queue.hold(id, "")?;
                         return Ok(Some(id));
                     }
@@ -1860,7 +1781,7 @@ impl<P: Provider + Sync> Runner<P> {
                 messages.push(ChatMessage::new(Role::Assistant, completion.content.clone()));
                 messages.push(ChatMessage::new(
                     Role::User,
-                    plan_taken(pearl_core::Plan::parse(&completion.content)),
+                    facts::plan_taken(pearl_core::Plan::parse(&completion.content)),
                 ));
                 continue;
             }

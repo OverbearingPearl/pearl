@@ -64,6 +64,11 @@ pub struct Queue {
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct Tree {
     nodes: HashMap<TaskId, TaskNode>,
+    /// The last serial handed out. A row's place in this tree's order, which
+    /// is what makes "the last few priced rows" a sentence instead of a
+    /// shuffle through a hash map.
+    #[serde(default)]
+    serial: u64,
     roots: Vec<TaskId>,
     focus: Option<TaskId>,
     /// Narrow-to-subtree: `None` shows the top level, `Some(id)` shows that
@@ -99,6 +104,29 @@ impl Queue {
     /// handing every later caller an error they cannot act on.
     fn tree(&self) -> MutexGuard<'_, Tree> {
         self.tree.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What this tree's finished rows promised and what they spent, the last
+    /// `last` of them, oldest first.
+    ///
+    /// The rows the model can learn from are the ones already priced: a
+    /// promise and its bill are the only place a calibration lives, and a
+    /// loop that reads its predecessors' misses prices the next row better
+    /// than one told to grade itself.
+    pub fn priced(&self, last: usize) -> Vec<(crate::Plan, crate::Cost)> {
+        let tree = self.tree();
+        let mut rows: Vec<(u64, crate::Plan, crate::Cost)> = tree
+            .nodes
+            .values()
+            .filter(|n| n.state == NodeState::Done && n.cost.rounds > 0)
+            .filter_map(|n| n.plan.map(|plan| (n.serial, plan, n.cost)))
+            .collect();
+        rows.sort_by_key(|(serial, _, _)| *serial);
+        let from = rows.len().saturating_sub(last);
+        rows[from..]
+            .iter()
+            .map(|(_, plan, cost)| (*plan, *cost))
+            .collect()
     }
 
     /// A snapshot of one node. A copy, not a borrow: the surface reads it while
@@ -740,6 +768,7 @@ impl Tree {
                         self.open_host(parent)?;
                         let mut node = TaskNode::with_form(id, Some(parent), title.clone(), form);
                         node.parent = Some(parent);
+                        node.serial = self.stamped();
                         self.nodes.insert(id, node);
                         let first = matches!(position, Position::IntoFirst(_));
                         let children = &mut self.node_mut(parent)?.children;
@@ -768,6 +797,7 @@ impl Tree {
                         let focus = self.focus;
                         let mut node = TaskNode::with_form(id, level, title.clone(), form);
                         node.parent = level;
+                        node.serial = self.stamped();
                         self.nodes.insert(id, node);
                         let side = self.side(level)?;
                         match position {
@@ -1055,6 +1085,12 @@ impl Tree {
         let changed = self.node_mut(id)?;
         changed.title = title.clone();
         Ok(vec![Event::Appended { id, title }])
+    }
+
+    /// The next place in this tree's order.
+    fn stamped(&mut self) -> u64 {
+        self.serial += 1;
+        self.serial
     }
 
     fn put_back(&mut self, id: TaskId) -> Result<Vec<Event>> {

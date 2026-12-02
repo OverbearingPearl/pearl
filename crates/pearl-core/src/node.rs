@@ -129,6 +129,11 @@ pub struct Report {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskNode {
     pub id: TaskId,
+    /// The order the row was placed in, on this tree only: the ledger the
+    /// model reads quotes the last few priced rows, and a hash map has no
+    /// last. Old snapshots carry none, and sort before every new row.
+    #[serde(default)]
+    pub serial: u64,
     pub parent: Option<TaskId>,
     /// What this node is: a task with work of its own, or a topic that holds
     /// work and runs none of it.
@@ -218,6 +223,7 @@ impl TaskNode {
     ) -> Self {
         Self {
             id,
+            serial: 0,
             parent,
             form,
             title: title.into(),

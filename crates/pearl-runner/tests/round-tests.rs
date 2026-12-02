@@ -78,6 +78,18 @@ fn answers(request: &CompletionRequest) -> Vec<String> {
         .collect()
 }
 
+/// The facts a round begins with: the loop's own words about the row, which
+/// are rebuilt every round rather than stapled to a tool result.
+fn facts(request: &CompletionRequest) -> String {
+    request
+        .messages
+        .iter()
+        .filter(|m| m.role == pearl_provider::Role::User && m.content.starts_with("[the tree has"))
+        .map(|m| m.content.clone())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn setup(dir: &TempDir, plan: Plan) -> Runner<Plan> {
     std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
     std::fs::write(dir.path().join("b.txt"), "bravo\n").unwrap();
@@ -563,9 +575,9 @@ async fn given_a_row_that_read_and_then_answered_when_the_tree_is_untouched_then
     a.run().await.unwrap();
 
     let asked = asked.lock().unwrap();
-    let last = answers(&asked[2]).pop().expect("a tool answer");
+    let last = facts(&asked[2]);
     assert!(
-        last.contains("[nothing in the tree has changed yet: what the request asked for is not on disk]"),
+        last.contains("[the tree has not changed since this row began: what the request asked for is not on disk]"),
         "the round that read twice said nothing about the untouched tree: {last}"
     );
     let row = a.queue.get(id).unwrap();

@@ -900,13 +900,38 @@ number. The report draws it above the answer -- `nothing in the tree changed`,
 `one path changed`, `3 paths changed` -- because `Done` is a state and the count
 is what a person can check against the answer.
 
-The same fact rides every round's own answer while it is still true:
-`[nothing in the tree has changed yet: what the request asked for is not on
-disk]`. The loop does not refuse the answer that follows, since it cannot read
-words and tell a finished job from a cheerful one, and a row that only had to
-read changed nothing on purpose. On the log this was read from, a row ran 135
-rounds and 2.8M tokens with the file it was asked about untouched, and the
-screen said `Done`.
+While the number is still zero the round is told so in its own words, in the
+row's facts (`### A row's facts are rebuilt, not folded` below). The loop does
+not refuse the answer that follows, since it cannot read words and tell a
+finished job from a cheerful one, and a row that only had to read changed
+nothing on purpose. On the log this was read from, a row ran 135 rounds and
+2.8M tokens with the file it was asked about untouched, and the screen said
+`Done`.
+
+### A row's facts are rebuilt, not folded
+
+The loop tells the model two kinds of thing, and the split is the rule that
+keeps the two from being patched into each other. **What is true of the row** is
+rebuilt every round from the node -- the price against what has been billed,
+that the tree has not moved, what the tree's last priced rows promised and
+spent, the ceiling on the round that crosses it -- so it cannot be folded away:
+it never enters the stream, it is drawn into the request. **What happened in
+the work** is a message, is logged, and may be projected.
+
+`crates/pearl-runner/src/facts.rs` is the only place those sentences are
+written. Before it, each sentence was written where it was needed: the price
+against the plan in its own user turn, the ceiling in another, the untouched
+tree stapled to the last tool result of the round, the question inside the
+human's turn. Every one was right alone; the set meant a fact could arrive in a
+tool result on one branch and not at all on another, and a policy question
+("what does the model know about this row?") had five answers.
+
+The ledger is the calibration: `[the last 5 rows on this tree, promised ->
+spent: ~2r/20.0k -> 3r/18.4k, …]`, about forty tokens, built from the rows
+already finished (`Queue::priced`). A model cannot be taught to price its work
+by grading itself -- an in-row self-audit round, once tried, replaced a real
+answer with "noted" -- but it can read what its predecessors promised and what
+they were billed, and that is a number it has no way to argue with.
 
 ### A finished row is a line
 

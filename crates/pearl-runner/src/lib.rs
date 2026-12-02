@@ -4,6 +4,7 @@
 //! to the model and writes the answer into the log. Steering lands at the
 //! round boundary, and nothing is forgotten because the queue outlives context.
 
+pub mod facts;
 pub mod ground;
 pub mod runner;
 pub mod spawn;
