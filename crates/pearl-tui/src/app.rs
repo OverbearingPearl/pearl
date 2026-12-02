@@ -1259,14 +1259,33 @@ impl App {
                 NodeState::Done | NodeState::Failed | NodeState::Cancelled
             )
         };
-        // A row that still has work in it, in the sense the cursor cares
-        // about: work not yet over, inside a place that holds some. An empty
-        // topic is a row that stands for nothing and will never settle on its
-        // own, so handing the cursor to it hands it to a row nothing will
-        // move again -- and the human has to walk off it by hand.
-        let alive = |n: &pearl_core::TaskNode| {
-            !settled(n.state) && !(n.form == Form::Topic && n.children.is_empty())
-        };
+        // The first row at or below `id` the cursor may stand on: work not
+        // yet over, and not paused. Held is the pause made plain -- the
+        // scheduler skips it, so a cursor parked on it waits for a key
+        // nobody presses. An empty topic is the same failure, and so is a
+        // topic whose parts have all stopped.
+        //
+        // A topic names a line of work and runs none of it. Standing on one
+        // reads an empty page, and it leaves the cursor behind when a part
+        // settles: a topic's own state turns once, when its last part is
+        // done, so the parts finishing under a parked cursor move nothing.
+        // What the cursor wants is the first row inside it that does move --
+        // the work that continues, not the place it is filed under.
+        fn first_movable(queue: &Queue, id: TaskId) -> Option<TaskId> {
+            let node = queue.get(id)?;
+            let over = matches!(
+                node.state,
+                NodeState::Done | NodeState::Failed | NodeState::Cancelled
+            );
+            if over || node.held {
+                return None;
+            }
+            if node.form == Form::Topic {
+                return node.children.iter().find_map(|c| first_movable(queue, *c));
+            }
+            Some(id)
+        }
+        let alive = |n: &pearl_core::TaskNode| first_movable(&self.queue, n.id);
         match self
             .queue
             .focus()
@@ -1285,8 +1304,8 @@ impl App {
                     // the cursor stays on it -- or a row that stopped without
                     // one, a cancel, which leaves nothing to read and work
                     // still waiting a screen up.
-                    let below = view[at + 1..].iter().find(|n| alive(n)).map(|n| n.id);
-                    let above = || view[..at].iter().rev().find(|n| alive(n)).map(|n| n.id);
+                    let below = view[at + 1..].iter().find_map(alive);
+                    let above = || view[..at].iter().rev().find_map(alive);
                     let next = below.or_else(|| {
                         if view[at].state == NodeState::Done {
                             None
@@ -1307,8 +1326,9 @@ impl App {
             // is. A level with no rows leaves it as it is: there is nothing to
             // stand on, and the next key that adds a row puts the cursor on it.
             None => {
-                if let Some(next) = view.iter().find(|n| alive(n)).or_else(|| view.first()) {
-                    let _ = self.queue.focus_on(next.id);
+                let first = view.first().map(|n| n.id);
+                if let Some(next) = view.iter().find_map(alive).or(first) {
+                    let _ = self.queue.focus_on(next);
                 }
             }
         }

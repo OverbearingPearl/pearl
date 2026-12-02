@@ -1380,3 +1380,55 @@ fn given_a_style_when_the_help_is_read_then_the_moves_row_is_spelled_the_way_tha
         row.zh
     );
 }
+
+#[rstest]
+fn given_a_task_when_it_settles_above_a_topic_then_the_cursor_stands_on_the_topic_s_first_part() {
+    // A topic in the way is a place, not work: it names a line and runs none
+    // of it, so a cursor left on it reads an empty page -- and the parts
+    // finishing under it move nothing, because a topic's own state turns once,
+    // when its last part is done. The row that continues is the first part
+    // inside it.
+    let queue = Queue::new();
+    let (first, _) = queue.append("first");
+    let (line, _) = queue.append("a line of work");
+    queue.promote(line).unwrap();
+    let (part, _) = queue.add_child(line, "part one").unwrap();
+    let mut app = App::new(queue);
+    app.queue.focus_on(first).unwrap();
+    app.follow();
+    app.queue.start(first).unwrap();
+    app.follow();
+    app.queue.complete(first, "an answer").unwrap();
+    app.follow();
+    assert_eq!(
+        app.queue.focus(),
+        Some(part),
+        "the cursor stood on the topic rather than the work inside it"
+    );
+}
+
+#[rstest]
+fn given_a_held_part_when_the_cursor_carries_then_it_does_not_stop_on_the_pause() {
+    // Held is the pause made plain: the scheduler skips the row, so a cursor
+    // parked on it waits for a key nobody presses. The first row inside the
+    // topic that can still move is the one after it.
+    let queue = Queue::new();
+    let (first, _) = queue.append("first");
+    let (line, _) = queue.append("a line of work");
+    queue.promote(line).unwrap();
+    let (stopped, _) = queue.add_child(line, "stopped part").unwrap();
+    queue.hold(stopped, "waiting on me").unwrap();
+    let (goon, _) = queue.add_child(line, "the part after").unwrap();
+    let mut app = App::new(queue);
+    app.queue.focus_on(first).unwrap();
+    app.follow();
+    app.queue.start(first).unwrap();
+    app.follow();
+    app.queue.complete(first, "an answer").unwrap();
+    app.follow();
+    assert_eq!(
+        app.queue.focus(),
+        Some(goon),
+        "the cursor stopped on a held part"
+    );
+}
