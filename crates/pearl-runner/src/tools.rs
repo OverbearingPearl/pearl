@@ -229,8 +229,8 @@ impl ToolRegistry {
             ),
             ToolSpec::new(
                 "search",
-                "Find lines containing text across the workspace, as path:line:text. Cheaper than a shell command, which pays for a workspace baseline. `text` is literal (a leading ^ means the line starts with it), `path` narrows the search to one directory or file, named relative to the workspace root, `ignore_case` folds case. Use this to find where something is, then read that range.",
-                json!({"type":"object","properties":{"text":{"type":"string"},"path":{"type":"string"},"ignore_case":{"type":"boolean"}},"required":["text"]}),
+                "Find lines containing text across the workspace, as path:line:text. Cheaper than a shell command, which pays for a workspace baseline. `text` is literal (a leading ^ means the line starts with it), `path` narrows the search to one directory or file, named relative to the workspace root, `glob` narrows to file names and takes one pattern (`*.rs`), `ignore_case` folds case. Use this to find where something is, then read that range. A recursive `grep` in the shell answers the same question and also reads the build output and the virtualenvs the tree ignores, which in a Rust repository is tens of gigabytes.",
+                json!({"type":"object","properties":{"text":{"type":"string"},"path":{"type":"string"},"glob":{"type":"string"},"ignore_case":{"type":"boolean"}},"required":["text"]}),
             ),
         ];
         if self.policy != Policy::ReadOnly {

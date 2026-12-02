@@ -84,8 +84,10 @@ fn place(root: &Path, policy: Policy) -> String {
          Commands already run in that root: a cd prefix is never needed.\n\n\
          Reading a file and finding text belong to read and search: they skip the \
          workspace baseline every shell command pays, and a read of an unchanged file \
-         answers in one line the second time. Writing a file belongs to write, not a \
-         shell redirect.",
+         answers in one line the second time. They also skip what git ignores, and a \
+         recursive grep in the shell reads all of it -- build output, virtualenvs, \
+         model weights, tens of gigabytes a row spends minutes on and gets one page \
+         back. Writing a file belongs to write, not a shell redirect.",
         root.display()
     )
 }

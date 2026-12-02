@@ -38,7 +38,7 @@ fn given_an_ignored_file_when_the_human_includes_it_then_search_finds_it_and_the
     let mut app = App::new(Queue::new()).with_scope(scope.clone());
 
     // The git-ignored file is not part of discovery until a person says so.
-    let before = search::lines_with_scope(root, None, "needle", false, &scope).unwrap();
+    let before = search::lines_with_scope(root, None, "needle", false, None, &scope).unwrap();
     assert_eq!(before.hits.len(), 1, "the ignored file was found: {before:?}");
     assert!(
         before.hits[0].contains("public.txt"),
@@ -62,7 +62,7 @@ fn given_an_ignored_file_when_the_human_includes_it_then_search_finds_it_and_the
         "the exception was not on the header: {first}"
     );
 
-    let after = search::lines_with_scope(root, None, "needle", false, &scope).unwrap();
+    let after = search::lines_with_scope(root, None, "needle", false, None, &scope).unwrap();
     assert_eq!(after.hits.len(), 2, "the included file stayed hidden: {after:?}");
     assert!(
         after.hits.iter().any(|h| h.contains("secret.txt")),

@@ -176,16 +176,22 @@ impl Tool for SearchTool<'_> {
             .get("ignore_case")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let names = args.get("glob").and_then(Value::as_str).map(str::to_string);
         let found = search::lines_with_scope(
             self.workspace.root(),
             within.as_deref(),
             &pattern,
             ignore_case,
+            names.as_deref(),
             &self.scope,
         )?;
         if found.total == 0 {
+            let among = match &names {
+                Some(glob) => format!(" in files named {glob:?}"),
+                None => String::new(),
+            };
             return Ok(ToolOutput::ok(format!(
-                "no lines contain {pattern:?} ({} files searched)",
+                "no lines contain {pattern:?}{among} ({} files searched)",
                 found.files
             )));
         }

@@ -73,7 +73,46 @@ pub fn lines(
     pattern: &str,
     ignore_case: bool,
 ) -> Result<Found, ToolError> {
-    lines_with_scope(root, within, pattern, ignore_case, &Scope::new(root))
+    lines_with_scope(root, within, pattern, ignore_case, None, &Scope::new(root))
+}
+
+/// Whether a file's name answers to a narrowing like `*.rs`.
+///
+/// This is the shell's `--include`, and it is here because a shell grep was
+/// reached for to get it: the log this tool was written from has a command
+/// asking for "melpa" in five kinds of file, and it read a build directory
+/// of thirty-three gigabytes to answer. The narrowing is the part that made
+/// the shell look necessary, so the search took it.
+fn named(path: &Path, glob: &str) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let (glob, name) = (glob.as_bytes(), name.as_bytes());
+    let (mut g, mut n) = (0usize, 0usize);
+    // The last star seen, and where the name had got to when it was passed:
+    // the two marks that let one star stand for several runs without a
+    // recursive matcher for a pattern this small.
+    let (mut star, mut mark) = (usize::MAX, 0usize);
+    while n < name.len() {
+        if g < glob.len() && (glob[g] == b'?' || glob[g] == name[n]) {
+            g += 1;
+            n += 1;
+        } else if g < glob.len() && glob[g] == b'*' {
+            star = g;
+            mark = n;
+            g += 1;
+        } else if star != usize::MAX {
+            g = star + 1;
+            mark += 1;
+            n = mark;
+        } else {
+            return false;
+        }
+    }
+    while g < glob.len() && glob[g] == b'*' {
+        g += 1;
+    }
+    g == glob.len()
 }
 
 /// Find lines under one scope. The scope is the same handle the surface
@@ -83,6 +122,7 @@ pub fn lines_with_scope(
     within: Option<&str>,
     pattern: &str,
     ignore_case: bool,
+    names: Option<&str>,
     scope: &Scope,
 ) -> Result<Found, ToolError> {
     let (anchored, text) = reading(pattern)?;
@@ -110,6 +150,9 @@ pub fn lines_with_scope(
             // A file rather than a directory is a search of one file, which is
             // what `grep pattern file` was asking for.
             if dir.is_file() {
+                if names.is_some_and(|glob| !named(&dir, glob)) {
+                    continue;
+                }
                 read_one(
                     root,
                     &dir,
@@ -133,6 +176,9 @@ pub fn lines_with_scope(
                 continue;
             }
             if scope.hidden(rel) {
+                continue;
+            }
+            if names.is_some_and(|glob| !named(&path, glob)) {
                 continue;
             }
             read_one(
