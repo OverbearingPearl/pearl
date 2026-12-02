@@ -44,6 +44,13 @@ pub struct WinChild {
     pid: u32,
 }
 
+// A handle is a number the kernel owns, not a pointer into this process's
+// memory: the two here are used only through Win32 calls, and this struct owns
+// them outright, so the child may be moved to the thread that waits on it. A
+// `*mut c_void` is not `Send` by default, and without this the surface cannot
+// spawn a runner at all on Windows -- the tests that did compiled nowhere else.
+unsafe impl Send for WinChild {}
+
 impl WinChild {
     pub fn id(&self) -> u32 {
         self.pid

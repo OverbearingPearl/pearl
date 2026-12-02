@@ -196,3 +196,13 @@ async fn given_a_provider_that_fails_once_when_served_then_the_node_fails_and_th
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     drop(serving);
 }
+
+// The surface hangs a runner on a worker thread, so a runner must be `Send` on
+// every platform. On Windows the confined child holds two raw handles, and a
+// `*mut c_void` is not `Send` by default: this says so at compile time here
+// rather than in the windows-latest job three minutes in.
+#[test]
+fn a_runner_can_be_sent_to_the_thread_that_serves_it() {
+    fn send<T: Send>() {}
+    send::<Runner<Talker>>();
+}
