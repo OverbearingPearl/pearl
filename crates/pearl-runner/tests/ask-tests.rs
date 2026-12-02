@@ -6,9 +6,9 @@
 use std::sync::{Arc, Mutex};
 
 use pearl_core::{NodeState, Queue, TaskId};
-use pearl_log::{Budget, Role, Store};
+use pearl_log::{Role, Store};
 use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
-use pearl_runner::{FoldPolicy, Runner};
+use pearl_runner::Runner;
 use rstest::rstest;
 use tempfile::TempDir;
 
@@ -334,13 +334,6 @@ async fn given_a_row_that_answered_a_question_when_its_history_folds_then_the_re
         store,
         "mock",
     )
-    .with_fold(FoldPolicy {
-        budget: Budget {
-            keep_recent: 3,
-            tail_tokens: 200,
-            min_fold_tokens: 100,
-        },
-    })
     .with_settings({
         let mut settings = pearl_core::Settings::new("mock");
         settings.apply("window 1000").unwrap();

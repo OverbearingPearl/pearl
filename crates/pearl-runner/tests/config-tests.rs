@@ -88,7 +88,7 @@ async fn given_a_shared_settings_when_the_effort_is_raised_then_the_next_request
 
 #[rstest]
 #[tokio::test]
-async fn given_a_long_history_when_the_window_is_lowered_then_the_next_task_folds() {
+async fn given_a_long_history_when_the_window_is_lowered_then_the_next_task_is_told_the_room_is_small() {
     let dir = TempDir::new().unwrap();
     let settings = Settings::new("m");
     let mut store = Store::open(dir.path().join("s.jsonl")).unwrap();
@@ -115,16 +115,24 @@ async fn given_a_long_history_when_the_window_is_lowered_then_the_next_task_fold
     a.run().await.unwrap();
 
     let seen = seen.lock().unwrap();
-    assert!(
-        seen.len() > before + 1,
-        "lowering the window folded nothing"
+    assert_eq!(
+        seen.len(),
+        before + 1,
+        "a smaller window folded the history without the row writing a page"
     );
     let last = seen.last().unwrap();
+    // The room is the row's to see: a window lowered under a history that is
+    // already longer than it puts the share at its highest, and the words that
+    // follow are the ask for the page.
+    let room = last
+        .messages
+        .iter()
+        .find(|m| m.content.starts_with("[the room:"))
+        .map(|m| m.content.clone())
+        .unwrap_or_default();
     assert!(
-        last.messages
-            .iter()
-            .any(|m| m.content.contains("THE SUMMARY")),
-        "the request after the fold carried no summary"
+        room.contains("Fold now: write the carry block"),
+        "the round was not told how little room was left: {room:?}"
     );
 }
 

@@ -98,6 +98,29 @@ pub fn carry(said: &str) -> Option<String> {
     None
 }
 
+/// The words a row is given when the window fills and it has written no page.
+///
+/// The room line asks every round; this is the round where the endpoint has
+/// already refused, so the ask is not advice about a window that might fill
+/// later. It is the one message the loop pushes that the model did not write.
+pub fn page_needed() -> String {
+    String::from(
+        "[the window is full and there is no page. Write the carry block now -- what this row \
+         has established, what it tried and what it learned, what is left -- and nothing else, \
+         because the rounds before it are about to be replaced by it]",
+    )
+}
+
+/// The line a request carries when the window refused it and rounds were left
+/// out to make it fit.
+pub fn left_out(rounds: usize) -> String {
+    format!(
+        "[the window would not take this conversation: {rounds} of the oldest turns were left \
+         out of this request. The log keeps them, so read any of it again rather than guessing \
+         at what it said]"
+    )
+}
+
 /// What a settled row leaves for the row after it: the answer is what the human
 /// reads, and this is what the next row needs -- what the row promised, what it
 /// was billed, and whether the tree it was asked about moved. It is short on

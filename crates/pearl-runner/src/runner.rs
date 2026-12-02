@@ -8,10 +8,9 @@
 
 use crate::facts;
 use crate::spawn::{Spawned, SubagentPool, child_copy, child_log, read_base};
-use crate::summary::ModelSummary;
 use crate::tools::ToolRegistry;
 use pearl_core::{Event, Form, Gauge, NodeState, Queue, Scheduler, Settings, TaskId};
-use pearl_log::{Budget, Coverage, Entry, Meter, Role as EntryRole, Store, StoreError};
+use pearl_log::{Entry, Meter, Role as EntryRole, Store, StoreError};
 use pearl_provider::wire::{Width, refusal_width};
 use pearl_provider::{
     ChatMessage, Completion, CompletionRequest, Provider, ProviderError, Role, ToolCall,
@@ -246,25 +245,6 @@ fn stopped(queue: &Queue, id: TaskId) -> bool {
 /// that a task placed by the surface starts before a human notices the wait.
 const IDLE_POLL: std::time::Duration = std::time::Duration::from_millis(20);
 
-/// When history is folded, and how much of it survives.
-///
-/// The window and the fraction live in `Settings`, where the human may set
-/// them while the work runs; this holds only what a fold keeps and reclaims,
-/// which is a property of the fold rather than a preference.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FoldPolicy {
-    /// What a fold keeps and what it must reclaim.
-    pub budget: Budget,
-}
-
-impl Default for FoldPolicy {
-    fn default() -> Self {
-        Self {
-            budget: Budget::default(),
-        }
-    }
-}
-
 /// An error from the provider, the log, or the queue.
 #[derive(Debug, thiserror::Error)]
 pub enum RunnerError {
@@ -294,7 +274,6 @@ pub struct Runner<P: Provider> {
     settings: Settings,
     gauge: Gauge,
     tools: Option<ToolRegistry>,
-    fold: FoldPolicy,
     meter: Meter,
     /// The topic whose conversation is being written: the task in flight
     /// belongs to it, and every round it asks for is stamped with it.
@@ -381,7 +360,6 @@ impl<P: Provider + Sync> Runner<P> {
             settings: Settings::new(model),
             gauge: Gauge::new(),
             tools: None,
-            fold: FoldPolicy::default(),
             topic: None,
             task: None,
             request: None,
@@ -424,10 +402,6 @@ impl<P: Provider + Sync> Runner<P> {
         self.settings.clone()
     }
 
-    pub fn with_fold(mut self, fold: FoldPolicy) -> Self {
-        self.fold = fold;
-        self
-    }
 
     /// The meter that decides how full the context is.
     pub fn meter(&self) -> Meter {
@@ -714,157 +688,11 @@ impl<P: Provider + Sync> Runner<P> {
         // The page changes what a request carries, so the room the next round
         // reads is measured again rather than carried over from before it.
         self.read = None;
-        self.read_view = self.carried(&self.view_for_task()?);
+        self.read_view = self
+            .meter
+            .total(self.view_for_task()?.iter().flat_map(|e| e.weighed()));
         Ok(true)
     }
-
-    /// Fold history when the context is full enough to need it. Returns
-    /// whether anything was folded.
-    ///
-    /// The summary is written back as a new entry that covers the range it
-    /// replaced, so a resumed run shows the same view without paying for
-    /// the same summary twice. The folded entries stay in the log.
-    async fn fold_if_needed(&mut self, id: TaskId, round: usize) -> Result<bool, RunnerError> {
-        let shown = self.view_for_task()?;
-        // Remembered before the decision, because the request that follows is
-        // the one the next round's bill will be read against.
-        self.read_view = self.carried(&shown);
-        if !self.over_threshold(&shown) {
-            return Ok(false);
-        }
-        self.fold(id, &shown, round).await
-    }
-
-    /// Fold without asking whether the view is over the window. The endpoint
-    /// has already answered that question, and it is the only reader that
-    /// counts everything the request carries.
-    async fn fold(
-        &mut self,
-        id: TaskId,
-        shown: &[Entry],
-        round: usize,
-    ) -> Result<bool, RunnerError> {
-        // Measured here and not carried in from the decision to fold, because
-        // a refusal folds without having looked, and the two sizes the notice
-        // prints have to be the same size: the window is about what the
-        // request carries, not about what the log holds.
-        let before = self.carried(shown);
-        // The fold is a page of prose written from a transcript, which is not
-        // what the working model is priced for. The human names the cheap one.
-        let model = self.settings.model();
-        let summarizer = ModelSummary::new(&self.provider, &model, self.gauge.clone())
-            .for_row(self.queue.clone(), id);
-        let mut budget = self.budget();
-        let mut projection = pearl_log::project(shown, &budget, &summarizer, &self.meter).await;
-        // A page can cost more than the lines it replaces, because those lines
-        // already go out as a line each: folded as they stand, the covered
-        // entries were a stub apiece and the page is longer than all of them.
-        // A fold that leaves the request larger pays a request to make the
-        // next one longer, so the tail is given up and the same entries are
-        // read again -- `keep_recent` is what the row cannot do without, and
-        // the tail was the whole reason the page did not fit. A page that does
-        // not fit even then is not written at all.
-        while let Some(covers) = projection.covered {
-            if self.carried_after_fold(shown, covers, &projection.summary) < before {
-                break;
-            }
-            if budget.tail_tokens == 0 {
-                return Ok(false);
-            }
-            budget.tail_tokens = 0;
-            projection = pearl_log::project(shown, &budget, &summarizer, &self.meter).await;
-        }
-        let Some(covers) = projection.covered else {
-            return Ok(false);
-        };
-        let after = self.carried_after_fold(shown, covers, &projection.summary);
-        self.store.append_fold(projection.summary, covers)?;
-        self.gauge.folded();
-        // The next request reads the folded conversation from its start, so
-        // none of it was billed to this task before the fold took it away.
-        self.read = None;
-        self.fold_owed = true;
-        self.read_view = after;
-        // The gauge says a fold happened; the task says what it cost, so the
-        // human reading this task's report knows why the runner stopped quoting
-        // its first messages. Once per fold, with the size before and after: a
-        // count alone says how often, never whether it was worth doing, and a
-        // running total hides the shape of a long log behind one number.
-        let entries = covers.last.saturating_sub(covers.first) + 1;
-        // The row's round, not this stretch's: a fold prepares the round now
-        // starting, which the row has not billed yet, so its number is the
-        // rounds billed plus one -- the count the rewrite and the results are
-        // said in. A row the human resumed carries the rounds before the
-        // hold, and a count that restarts at one makes the report read
-        // 18, 12, 39 in a list that is in order.
-        let said = self
-            .queue
-            .get(id)
-            .map(|n| n.cost.rounds as usize + 1)
-            .unwrap_or(round);
-        let _ = self.noticed(
-            id,
-            said,
-            format!(
-                "history: folded {entries} older entries, {} → {}, to fit the window",
-                Self::thousands_impl(before),
-                Self::thousands_impl(after),
-            ),
-        );
-        Ok(true)
-    }
-
-    /// What a view weighs as the request will carry it, not as the log holds
-    /// it: the older outputs go out as a line each, and a window measured
-    /// against the whole log would fold a conversation that fits with room
-    /// spare. A copy, because the fold itself must summarise what was really
-    /// said.
-    fn carried(&self, entries: &[Entry]) -> u32 {
-        let mut carried = entries.to_vec();
-        pearl_log::fold_results(
-            &mut carried,
-            |e| e.role == EntryRole::Tool && e.call.is_some(),
-            |e| &mut e.content,
-            KEEP_RESULTS,
-            RESULT_STEP,
-        );
-        self.meter.total(carried.iter().flat_map(|e| e.weighed()))
-    }
-
-    /// What the view would weigh with the covered range standing as its page:
-    /// the entries that stay, and the page where they were.
-    fn carried_after_fold(&self, shown: &[Entry], covers: Coverage, summary: &str) -> u32 {
-        let mut left: Vec<Entry> = shown
-            .iter()
-            .filter(|e| !(covers.first..=covers.last).contains(&e.seq))
-            .cloned()
-            .collect();
-        left.push(Entry::fold(u64::MAX, summary, covers));
-        self.carried(&left)
-    }
-
-    /// A token count as the header writes it: `12.4k`, or `840` under a
-    /// thousand, because a size change is read at a glance and `12413` is
-    /// arithmetic at a glance.
-    fn thousands_impl(tokens: u32) -> String {
-        if tokens < 1000 {
-            tokens.to_string()
-        } else {
-            format!("{:.1}k", f64::from(tokens) / 1000.0)
-        }
-    }
-
-    /// The fold's budget, scaled to the window in force. A tail of eight
-    /// thousand tokens is right for a 128k window and impossible for a 2k one:
-    /// without this, lowering the window could never reclaim anything.
-    fn budget(&self) -> Budget {
-        let fold_at = self.fold_at();
-        let mut budget = self.fold.budget;
-        budget.tail_tokens = budget.tail_tokens.min(fold_at / 2);
-        budget.min_fold_tokens = budget.min_fold_tokens.min(fold_at / 4);
-        budget
-    }
-
     /// Where the conversation is folded, in the meter's own scale.
     ///
     /// The human sets a window for a model, and nothing in the loop can check
@@ -886,23 +714,6 @@ impl<P: Provider + Sync> Runner<P> {
             Some(ceiling) => set.min(ceiling / 2),
             None => set,
         }
-    }
-
-    /// Whether the view is full enough to fold.
-    ///
-    /// Two readings, and the larger decides. The estimate is what the text and
-    /// the calls weigh; the other is what the endpoint actually billed for the
-    /// last request, plus what the view has grown by since. The endpoint counts
-    /// the framing and the tool schemas as well, which no local count sees: on
-    /// the night this was read from, the estimate said 38k where the endpoint
-    /// billed 145k, past a 128k window with the fold never called.
-    fn over_threshold(&self, entries: &[Entry]) -> bool {
-        let now = self.meter.total(entries.iter().flat_map(|e| e.weighed()));
-        let known = self
-            .read
-            .map(|billed| billed.saturating_add(now.saturating_sub(self.read_view)))
-            .unwrap_or(0);
-        now.max(known) >= self.fold_at()
     }
 
     /// Teach the meter what the request actually cost, so the next estimate is
@@ -1173,21 +984,6 @@ impl<P: Provider + Sync> Runner<P> {
             };
             self.queue.leave(id, facts::handover(&row, stopped.as_deref()))?;
         }
-        // The request this row was given at its last start. A row can run more
-        // than once, and the second start's request is the seam this stretch
-        // begins at.
-        let Some((asked, request, _)) = self.request.clone() else {
-            return Ok(());
-        };
-        if asked != id {
-            return Ok(());
-        }
-        let shown = self.view_for_task()?;
-        let budget = self.budget();
-        let Some(closing) = pearl_log::closing(&shown, request, &budget, &self.meter) else {
-            return Ok(());
-        };
-        self.store.append_fold(closing.line, closing.covers)?;
         Ok(())
     }
 
@@ -1213,7 +1009,13 @@ impl<P: Provider + Sync> Runner<P> {
         // that went on cost twice what it cost.
         self.billed = self.queue.get(id).map(|n| n.bills.len()).unwrap_or(0);
         self.read = None;
-        self.read_view = 0;
+        // The room is what a request carries, and the first request of a row
+        // carries the line's history, not nothing: a row asked for on top of
+        // thirty rounds inherits most of the window.
+        self.read_view = self
+            .view_for_task()
+            .map(|view| self.meter.total(view.iter().flat_map(|e| e.weighed())))
+            .unwrap_or(0);
         self.stubbed.set(0);
         let title = self
             .queue
@@ -1355,7 +1157,7 @@ impl<P: Provider + Sync> Runner<P> {
             let told = facts::Row {
                 round: rounds,
                 carried: self.read_view,
-                point: self.settings.fold_at(),
+                point: self.fold_at(),
                 changed: stirred,
                 since: rounds.saturating_sub(1).saturating_sub(moved_at),
                 calls: last_calls,
@@ -1383,18 +1185,6 @@ impl<P: Provider + Sync> Runner<P> {
             // it is the human's wait that the line reports, not the length of
             // the call that finally answered.
             let began = std::time::Instant::now();
-            // Fold before every request, not only the first: one task with
-            // twelve tool rounds can fill the window by itself, and a fold
-            // that only happens at a task's start never helps the task that
-            // fills it. The wire conversation is rebuilt from the view
-            // because the one in memory holds calls the fold may have taken.
-            if self.fold_if_needed(id, rounds).await? {
-                messages = self.messages()?;
-                // What was read before the fold is, at best, a summary line
-                // now: a look at the same path again is the text's first
-                // reading as far as the model still knows it.
-                seen.clear();
-            }
             // The older outputs are a line each. Four fifths of a long
             // request was the same tool output re-read every round, and the
             // fortieth reading of the first `grep` is worth nothing the first
@@ -1498,38 +1288,51 @@ impl<P: Provider + Sync> Runner<P> {
                     ref message,
                 }) if !overflowed && names_overflow(message) => {
                     overflowed = true;
-                    let shown = self.view_for_task()?;
                     // The conversation that went out was too long, and that is
                     // the only reading of the endpoint's window that is not a
-                    // guess. Taken before the fold, so the fold is drawn under
-                    // it and the rounds after it are folded before they reach
-                    // it: a window the human set too large is a refusal the
-                    // loop would otherwise pay for once a row, forever.
+                    // guess. Taken before the ask, so the room the next round
+                    // reads is the one the endpoint just refused.
+                    let shown = self.view_for_task()?;
                     let sent = self.meter.total(shown.iter().flat_map(|e| e.weighed()));
                     let learned = self.ceiling.map_or(sent, |seen| seen.min(sent));
-                    let was = self.ceiling;
                     self.ceiling = Some(learned);
-                    if self.fold(id, &shown, rounds).await? {
-                        messages = self.messages()?;
-                        let _ = self.queue.note(
-                            id,
-                            format!("the window was full ({status}): history folded, asking again"),
-                        );
-                        if was != self.ceiling {
-                            let _ = self.noticed(
-                                id,
-                                rounds,
-                                format!(
-                                    "window: the endpoint would not take {} -- folding at {} from here",
-                                    Self::thousands_impl(learned),
-                                    Self::thousands_impl(self.fold_at()),
-                                ),
-                            );
-                        }
-                        continue;
+                    // Without a page there is nothing to fold, so the row is
+                    // asked for one rather than failed: the room belongs to
+                    // the row now, and the words it needs are the ones the
+                    // room line already asked for.
+                    let _ = self.queue.note(
+                        id,
+                        format!("the window was full ({status}): asking for a page"),
+                    );
+                    // The retry has to be smaller than the request that was
+                    // refused, and a page the row has not written cannot make
+                    // it so. The rounds are dropped from the front instead --
+                    // the request, the newest rounds and one line saying what
+                    // is missing -- and the log keeps every word of them, so
+                    // the model can read any of it again.
+                    messages = self.messages()?;
+                    let mut dropped = 0usize;
+                    let weigh = |messages: &[ChatMessage]| -> u32 {
+                        messages
+                            .iter()
+                            .map(|m| pearl_log::estimate_text(&m.content))
+                            .sum()
+                    };
+                    while messages.len() > 3 && weigh(&messages) > self.fold_at() {
+                        messages.remove(1);
+                        dropped += 1;
                     }
-                    self.queue.fail(id, format!("provider: {message}"))?;
-                    return Ok(Some(id));
+                    if dropped > 0 {
+                        messages.insert(
+                            1,
+                            ChatMessage::new(
+                                Role::User,
+                                facts::left_out(dropped),
+                            ),
+                        );
+                    }
+                    messages.push(ChatMessage::new(Role::User, facts::page_needed()));
+                    continue;
                 }
                 Err(e) => {
                     self.queue.fail(id, format!("provider: {e}"))?;
