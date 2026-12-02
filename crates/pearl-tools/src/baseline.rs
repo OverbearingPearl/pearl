@@ -91,6 +91,11 @@ fn absolute(path: &Path) -> PathBuf {
 #[derive(Debug, Clone)]
 pub struct Baseline {
     root: PathBuf,
+    /// What the repository's `HEAD` said when the snapshot was taken, when
+    /// this tree is a checkout of one. Undoing an op puts files back; a commit
+    /// the op made moves this and nothing in the image follows it, so the
+    /// sentence the human reads has to name what stood still.
+    head: Option<String>,
     files: HashMap<PathBuf, Image>,
     /// The bytes themselves, shared with every other op that captured into the
     /// same store. Held here so an entry outliving its ledger can still be
@@ -245,11 +250,22 @@ impl Baseline {
             Ok(())
         })?;
         Ok(Self {
+            head: head_of(&root),
             root,
             files,
             images,
             own: own.clone(),
         })
+    }
+
+    /// The root this snapshot was taken of.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// `HEAD` as it stood at capture, when the tree is a checkout.
+    pub fn head(&self) -> Option<&str> {
+        self.head.as_deref()
     }
 
     /// Restore the workspace to the captured state. Changed and deleted files
@@ -307,6 +323,47 @@ impl Baseline {
 /// Visit every work file under `dir`, by path relative to root. The visitor
 /// decides what to do with each one, so neither a capture nor a restore has to
 /// hold the tree to look at it.
+/// The commit the repository was on when the snapshot was taken, when this
+/// tree is a checkout and the answer costs no process: `.git` is a directory
+/// in a plain checkout and a one-line pointer in a submodule or a worktree,
+/// and the sha is in a loose ref file or in `packed-refs`.
+///
+/// Unresolved bytes would be cheaper still, and wrong: on a branch `HEAD` says
+/// `ref: refs/heads/main`, which the commit itself moves, so comparing it
+/// before and after would find nothing. The sha is what a commit changes.
+fn head_of(root: &Path) -> Option<String> {
+    let dot = root.join(".git");
+    let git = if dot.is_dir() {
+        dot
+    } else {
+        let said = fs::read_to_string(&dot).ok()?;
+        let pointer = said.strip_prefix("gitdir:")?.trim();
+        let path = std::path::Path::new(pointer);
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            root.join(path)
+        }
+    };
+    let head = fs::read_to_string(git.join("HEAD")).ok()?;
+    let head = head.trim();
+    let Some(name) = head.strip_prefix("ref:") else {
+        return (!head.is_empty()).then(|| String::from(head));
+    };
+    let name = name.trim();
+    if let Ok(loose) = fs::read_to_string(git.join(name)) {
+        let sha = loose.trim();
+        return (!sha.is_empty()).then(|| String::from(sha));
+    }
+    // A ref git has packed: one line per ref, `sha name`, in a file whose first
+    // line is a header comment.
+    let packed = fs::read_to_string(git.join("packed-refs")).ok()?;
+    packed.lines().find_map(|line| {
+        let (sha, ref_name) = line.split_once(' ')?;
+        (ref_name.trim() == name).then(|| String::from(sha))
+    })
+}
+
 fn visit(
     root: &Path,
     dir: &Path,

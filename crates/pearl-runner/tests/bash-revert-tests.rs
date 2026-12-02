@@ -34,7 +34,7 @@ async fn given_a_shell_op_that_creates_a_file_when_reverted_then_the_file_is_gon
     assert!(out.content.contains("[op 0]"));
     assert!(dir.path().join("made.txt").exists());
     let touched = tools.revert_bash(0).unwrap();
-    assert!(touched >= 1);
+    assert!(touched.paths >= 1);
     assert!(!dir.path().join("made.txt").exists());
     assert_eq!(
         fs::read_to_string(dir.path().join("keep.txt")).unwrap(),
@@ -92,7 +92,7 @@ async fn given_an_unknown_op_when_reverted_then_nothing_happens() {
     let dir = TempDir::new().unwrap();
     let mut tools = ToolRegistry::new(dir.path(), Policy::Full);
     let touched = tools.revert_bash(99).unwrap();
-    assert_eq!(touched, 0);
+    assert_eq!(touched.paths, 0);
 }
 
 #[rstest]
@@ -267,5 +267,70 @@ async fn given_a_path_climbing_out_of_the_workspace_when_it_is_refused_then_the_
     assert!(
         notice.contains("writes land under"),
         "the notice does not say where writes go: {notice}"
+    );
+}
+
+/// A git that answers without asking about identity or the default branch, so
+/// the story is about the undo and not about the machine it runs on.
+#[cfg(not(windows))]
+const GIT: &str = "git -c user.email=a@b -c user.name=a -c protocol.file.allow=always";
+
+#[rstest]
+#[cfg(not(windows))]
+#[tokio::test]
+async fn given_an_op_that_committed_when_it_is_taken_back_then_the_sentence_says_the_commit_stands() {
+    let dir = TempDir::new().unwrap();
+    // A tree with a history already in it, made outside the op: the op's
+    // snapshot therefore has a HEAD of its own, which is the thing a commit
+    // moves and no file image follows.
+    fs::write(dir.path().join("a.txt"), "one").unwrap();
+    let setup = format!(
+        "{GIT} init -q -b main . && {GIT} add a.txt && {GIT} commit -qm first",
+    );
+    assert!(
+        std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&setup)
+            .current_dir(dir.path())
+            .status()
+            .expect("git")
+            .success(),
+        "git is needed for this story"
+    );
+
+    let mut tools = ToolRegistry::new(dir.path(), Policy::Full);
+    let out = tools
+        .call(
+            "bash",
+            json!({"command": format!(
+                "printf two > a.txt && {GIT} add a.txt && {GIT} commit -qm second"
+            )}),
+        )
+        .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(out.content.contains("[op 0]"), "{}", out.content);
+
+    let undone = tools.revert_bash(0).unwrap();
+    assert!(undone.paths >= 1, "the file came back: {undone:?}");
+    assert_eq!(undone.commits, Some(1), "the commit was counted: {undone:?}");
+    // The file is back to what it was before the op, and the commit the op
+    // made is still in the history: the sentence is the only thing that says
+    // so, which is why it has to.
+    assert_eq!(text(dir.path().join("a.txt")), "one");
+    let kept = std::process::Command::new("sh")
+        .arg("-c")
+        .arg("git log --format=%s")
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&kept.stdout);
+    assert!(log.contains("second"), "the commit is still there: {log}");
+    let said = pearl_runner::ToolRegistry::new(dir.path(), Policy::Full);
+    let _ = said;
+    assert!(
+        undone.note().contains("1 commit landed since")
+            && undone.note().contains("does not undo a commit"),
+        "the undo did not say what it left standing: {}",
+        undone.note()
     );
 }

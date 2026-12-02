@@ -272,8 +272,14 @@ impl ToolRegistry {
             "revert_bash" => {
                 let op = args.get("op").and_then(Value::as_u64).unwrap_or(0);
                 match self.revert_bash(op) {
-                    Ok(0) => ToolOutput::err(format!("op {op} has nothing to restore")),
-                    Ok(n) => ToolOutput::ok(format!("op {op} reverted: {n} path(s) restored")),
+                    Ok(undone) if undone.paths == 0 => {
+                        ToolOutput::err(format!("op {op} has nothing to restore"))
+                    }
+                    Ok(undone) => ToolOutput::ok(format!(
+                        "op {op} reverted: {} path(s) restored{}",
+                        undone.paths,
+                        undone.note()
+                    )),
                     Err(e) => ToolOutput::err(format!("op {op} could not be reverted: {e}")),
                 }
             }
@@ -421,8 +427,9 @@ impl ToolRegistry {
     }
 
     /// Revert a bash op by id, restoring the workspace to its pre-op state.
-    /// Returns the number of paths restored; the baseline is consumed.
-    pub fn revert_bash(&mut self, op: u64) -> std::io::Result<usize> {
+    /// Returns what the undo did, including what it could not touch; the
+    /// baseline is consumed.
+    pub fn revert_bash(&mut self, op: u64) -> std::io::Result<pearl_tools::ops::Undone> {
         self.ops.revert(op)
     }
 

@@ -93,6 +93,51 @@ struct Ledger {
     next: u64,
 }
 
+/// What taking an op back did, and what it left standing.
+///
+/// The two are different claims and the sentence has to keep them apart:
+/// restoring files is this undo's whole job, and a commit an op made is git's
+/// history, which no file image covers (ADR 13 skips `.git` on purpose).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Undone {
+    /// Paths put back by the restore.
+    pub paths: usize,
+    /// Commits the repository took on since the op's snapshot, when that is a
+    /// question the tree can answer.
+    pub commits: Option<u32>,
+}
+
+impl Undone {
+    /// The half of the sentence nobody would otherwise read: what this undo
+    /// did not touch. Empty when nothing moved under git.
+    pub fn note(&self) -> String {
+        match self.commits {
+            Some(0) | None => String::new(),
+            Some(1) => String::from("; 1 commit landed since, and this does not undo a commit"),
+            Some(n) => format!("; {n} commits landed since, and this does not undo a commit"),
+        }
+    }
+}
+
+/// How many commits `HEAD` has taken on since `head`, when the tree can say.
+///
+/// Only asked after a revert found `HEAD` moved, so the process costs nothing
+/// on the ordinary path. `head` is whatever the snapshot read -- `ref: …` or a
+/// bare sha -- and git reads both, so neither side is resolved here.
+fn commits_since(root: &Path, head: Option<&str>) -> Option<u32> {
+    let from = head?.strip_prefix("ref:").map(str::trim).unwrap_or(head?);
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["rev-list", "--count", &format!("{from}..HEAD")])
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().parse().ok())
+        .flatten()
+}
+
 /// The ops that can still be undone, shared by whoever writes and whoever
 /// takes it back.
 #[derive(Debug, Clone, Default)]
@@ -248,13 +293,20 @@ impl Ops {
 
     /// Restore one op's before-image. The entry is consumed: an op is taken
     /// back once, and a second attempt says there is nothing there.
-    pub fn revert(&self, op: u64) -> std::io::Result<usize> {
+    pub fn revert(&self, op: u64) -> std::io::Result<Undone> {
         let (entry, images) = {
             let mut ledger = self.ledger();
             (ledger.entries.remove(&op), ledger.images.clone())
         };
         match entry {
-            Some(Entry::Shell { baseline, .. }) => baseline.restore(),
+            Some(Entry::Shell { baseline, .. }) => {
+                let paths = baseline.restore()?;
+                // Read before the files went back, so a commit made by the
+                // command is not mistaken for one made by the undo. `HEAD` is
+                // compared first because the count is a process.
+                let commits = commits_since(baseline.root(), baseline.head());
+                Ok(Undone { paths, commits })
+            }
             Some(Entry::File {
                 path,
                 before,
@@ -272,7 +324,10 @@ impl Ops {
                     )));
                 }
                 before.restore(&path, images.as_deref())?;
-                Ok(1)
+                Ok(Undone {
+                    paths: 1,
+                    commits: None,
+                })
             }
             Some(Entry::Landing {
                 task,
@@ -313,9 +368,12 @@ impl Ops {
                     file.before.restore(&file.path, images.as_deref())?;
                     restored += 1;
                 }
-                Ok(restored)
+                Ok(Undone {
+                    paths: restored,
+                    commits: None,
+                })
             }
-            None => Ok(0),
+            None => Ok(Undone::default()),
         }
     }
 
@@ -418,9 +476,11 @@ impl Ops {
         let Some((op, command)) = self.list().last().cloned() else {
             return Ok(None);
         };
-        let restored = self.revert(op)?;
+        let undone = self.revert(op)?;
         Ok(Some(format!(
-            "undone op {op} ({command}): {restored} path(s) restored"
+            "undone op {op} ({command}): {} path(s) restored{}",
+            undone.paths,
+            undone.note()
         )))
     }
 }

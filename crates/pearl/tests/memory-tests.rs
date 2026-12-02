@@ -133,7 +133,10 @@ async fn given_a_large_work_file_when_many_shell_ops_run_then_the_process_holds_
     // And the promise the memory was paying for still holds: the FIRST op
     // goes back to the bytes the human had, twelve commands later.
     let touched = tools.revert_bash(0).unwrap();
-    assert!(touched >= 1, "the oldest op could not be taken back");
+    assert!(
+        touched.paths >= 1,
+        "the oldest op could not be taken back"
+    );
     assert_eq!(
         fs::read_to_string(dir.path().join("work.txt")).unwrap(),
         "original"
