@@ -687,6 +687,37 @@ impl<P: Provider + Sync> Runner<P> {
         Ok(messages)
     }
 
+    /// Store the page a round wrote, standing in for the rounds before it.
+    ///
+    /// The model decides when its own work is worth less than the room it
+    /// takes, and says so by writing a page: what the row has established,
+    /// what it tried and learned, what is left. The page covers everything the
+    /// view held when the round began, so the next request carries the page and
+    /// the round that wrote it -- nothing is summarised, nothing is truncated,
+    /// and no second model is asked to read the transcript the first one wrote.
+    fn take_page(&mut self, said: &str) -> Result<bool, RunnerError> {
+        let Some(page) = facts::carry(said) else {
+            return Ok(false);
+        };
+        let last = self.store.watermark();
+        if last == 0 {
+            return Ok(false);
+        }
+        self.store.append_fold(
+            page,
+            pearl_log::Coverage {
+                first: 1,
+                last,
+            },
+        )?;
+        self.gauge.folded();
+        // The page changes what a request carries, so the room the next round
+        // reads is measured again rather than carried over from before it.
+        self.read = None;
+        self.read_view = self.carried(&self.view_for_task()?);
+        Ok(true)
+    }
+
     /// Fold history when the context is full enough to need it. Returns
     /// whether anything was folded.
     ///
@@ -1760,6 +1791,13 @@ impl<P: Provider + Sync> Runner<P> {
                         call.id.clone(),
                         format!("{text}\n[round {rounds}]"),
                     ));
+                }
+                // A page written on this round stands in for the rounds before
+                // it, this one included: the round is the page's own source,
+                // and a page that left it behind would carry its raw material
+                // beside its summary.
+                if self.take_page(&completion.content)? {
+                    messages = self.messages()?;
                 }
                 continue;
             }

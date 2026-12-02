@@ -1,0 +1,105 @@
+//! Stories for the page a round writes: the model says when its own work is
+//! worth less than the room it takes, and the rounds before the page are
+//! replaced by the page rather than by a summary of them.
+
+use pearl_core::{NodeState, Queue, Settings};
+use pearl_log::Store;
+use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
+use pearl_runner::{Policy, Runner};
+use rstest::rstest;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use tempfile::TempDir;
+
+/// A provider that reads a file for two rounds, writes a page on the third,
+/// and answers on the fourth.
+struct Paging {
+    asked: Arc<Mutex<Vec<CompletionRequest>>>,
+    round: AtomicUsize,
+}
+
+impl Provider for Paging {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        self.asked.lock().unwrap().push(request);
+        let n = self.round.fetch_add(1, Ordering::SeqCst);
+        let name = match n {
+            0 => "a.txt",
+            1 => "b.txt",
+            2 => "c.txt",
+            _ => "",
+        };
+        if name.is_empty() {
+            return Ok(Completion::text("the answer is in a.txt", "mock"));
+        }
+        // The third round reads one more file and writes the page that stands
+        // in for the two before it.
+        let page = if n == 2 {
+            "```carry\nPAGE: a.txt and b.txt were read; what is left is the answer.\n```\n"
+        } else {
+            ""
+        };
+        Ok(Completion {
+            content: page.to_string(),
+            reasoning: None,
+            model: "mock".into(),
+            tool_calls: vec![ToolCall {
+                id: format!("c{n}"),
+                kind: "function".into(),
+                function: Function {
+                    name: "read".into(),
+                    arguments: format!(r#"{{"path":"{name}"}}"#),
+                },
+            }],
+            usage: Default::default(),
+        })
+    }
+}
+
+fn said(request: &CompletionRequest) -> String {
+    request
+        .messages
+        .iter()
+        .map(|m| m.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn setup(dir: &TempDir, provider: Paging) -> Runner<Paging> {
+    std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
+    std::fs::write(dir.path().join("b.txt"), "bravo\n").unwrap();
+    std::fs::write(dir.path().join("c.txt"), "charlie\n").unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    Runner::new(Queue::new(), provider, store, "mock")
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::WorkspaceWrite)
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_read_two_files_when_it_writes_a_page_then_the_request_carries_the_page() {
+    let dir = TempDir::new().unwrap();
+    let provider = Paging {
+        asked: Arc::new(Mutex::new(Vec::new())),
+        round: AtomicUsize::new(0),
+    };
+    let asked = provider.asked.clone();
+    let mut a = setup(&dir, provider);
+    let (id, _) = a.queue.append("read it");
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
+
+    let asked = asked.lock().unwrap();
+    let last = said(asked.last().expect("a request"));
+    assert!(
+        last.contains("PAGE: a.txt and b.txt were read"),
+        "the page was not carried: {last:?}"
+    );
+    assert!(
+        !last.contains("alpha"),
+        "a round before the page is still in the request: {last}"
+    );
+    assert!(
+        !last.contains("bravo"),
+        "a round before the page is still in the request: {last}"
+    );
+}

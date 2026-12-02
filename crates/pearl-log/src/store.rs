@@ -306,6 +306,16 @@ impl Store {
         self.write(Entry::new(seq, crate::entry::Role::Queue, snapshot))
     }
 
+    /// The newest sequence number written, so a page can name the range it
+    /// stands in for. Zero when nothing has been written yet.
+    pub fn watermark(&self) -> u64 {
+        let next = self
+            .next_seq
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        next.saturating_sub(1)
+    }
+
     /// The next sequence number, taken under the shared lock.
     fn take_seq(&mut self) -> u64 {
         let mut next = self

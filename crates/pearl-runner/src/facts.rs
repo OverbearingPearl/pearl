@@ -70,6 +70,34 @@ impl Sober {
     }
 }
 
+/// The page a round wrote to stand in for the rounds before it.
+///
+/// A page is the model's own account -- what the row has established, what it
+/// tried, what is left -- and it replaces the summariser entirely: one call per
+/// fold, written by the loop the request was already paying for, with no
+/// fifteen hundred characters of head and five hundred of tail deciding which
+/// half of a list survives. `None` when the round wrote no page, which is most
+/// rounds.
+pub fn carry(said: &str) -> Option<String> {
+    let mut inside = false;
+    let mut page = String::new();
+    for line in said.lines() {
+        if inside {
+            if line.trim_start().starts_with("```") {
+                let page = page.trim();
+                return (!page.is_empty()).then(|| page.to_string());
+            }
+            page.push_str(line);
+            page.push('\n');
+        } else if let Some(tag) = line.trim_start().strip_prefix("```")
+            && tag.trim() == "carry"
+        {
+            inside = true;
+        }
+    }
+    None
+}
+
 /// What a settled row leaves for the row after it: the answer is what the human
 /// reads, and this is what the next row needs -- what the row promised, what it
 /// was billed, and whether the tree it was asked about moved. It is short on
