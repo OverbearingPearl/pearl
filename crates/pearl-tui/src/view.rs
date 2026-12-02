@@ -27,12 +27,43 @@ pub fn badge(state: NodeState) -> &'static str {
     }
 }
 
+/// The badge of a queued row the human has held.
+///
+/// A held task is still `Queued`: the scheduler skips it and nothing about the
+/// row's state changes, so before this glyph the press that stopped a row left
+/// it drawing the same `·` as a row the runner was about to pick up. The two
+/// rows mean opposite things -- one waits for the runner, one waits for the
+/// human -- and a queue where they look alike makes the press invisible: the
+/// human presses again, believing nothing was taken, or walks away believing a
+/// row is stopped while the runner is already lifting it. `◇` is hollow where
+/// `·` is a point, so the two are told apart in a monochrome terminal, and it
+/// is no state's own badge: `‖` is a paused row, one that had already begun.
+pub const HELD: &str = "◇";
+
+/// The badge for the facts a row states: its state, and whether the human has
+/// held it. A queued row that no one will pick up must not wear the badge of
+/// one that will, so the second fact is read here rather than written on the
+/// row as a trailing remark.
+pub fn badge_of(node: &pearl_core::TaskNode) -> &'static str {
+    match (node.state, node.held) {
+        (NodeState::Queued, true) => HELD,
+        _ => badge(node.state),
+    }
+}
+
 /// How a badge is drawn when the only palette we may trust is the human's:
 /// the glyph carries the state, and the weight says how much of a look it asks
 /// for. The three styles are all the surface owns (see `style`), so a state
 /// that needed a colour would be a state that needed a better glyph.
-fn badge_style(state: NodeState) -> Style {
-    match state {
+///
+/// A held queued row is drawn dim, like a paused one: both are rows the human
+/// has stopped, and a row that asks for nothing should not carry the weight of
+/// one the runner is about to lift.
+fn badge_style(node: &pearl_core::TaskNode) -> Style {
+    if let (NodeState::Queued, true) = (node.state, node.held) {
+        return style::dim();
+    }
+    match node.state {
         NodeState::Running => style::strong(),
         NodeState::AwaitingInput => style::strong().add_modifier(Modifier::UNDERLINED),
         NodeState::Failed => style::marked(),
@@ -265,7 +296,7 @@ pub fn report_lines(app: &App, width: usize) -> std::sync::Arc<Vec<Line<'static>
         digest = fold(digest, crate::view::key_name(app.settings.keys()).as_bytes());
         if let Some(n) = node {
             digest = fold(digest, n.title.as_bytes());
-            digest = fold(digest, badge(n.state).as_bytes());
+            digest = fold(digest, badge_of(n).as_bytes());
             for words in [
                 n.result.as_deref(),
                 n.error.as_deref(),
@@ -675,7 +706,7 @@ fn row_text(
     // with the row moves under the hand from one row to the next, and the eye
     // looking for it has to hunt a column that changes with the depth. At
     // column 0 it is one place through the whole list.
-    let head_of_row = format!("{cursor}{indent}{} {step}", badge(node.state));
+    let head_of_row = format!("{cursor}{indent}{} {step}", badge_of(node));
     // The readings stand at the right, one margin in from the edge: a column
     // of bills that floats after the words is read as part of the sentence,
     // and a column that touches the edge is read as the edge. The margin is
@@ -832,7 +863,7 @@ fn render_list(app: &App, frame: &mut Frame, area: Rect) {
                     Span::raw(text.chars().take(at).collect::<String>()),
                     Span::styled(
                         text.chars().nth(at).map(String::from).unwrap_or_default(),
-                        badge_style(n.state),
+                        badge_style(n),
                     ),
                     Span::raw(text.chars().skip(at + 1).collect::<String>()),
                 ];

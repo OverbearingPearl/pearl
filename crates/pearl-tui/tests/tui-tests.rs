@@ -3,8 +3,9 @@
 //! Drawn at a size a person's terminal has: a six-row window cannot hold a
 //! queue and a report, so a fixture that small tests the layout, not the view.
 
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use pearl_core::{NodeState, Queue};
-use pearl_tui::{badge, render_to_string};
+use pearl_tui::{App, HELD, badge, badge_of, render_to_string, screen};
 use rstest::rstest;
 
 #[rstest]
@@ -58,4 +59,70 @@ fn given_a_narrowed_scope_when_rendered_then_the_title_says_so() {
         "the topic did not name the place: {screen}"
     );
     assert!(screen.contains("child"));
+}
+
+/// A queued row the human has held is still `Queued`: nothing in the data moves
+/// but the human's intent, so the glyph is the only place the press can land.
+#[rstest]
+fn given_a_queued_row_when_held_then_its_badge_is_not_the_runnable_one() {
+    let queue = Queue::new();
+    let (id, _) = queue.append("write the parser");
+    let plain = queue.get(id).expect("the task left the queue");
+    assert_eq!(badge_of(&plain), badge(NodeState::Queued));
+    queue.hold(id, "").expect("a queued row can be held");
+    let held = queue.get(id).expect("the task left the queue");
+    assert_eq!(held.state, NodeState::Queued);
+    assert_eq!(badge_of(&held), HELD);
+    assert_ne!(HELD, badge(NodeState::Queued));
+}
+
+/// The two waiting rows must not collide with a state's own badge: `‖` is a row
+/// that had already begun, and a glyph shared with it would read as paused.
+#[rstest]
+fn given_the_held_glyph_when_compared_then_no_state_wears_it() {
+    for state in [
+        NodeState::Queued,
+        NodeState::Running,
+        NodeState::AwaitingInput,
+        NodeState::Paused,
+        NodeState::Done,
+        NodeState::Failed,
+        NodeState::Cancelled,
+    ] {
+        assert_ne!(HELD, badge(state), "{state:?} already wears {HELD}");
+    }
+}
+
+/// The press has to reach the eye, not only the queue: before the held glyph a
+/// stopped row was drawn character for character like a row about to be lifted.
+#[rstest]
+fn given_a_queued_task_when_space_is_pressed_then_the_row_is_drawn_differently() {
+    let queue = Queue::new();
+    queue.append("write the parser");
+    let (task, _) = queue.append("ship the release");
+    let mut app = App::new(queue);
+    app.queue.focus_on(task).expect("no such task");
+    let row = |app: &App| {
+        screen(app, 80, 24)
+            .lines()
+            .find(|line| line.contains("ship the release"))
+            .map(str::to_string)
+            .expect("the task left the view")
+    };
+    let before = row(&app);
+    app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+    let after = row(&app);
+    assert!(
+        app.queue.get(task).expect("the task left the queue").held,
+        "space did not hold the focused task"
+    );
+    assert_ne!(before, after, "the press left the row looking untouched");
+    assert!(
+        !before.contains(HELD),
+        "a row no one held already looked held: {before:?}"
+    );
+    assert!(
+        after.contains(HELD),
+        "the row the human stopped does not say so: {after:?}"
+    );
 }

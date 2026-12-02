@@ -622,8 +622,14 @@ the hand had to hunt a column that changed as it moved. Neither a strap of the
 terminal's other colour through a row of work read
 line by line nor a rule under it: those marked a row for a fact its first cell
 already states. Meaning that would have been a colour is a glyph --
-`▶ ✓ ✗ ‖ ⊘` for the states, `⟶` for the hand, `✚` for a topic -- or the notice
-line's words.
+`· ▶ ✓ ✗ ‖ ⊘` for the states, `⟶` for the hand, `✚` for a topic -- or
+the notice line's words. `◇` is not a state: it is a queued row the human
+has taken in hand. It is still queued, and the runner skips it until the human
+lets it go; without a badge of its own, the press that held it would leave
+the row drawn exactly like the row beside it that the runner is about to
+lift, so the row would say nothing about having been stopped -- and a
+human who read the press as unanswered would press again, or walk away
+believing the row held while the runner was already lifting it.
 The rule is held by a story that walks every cell of a busy surface and fails
 if any `fg` or `bg` is not `Reset`.
 
