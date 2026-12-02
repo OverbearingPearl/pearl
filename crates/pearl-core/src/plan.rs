@@ -40,10 +40,12 @@ impl Plan {
     /// The estimate a row's first answer carries, if it carries one at all.
     ///
     /// The block is fenced and named so that it can be read without guessing
-    /// at prose: a line ```plan, then `rounds:`, `tokens:` and `minutes:` on
-    /// their own lines, then a closing fence. Anything else on those lines is
-    /// ignored, and a block missing a number is no estimate: half a price is
-    /// not a price the human can decide on.
+    /// at prose: a line ```plan, three lines of price, then a closing fence.
+    /// A line says a number and what it counts, in either order -- `rounds: 2`
+    /// and `2 rounds` are the same sentence to a person, and the first model
+    /// to write a price here wrote the second, so the reader takes both.
+    /// Anything else on those lines is ignored, and a block missing a number
+    /// is no estimate: half a price is not a price the human can decide on.
     pub fn parse(text: &str) -> Option<Self> {
         let mut inside = false;
         let mut rounds = None;
@@ -60,15 +62,28 @@ impl Plan {
             if line.starts_with("```") {
                 break;
             }
-            let Some((key, value)) = line.split_once(':') else {
+            let mut counted = None;
+            let mut number = None;
+            for word in line.split(|c: char| c == ':' || c.is_whitespace() || c == ',') {
+                let word = word.trim().trim_end_matches('.');
+                if word.is_empty() {
+                    continue;
+                }
+                match word.to_ascii_lowercase().trim_end_matches('s') {
+                    "round" => counted = Some("round"),
+                    "token" => counted = Some("token"),
+                    "minute" | "min" => counted = Some("minute"),
+                    _ if number.is_none() => number = count(word),
+                    _ => {}
+                }
+            }
+            let (Some(counted), Some(number)) = (counted, number) else {
                 continue;
             };
-            let number = count(value)?;
-            match key.trim().to_ascii_lowercase().as_str() {
-                "rounds" => rounds = Some(number),
-                "tokens" => tokens = Some(number),
-                "minutes" => minutes = Some(number),
-                _ => {}
+            match counted {
+                "round" => rounds = Some(number),
+                "token" => tokens = Some(number),
+                _ => minutes = Some(number),
             }
         }
         Some(Self::new(rounds?, tokens?, minutes?))

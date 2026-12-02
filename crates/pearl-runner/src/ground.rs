@@ -28,7 +28,8 @@ pub fn words(root: &Path, policy: Policy) -> String {
          directory is yours to fix, tidy or survey unless the message says so.\n\n\
          Your first message is what the work will cost, not the work: no tool call, \
          one sentence naming the change you will make, then a block that opens with \
-         ```plan, three lines -- rounds, tokens, minutes -- and the fence again. \
+         ```plan, three lines -- rounds: 2, tokens: 12k, minutes: 2 -- and the \
+         fence again. \
          Rounds and minutes are what the human feels, tokens are what they pay, and \
          the numbers are what decides whether this runs at once or waits for their \
          key: under the preset it runs, over it they read the price on the row and \
@@ -59,7 +60,8 @@ pub fn child_words(root: &Path, policy: Policy) -> String {
          survey unless the message says so.\n\n\
          Your first message is what the work will cost, not the work: no tool call, \
          one sentence naming what you will find, then a block that opens with \
-         ```plan, three lines -- rounds, tokens, minutes -- and the fence again.",
+         ```plan, three lines -- rounds: 2, tokens: 12k, minutes: 2 -- and the \
+         fence again.",
         place(root, policy),
         ""
     )

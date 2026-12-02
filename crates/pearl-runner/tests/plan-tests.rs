@@ -125,6 +125,34 @@ async fn given_a_row_that_priced_a_small_change_when_it_is_run_then_the_work_sta
     );
 }
 
+// The price this story carries is the one the first real row wrote, word
+// before number, and the row answered without the work ever starting: the
+// estimate had been read as prose. A price a person would read is a price.
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_priced_a_small_change_count_first_when_it_is_run_then_the_work_starts() {
+    let dir = TempDir::new().unwrap();
+    let script = Script::new(vec![
+        Step::Say(
+            "I'll search ci/ for the workflow and answer in a file and a line.\n\n\
+             ```plan\n2 rounds\n12k tokens\n2 minutes\n```",
+        ),
+        Step::Say("`ci/status.yml` has a cron trigger and sends the counts"),
+    ]);
+    let asked = script.asked.clone();
+    let mut a = setup(&dir, script, None);
+    let (id, _) = a.queue.append("does anything send the download counts?");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Done);
+    assert_eq!(row.plan.map(|p| p.tokens), Some(12_000), "the price was read as prose");
+
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2, "the estimate is a round, not the answer");
+    assert!(said(&asked[1]).contains("the plan is taken"));
+}
+
 #[rstest]
 #[tokio::test]
 async fn given_a_row_that_priced_more_than_the_preset_when_it_is_run_then_the_row_shows_the_price_and_one_key()
