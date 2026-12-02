@@ -241,6 +241,10 @@ async fn given_a_row_that_priced_more_than_the_preset_when_it_is_run_then_the_ro
         second.contains("plan: ~40 rounds, ~300.0k tokens, ~20 min"),
         "the resumed round was not told the price it was approved at: {second}"
     );
+    assert!(
+        second.contains("the plan is taken"),
+        "the key the human pressed is not said in their name: {second}"
+    );
 }
 
 #[rstest]

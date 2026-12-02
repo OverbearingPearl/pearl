@@ -1347,7 +1347,9 @@ and a fenced plan of rounds, tokens and minutes. Under the preset the work
 starts in the next round; over it the row waits with the price on its own line
 and one key that runs it, because a question asked before the spend is one
 press and a wall after it is a person deciding what the machine should try
-next. The price is not an answer either: the round after it is the work, so the
+next. The key is the answer, so it is written in the human's name before the
+stretch that follows -- `the plan is taken` -- and the round after it is the
+work, not a second reading of the price. The price is not an answer either: the round after it is the work, so the
 ground says to do the work, write the answer, or name what blocks it, and never
 to end on what the row is about to do. Every round after the price is told where it stands against the plan --
 `round 3 of 2 ... are past it` -- which is what makes a loop converge instead of

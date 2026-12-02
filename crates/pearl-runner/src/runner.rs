@@ -1213,6 +1213,19 @@ impl<P: Provider + Sync> Runner<P> {
             self.store.append(EntryRole::User, s)?;
         }
         self.queue.drain_steering(id)?;
+        // A price that waited on the key is a price the human has taken: the
+        // key is their answer, and it is said in their name before the work,
+        // so the first round of this stretch is the work and not a second
+        // reading of the price. The debt is set on the round that stopped and
+        // cleared on the round that reads it, so a row that ran through its
+        // price never comes back here.
+        if self.queue.plan_owed(id)
+            && let Some(plan) = self.queue.plan(id)
+        {
+            self.queue.plan_paid(id)?;
+            self.store
+                .append(EntryRole::User, facts::plan_taken(Some(plan)))?;
+        }
         let said = self.store.append(EntryRole::User, title.clone())?;
         self.request = Some((id, said, title));
         // A nested task is a decomposition: its parts ran first, and the whole
