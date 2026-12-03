@@ -39,15 +39,16 @@ had already coloured a failed badge red on a theme whose errors are orange.
 The surface names no colour. `crates/pearl-tui/src/style.rs` owns three styles
 and the whole crate draws through them: `dim()` for furniture (rules, hints,
 keys, the chrome around the work), `strong()` for emphasis (a topic, a notice,
-the badge of a task that wants a look), `marked()` for the cursor's row and for
-inline code, both rendered in the terminal's own two colours swapped.
+the badge of a task that wants a look), `marked()` for the row a picker's hand
+is on, in the terminal's own two colours swapped.
 
 Meaning that would once have been a colour is carried by a glyph or by the
 words already present: `▶ ✓ ✗ ‖ ⊘` say which state a task is in, and the notice
 line says what happened. A state that needed a colour to be readable is a state
 that needs a better glyph, and that is the work.
 
-A story keeps the rule honest: `given_every_screen_when_it_is_drawn_then_no_cell_carries_a_colour_of_ours`
+A story keeps the rule honest:
+`given_every_screen_when_it_is_drawn_then_no_cell_carries_a_colour_of_ours`
 walks every cell of a busy surface — queue with running, done and failed tasks,
 a notice, a report, a picker and the help — and fails if any `fg` or `bg` is
 anything but `Reset`.
@@ -59,9 +60,16 @@ black-and-white terminal, and it cannot drift back: a colour sneaks in once and
 the cell story fails. Emphasis has to be spent carefully, because weight and
 dimness are fewer tools than colour and hue: three levels of meaning is the
 budget, and a fourth asks for a glyph instead. Reverse is kept for exactly one
-job, a `Failed` badge: it is the terminal's own two colours swapped, not a
-background we chose, and the state that must not be mistaken for `Done` is worth
-the one cell where the rule bends.
+job, the row the human has walked to in a list being chosen from: it is the
+terminal's own two colours swapped, not a background we chose, and it sits
+where the press that got there put their attention.
+
+A `Failed` badge used to be the second job, and is not any more. The block of
+the terminal's other colour landed on a row in a list read line by line, on
+something the human had not reached for, and the `✗` says the state on its own
+in a monochrome terminal. A row that ended badly now carries weight, and the
+words of its answer; being mistaken for `Done` is answered by the glyph that is
+already there.
 
 Cost: a design that once used hue to separate "running" from "paused" now
 separates them with a glyph and a weight, which is one more thing to read on a

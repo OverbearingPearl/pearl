@@ -66,7 +66,11 @@ fn badge_style(node: &pearl_core::TaskNode) -> Style {
     match node.state {
         NodeState::Running => style::strong(),
         NodeState::AwaitingInput => style::strong().add_modifier(Modifier::UNDERLINED),
-        NodeState::Failed => style::marked(),
+        // A task that ended badly is weight and its `✗`, not reverse: a block
+        // of the terminal's other colour inside a list read line by line is a
+        // mark the human never reached for, and the glyph already tells this
+        // state from `Done` in a monochrome terminal.
+        NodeState::Failed => style::strong(),
         NodeState::Done | NodeState::Paused => style::dim(),
         _ => Style::default(),
     }

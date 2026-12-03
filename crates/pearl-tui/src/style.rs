@@ -10,8 +10,8 @@
 //! including a monochrome one.
 //!
 //! So: weight for what matters, dimness for furniture, an underline for the
-//! part of an example the human must type, reverse for the badge of a task that
-//! failed. Nothing else. A meaning that cannot be carried by one of these is
+//! part of an example the human must type, reverse for the words a mark has
+//! chosen. Nothing else. A meaning that cannot be carried by one of these is
 //! carried by a glyph or by words, which is where the badges and the notice
 //! line already live -- a topic is a row of the list with a cross in front of
 //! it and no style of its own.
@@ -46,14 +46,21 @@ pub fn cursor() -> Style {
 
 /// The words a mark has chosen, in the terminal's own two colours swapped: a
 /// run of them reads as one thing, and the caret inside it is still the caret.
-/// The same two colours carry a failed task's badge, which is the one place
-/// where being mistaken for something else is worse than being plain.
+/// This is the only reverse the surface owns: a reverse on a mark the human did
+/// not reach for is a block of the terminal's other colour on a page they are
+/// reading, and the glyph already says what it means.
 pub fn chosen() -> Style {
     Style::default().add_modifier(Modifier::REVERSED)
 }
 
-/// The badge of a task that ended badly, in the terminal's own two colours
-/// swapped: the one state that must not be mistaken for `Done`.
+/// The row a picker's hand is on, in the terminal's own two colours swapped:
+/// the block sits where the arrows have walked to, which is where the press
+/// that put it there left the human's attention.
+///
+/// A task that ended badly used to be drawn with this too. It is not any more:
+/// the block was a strap of the terminal's other colour inside a list read line
+/// by line, on a row the human never walked to, and the `✗` says the state on
+/// its own in a monochrome terminal. `strong()` says `Failed`.
 pub fn marked() -> Style {
     Style::default().add_modifier(Modifier::REVERSED)
 }

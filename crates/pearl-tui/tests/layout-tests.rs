@@ -6,7 +6,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use pearl_core::Queue;
-use pearl_tui::{App, Panes, key, report_lines, report_offset, row_style, screen};
+use pearl_tui::{App, Panes, cell_style, key, report_lines, report_offset, row_style, screen};
 use rstest::rstest;
 
 /// The rendered text without whitespace: a wide character takes two cells and
@@ -2269,5 +2269,38 @@ fn given_a_correction_not_yet_read_when_the_list_is_drawn_then_the_row_counts_it
     assert!(
         !row.contains("to read"),
         "the count outlived the drain: {row}"
+    );
+}
+
+/// A task that ended badly is told apart by its `✗` and its weight, not by
+/// swapping the terminal's two colours across the row. The reversed cell was a
+/// strap of the terminal's other colour inside a list the human reads line by
+/// line, on a row they never walked to; the glyph already separates this state
+/// from `Done` in a monochrome terminal, which is the palette the surface must
+/// be legible in.
+#[rstest]
+fn given_a_failed_task_when_the_list_is_drawn_then_no_cell_of_its_row_swaps_the_terminal_colours() {
+    use pearl_core::Queue;
+    let queue = Queue::new();
+    let (failed, _) = queue.append("break the build");
+    queue.start(failed).unwrap();
+    queue.fail(failed, "it broke").unwrap();
+    let app = App::new(queue);
+
+    let screen = screen(&app, 80, 10);
+    let row = screen
+        .lines()
+        .position(|line| line.contains('\u{2717}'))
+        .unwrap_or_else(|| panic!("the state is not on any row:\n{screen}")) as u16;
+    let reversed: Vec<u16> = (0..80)
+        .filter(|x| {
+            cell_style(&app, 80, 10, (*x, row))
+                .1
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
+        .collect();
+    assert!(
+        reversed.is_empty(),
+        "the failed row swaps the terminal's colours at {reversed:?}\n{screen}"
     );
 }
