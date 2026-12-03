@@ -172,14 +172,52 @@ fn given_a_child_task_when_it_is_charged_then_the_parent_is_not_charged_twice() 
     assert_eq!(q.get(child).unwrap().cost.up, 100);
 }
 
+fn served(up: u32, cached: u32) -> Cost {
+    let mut cost = Cost::round(up, 20, 2000);
+    cost.cached = cached;
+    cost
+}
+
 #[rstest]
 fn given_a_round_that_read_more_than_it_added_when_it_is_billed_then_it_says_both_numbers() {
-    let bill = Bill::reading(Cost::round(1500, 20, 2000), 500, "read crates/x.rs");
+    // What the round added, and what the cache served it: two measurements of
+    // the same request, so `↑0.5k+1.0k` is a hundred new tokens and a thousand
+    // that came back free.
+    let bill = Bill::reading(served(1500, 1000), 500, "read crates/x.rs");
     assert_eq!(
         bill.describe(),
         "read crates/x.rs  ↑0.5k+1.0k ↓20 2.0s",
         "a round that re-read the conversation claimed all of it as new, or \
          compared two numbers in two units"
+    );
+}
+
+#[rstest]
+fn given_a_round_that_re_read_everything_it_already_knew_when_it_is_billed_then_the_second_half_is_the_cache() {
+    // The second half is the provider's own cached count and not the rest of
+    // the prompt: a round that added a hundred tokens of a 1500-token prompt
+    // rides a cache that served all 1400, and the line has to say 1400 -- the
+    // arithmetic `1500 - 100` said 1400 too, and said it for the wrong reason.
+    let bill = Bill::reading(served(1500, 1400), 100, "answer");
+    assert_eq!(
+        bill.describe(),
+        "answer  ↑0.1k+1.4k ↓20 2.0s",
+        "two measurements in one unit, the larger one naming it"
+    );
+}
+
+#[rstest]
+fn given_a_round_changed_the_model_when_it_is_billed_then_it_says_nothing_came_back() {
+    // A cache is kept per model, so the first round after `m` is the whole
+    // conversation at full price. It added nothing -- the conversation is the
+    // one that was just read -- and the cache served nothing. The old reading
+    // filled the second half with `up - added` and printed `↑0+1.5k`, which is
+    // the dear round wearing the cheap round's clothes.
+    let bill = Bill::reading(served(1500, 0), 0, "answer");
+    assert_eq!(
+        bill.describe(),
+        "answer  ↑0+0 ↓20 2.0s",
+        "the round that paid full price for the whole prompt read as served whole"
     );
 }
 

@@ -17,7 +17,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use tempfile::TempDir;
 
 /// A model that spends two rounds on tools and then answers, billing a
-/// conversation that grows by five hundred tokens a round.
+/// conversation that grows by five hundred tokens a round, with the cache
+/// serving everything that was already there.
+///
+/// The cache is the reason the second figure of a bill exists, so this model
+/// reports one: a round that read 1500 tokens and added 500 of them was served
+/// the other thousand. A mock that reports `cached: 0` would make every bill
+/// print a zero in the place the story is about.
 struct Grower {
     asked: AtomicUsize,
 }
@@ -25,10 +31,13 @@ struct Grower {
 impl Provider for Grower {
     async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
         let round = self.asked.fetch_add(1, Ordering::SeqCst);
-        let (prompt, completion) = match round {
-            0 => (1_000, 10),
-            1 => (1_500, 20),
-            _ => (2_000, 30),
+        // Prompt, completion, and how much of the prompt the cache served:
+        // the first round has nothing cached yet, and every round after it was
+        // served the conversation as it stood before this round added to it.
+        let (prompt, completion, cached) = match round {
+            0 => (1_000, 10, 0),
+            1 => (1_500, 20, 1_000),
+            _ => (2_000, 30, 1_500),
         };
         let call = match round {
             0 => Some("echo one >> work.txt"),
@@ -58,7 +67,7 @@ impl Provider for Grower {
             usage: Usage {
                 prompt_tokens: prompt,
                 completion_tokens: completion,
-                cached_tokens: 0,
+                cached_tokens: cached,
             },
         })
     }
@@ -106,8 +115,8 @@ async fn given_a_round_that_read_more_than_it_added_when_the_report_is_read_then
     // The second round read a conversation of 1.5k tokens and added five
     // hundred of them. Saying `↑1.5k` alone tells the human it added all of
     // them, which is the mistake this story is about. Both halves are spelled
-    // in one unit, and the second is the part that was already known:
-    // `↑0.5k+1.0k`, never a bare count beside a scaled one.
+    // in one unit: `↑0.5k+1.0k`, the five hundred that were new and the
+    // thousand the cache handed back, never a bare count beside a scaled one.
     assert!(
         report.contains("↑0.5k+1.0k"),
         "the second round does not say what it added:\n{report}"

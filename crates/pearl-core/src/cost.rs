@@ -112,9 +112,10 @@ impl Cost {
     /// The same reading with a different figure in the `↑` place.
     ///
     /// A round does not add the tokens it reads: it re-reads the conversation
-    /// and bills for all of it. A bill that says what it added joins the two
-    /// halves of its own reading -- what was new, what was already known -- and
-    /// the money the row sums is the one that was billed.
+    /// and bills for all of it. A bill that says what it added puts that figure
+    /// in the `↑` place and lets the cost's own split follow it -- what was
+    /// new, what the cache served -- so the line says both things and leaves
+    /// the whole charge in the ledger the row sums.
     pub fn describe_as(&self, up: &str) -> String {
         format!("↑{up} ↓{} {}", tokens(self.down), elapsed(self.ms))
     }
@@ -191,16 +192,24 @@ impl Bill {
 
     /// The bill the way a line prints it.
     ///
-    /// `↑6.8k+77.8k` is the provider's charge split into what was new and what
-    /// the cache served; a round that re-read a conversation it already knew
-    /// prints its own split -- `↑0.5k+1.0k` -- so the row says what this round
-    /// added and what it merely re-read. The first round of a task, or a bill
-    /// read back from an older log, has no second figure and says `+0`.
+    /// `↑6.8k+77.8k` is what this round added and what the cache served it: the
+    /// second figure is the provider's own cached count, not the remainder of
+    /// the first, so a round the cache served nothing prints a zero and means
+    /// it. `↑0.5k+1.0k` is a round that re-read a conversation it already knew;
+    /// `↑1.0k+0` is the first round after a model change, where a cache is kept
+    /// per model and the whole prompt came back at full price.
+    ///
+    /// The first round of a task, or a bill read back from an older log, has no
+    /// growth to name and falls back to the charge's own split.
     pub fn bill(&self) -> String {
         match self.added {
             Some(added) if added < self.cost.up => {
-                let (added, rest) = in_one_unit(added, self.cost.up - added);
-                self.cost.describe_as(&format!("{added}+{rest}"))
+                // A provider that claims more cache than it billed is a
+                // provider saying the prompt it charged for was known whole;
+                // the reading is still what it served, capped at the charge.
+                let cached = self.cost.cached.min(self.cost.up);
+                let (added, cached) = in_one_unit(added, cached);
+                self.cost.describe_as(&format!("{added}+{cached}"))
             }
             _ => self.cost.describe(),
         }
