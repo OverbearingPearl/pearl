@@ -172,16 +172,25 @@ How a row reads from outside, in one word and the fact that earned it
 the tree, or -- from the fifth round on -- when under a quarter of the row's
 own bill is new, the rest being the same conversation sent again. `drunk`
 after eight such rounds: the tools are withheld for that round, so the round
-it answers in is the round it stops in, and the move it named opens as the row
-after it, queued (ADR 67). The word is the loop's own -- kept in `facts.rs`
-and spoken to the model, never printed on the surface: the human sees the same
-fact as rounds that changed nothing, in the tree.
+it answers in is the round it stops in, and the first move it named opens as
+the row after it, queued -- one move, not the list (ADR 67). The word is the
+loop's own -- kept in `facts.rs` and spoken to the model, never printed on the
+surface: the human sees the same fact as rounds that changed nothing, in the
+tree.
 
 An observation and never a control of its own: the word stops nothing and the
 effort sent to the endpoint does not change, because a row that reads `drunk`
 is still the one that knows what it was asked. What withholds the tools is the
 round the loop builds from the reading, not the reading itself: the row is
 asked for words and answers, so a `drunk` row is not a wall and not an ending.
+
+Withholding the tools is not free. A request without tools does not match the
+prefix cache a request with tools warmed, so the round it is withheld for is
+paid at the full rate: in the run ADR 67 was written from, the ninth round
+carried 3% of what the eighth carried and still cost 27.7k tokens whole. A row
+pays that once, not once a round, and it is the price of the last word rather
+than a reason not to say it.
+
 The thresholds are magic numbers kept in this one place so the next person can
 argue with them instead of hunting them across the loop.
 
@@ -197,16 +206,19 @@ read twice, and the bill read afterwards is a second number: what the endpoint
 charged for the request, not what the loop predicted it would.
 
 The second is the carry block: the words a row owes when the window is nearly
-full -- what this row has established, what it tried and what it learned,
-closed by a line that starts `still owed:` naming what any row on this line
-promised and has not done, or `still owed: none`. The mechanism asks for that
-line and refuses a page without it -- the page comes back with words saying
+full -- what this row has established, what it tried, what it learned and what
+is left, closed by a line that starts `still owed:` naming what any row on this
+line promised and has not done, or `still owed: none`. The mechanism asks for
+that line and refuses a page without it -- the page comes back with words saying
 what is missing -- so what a page owes the rows it replaces is a rule and not
-a hope that the row was thorough. The block is the content, the fold is the
-entry that records it, and the page is what the block becomes (ADR 68).
+a hope that the row was thorough. The block is the content, and the fold is
+what the row does with it: the act of writing it, the `Role::Fold` entry that
+records it and the only word the tree has for it (ADR 68).
 
-An entry is carried only when it is a message, which is why a page reaches
-the model while the snapshot saved beside it does not (ADR 33).
+An entry reaches the model only when it can be put on the wire as a message,
+which is why a page is carried and the snapshot saved beside it is not: the
+view is a projection of the log into messages, and a checkpoint of where the
+row had got to projects into nothing.
 
 ### Fold
 
