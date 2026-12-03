@@ -319,11 +319,6 @@ pub struct Runner<P: Provider> {
     /// a fact about the row's spend, said once per window rather than once
     /// per round, so a long row carries the fact without burying its report.
     spend_told: std::collections::HashMap<TaskId, u32>,
-    /// Whether a fold is waiting for the bill that prices its rewrite. The
-    /// fold's own notice speaks in the meter's estimate; the rewrite's cost
-    /// is only known once the endpoint has billed the first request after
-    /// it, so the fold leaves this flag and the bill settles the debt.
-    fold_owed: bool,
     /// The share of each row's last request the endpoint served from cache,
     /// in percent. A row whose cache held and then collapses has had its
     /// prefix rewritten or let go, and the bill shows it before any eye does.
@@ -369,7 +364,6 @@ impl<P: Provider + Sync> Runner<P> {
             ceiling: None,
             stubbed: std::cell::Cell::new(0),
             spend_told: std::collections::HashMap::new(),
-            fold_owed: false,
             cache_seen: std::collections::HashMap::new(),
             cache_told: std::collections::HashMap::new(),
             asking: None,
@@ -675,7 +669,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// view held when the round began, so the next request carries the page and
     /// the round that wrote it -- nothing is summarised, nothing is truncated,
     /// and no second model is asked to read the transcript the first one wrote.
-    fn take_page(&mut self, said: &str) -> Result<bool, RunnerError> {
+    fn take_page(&mut self, id: TaskId, round: usize, said: &str) -> Result<bool, RunnerError> {
         let Some(page) = facts::carry(said) else {
             return Ok(false);
         };
@@ -683,6 +677,7 @@ impl<P: Provider + Sync> Runner<P> {
         if last == 0 {
             return Ok(false);
         }
+        let was = self.read_view;
         self.store.append_fold(
             page,
             pearl_log::Coverage {
@@ -697,6 +692,18 @@ impl<P: Provider + Sync> Runner<P> {
         self.read_view = self
             .meter
             .total(self.view_for_task()?.iter().flat_map(|e| e.weighed()));
+        // A fold that happens silently is indistinguishable from a model that
+        // forgot: the row says how much of its own history it wrote down.
+        let _ = self.noticed(
+            id,
+            round,
+            format!(
+                "history: folded {} rounds into a page, {} -> {}, to fit the window",
+                round.saturating_sub(1),
+                pearl_core::tokens(was),
+                pearl_core::tokens(self.read_view),
+            ),
+        );
         Ok(true)
     }
     /// Where the conversation is folded, in the meter's own scale.
@@ -709,11 +716,11 @@ impl<P: Provider + Sync> Runner<P> {
     /// the reading that let the request out in the first place was the same
     /// estimate, and it must not be trusted to land just under the edge.
     ///
-    /// Before any refusal this is the human's number, which is the only
-    /// reading there is. A fold still keeps `tail_tokens` and calls a fold
-    /// worth making above `min_fold_tokens`, both drawn from whatever this
-    /// returns, so a smaller ceiling makes a tighter fold rather than one that
-    /// reclaims nothing.
+    /// Before any refusal this is the human's number, the product of the
+    /// window and the share, which is the only reading there is. After one,
+    /// it is the smaller of that and half of what was refused, because the
+    /// estimate that sent the request out is the estimate that must not be
+    /// trusted twice.
     fn fold_at(&self) -> u32 {
         let set = self.settings.fold_at();
         match self.ceiling {
@@ -746,7 +753,6 @@ impl<P: Provider + Sync> Runner<P> {
         self.queue.charge(id, bill);
         self.gauge.charge(cost);
         self.tell_the_spend(id, rounds == 1);
-        self.tell_the_rewrite(id, cost);
         self.tell_the_cache(id, added.is_some(), billed, cost.cached.min(billed));
         // The same basis the view is weighed on, calls included: a meter
         // calibrated on the prose alone would learn a weight inflated by
@@ -834,35 +840,6 @@ impl<P: Provider + Sync> Runner<P> {
                  more than one acceptance, split it into rows",
                 pearl_core::tokens(node.cost.up),
                 pearl_core::tokens(new as u32),
-            ),
-        );
-    }
-
-    /// Tell the human what the endpoint billed for a fold's rewrite.
-    ///
-    /// A fold rewrites the head of the conversation, and the endpoint's cache
-    /// is a promise about prefixes: nothing after a rewritten head can hit,
-    /// so the first request after a fold is billed the whole conversation at
-    /// full price. The fold's own notice speaks in the meter's estimate; this
-    /// speaks in the provider's own bill -- the number a human needs to judge
-    /// whether a wider window, which carries the same history at cache price,
-    /// would have been the cheaper shape.
-    fn tell_the_rewrite(&mut self, id: TaskId, round: pearl_core::Cost) {
-        if !std::mem::take(&mut self.fold_owed) {
-            return;
-        }
-        let full = round.up.saturating_sub(round.cached.min(round.up));
-        if full == 0 {
-            return;
-        }
-        let rounds = self.queue.get(id).map(|n| n.cost.rounds).unwrap_or(0);
-        let _ = self.noticed(
-            id,
-            rounds as usize,
-            format!(
-                "fold: the rewrite was billed {} full price -- a wider window \
-                 carries the same history at cache price",
-                pearl_core::tokens(full),
             ),
         );
     }
@@ -1078,12 +1055,6 @@ impl<P: Provider + Sync> Runner<P> {
         // them is a task reading instead of working, and the loop says so in
         // the round's own answer rather than letting it stay silent.
         let mut single_calls = 0usize;
-        // How many rounds in a row have only looked. Every one of them
-        // re-sent the whole conversation to read with; a run of them is a
-        // survey, and a survey is the one thing a child's narrower window
-        // does cheaper. Whether a round looked is measured against the
-        // workspace below, not read off its commands.
-        let mut looking = 0usize;
         // Whether this stretch has changed anything yet. Said in every round's
         // own answer while it has not: the model that answers a request with
         // words is the one who can tell what the words are worth, and the
@@ -1148,9 +1119,6 @@ impl<P: Provider + Sync> Runner<P> {
             // space would stop the row again, forever, without ever seeing what
             // they said.
             for text in self.read_steering(id)? {
-                // A direction is work, so the run of looks it interrupts is
-                // over and the count starts again.
-                looking = 0;
                 messages.push(ChatMessage::new(Role::User, text));
             }
             // Everything true of the row, in one message, rebuilt every
@@ -1486,11 +1454,6 @@ impl<P: Provider + Sync> Runner<P> {
                             // so the command's words are all there is to read.
                             _ => !looked,
                         };
-                        looking = if !asked.is_empty() && !worked {
-                            looking + 1
-                        } else {
-                            0
-                        };
                         for ((at, _), mut output) in asked.iter().zip(outputs) {
                             let call = &completion.tool_calls[*at];
                             if let Some(notice) = output.notice.clone() {
@@ -1558,17 +1521,7 @@ impl<P: Provider + Sync> Runner<P> {
                                     }
                                 }
                             }
-                            if looking >= 4 {
-                                // One remark, not two: a run of looks is
-                                // made of single calls, and the round count
-                                // that names the run names the shape of it.
-                                said.push_str(&format!(
-                                    "\n[the loop: {looking} rounds in a row have only looked; \
-                                     the readings you still need belong in one message, and a \
-                                     survey this long belongs to a child (spawn) -- its answer \
-                                     comes back a paragraph, not a window]"
-                                ));
-                            } else if single_calls >= 3 {
+                            if single_calls >= 3 {
                                 said.push_str(&format!(
                                     "\n[the loop: {single_calls} rounds in a row have each \
                                      asked for one call; the calls you already know you \
@@ -1605,7 +1558,7 @@ impl<P: Provider + Sync> Runner<P> {
                 // it, this one included: the round is the page's own source,
                 // and a page that left it behind would carry its raw material
                 // beside its summary.
-                if self.take_page(&completion.content)? {
+                if self.take_page(id, rounds, &completion.content)? {
                     messages = self.messages()?;
                 }
                 continue;

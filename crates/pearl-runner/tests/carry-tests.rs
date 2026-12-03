@@ -103,3 +103,31 @@ async fn given_a_row_that_read_two_files_when_it_writes_a_page_then_the_request_
         "a round before the page is still in the request: {last}"
     );
 }
+
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_wrote_a_page_when_the_report_is_read_then_it_says_how_much_it_folded() {
+    let dir = TempDir::new().unwrap();
+    let provider = Paging {
+        asked: Arc::new(Mutex::new(Vec::new())),
+        round: AtomicUsize::new(0),
+    };
+    let mut a = setup(&dir, provider);
+    let (id, _) = a.queue.append("read it");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    let folded = row
+        .notices
+        .iter()
+        .find(|said| said.contains("into a page"))
+        .unwrap_or_else(|| panic!("the page happened in silence: {:?}", row.notices));
+    assert!(
+        folded.contains("folded 2 rounds into a page"),
+        "the notice does not say how much was written down: {folded}"
+    );
+    assert!(
+        folded.contains("->") && folded.contains("to fit the window"),
+        "the notice does not say what the page bought: {folded}"
+    );
+}

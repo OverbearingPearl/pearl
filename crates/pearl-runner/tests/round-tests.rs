@@ -326,126 +326,6 @@ async fn given_a_row_the_human_gave_another_stretch_when_the_older_outputs_refol
 
 #[rstest]
 #[tokio::test]
-async fn given_four_rounds_in_a_row_that_only_looked_when_the_next_is_asked_then_the_loop_says_to_batch_or_spawn()
-{
-    let dir = TempDir::new().unwrap();
-    let plan = Plan::new(vec![
-        vec![("bash", r#"{"command":"grep -n alpha a.txt"}"#)],
-        vec![("bash", r#"{"command":"grep -n alpha b.txt"}"#)],
-        vec![("bash", r#"{"command":"grep -n alpha c.txt"}"#)],
-        vec![("bash", r#"{"command":"grep -n alpha d.txt"}"#)],
-    ]);
-    let asked = plan.asked.clone();
-    let mut a = setup(&dir, plan);
-    let (id, _) = a.queue.append("survey the files");
-    a.run().await.unwrap();
-    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
-
-    let asked = asked.lock().unwrap();
-    let last = answers(&asked[4]).pop().expect("a tool answer");
-    assert!(
-        last.contains("4 rounds in a row have only looked"),
-        "a run of looks went unremarked: {last}"
-    );
-    assert!(
-        last.contains("child (spawn)"),
-        "the remark does not name the way out: {last}"
-    );
-}
-
-#[rstest]
-#[tokio::test]
-async fn given_a_round_that_worked_when_the_run_of_looks_broke_then_the_count_starts_over() {
-    let dir = TempDir::new().unwrap();
-    let plan = Plan::new(vec![
-        vec![("bash", r#"{"command":"grep -n alpha a.txt"}"#)],
-        vec![("bash", r#"{"command":"grep -n alpha b.txt"}"#)],
-        vec![("bash", r#"{"command":"echo wrote >> a.txt"}"#)],
-        vec![("bash", r#"{"command":"grep -n alpha c.txt"}"#)],
-        vec![("bash", r#"{"command":"grep -n alpha d.txt"}"#)],
-    ]);
-    let asked = plan.asked.clone();
-    let mut a = setup(&dir, plan);
-    let (id, _) = a.queue.append("look, write, look");
-    a.run().await.unwrap();
-    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
-
-    let asked = asked.lock().unwrap();
-    for (n, round) in asked.iter().enumerate().skip(1) {
-        for answer in answers(round) {
-            assert!(
-                !answer.contains("only looked"),
-                "round {n} was told of a run the write had broken: {answer}"
-            );
-        }
-    }
-}
-
-#[rstest]
-#[tokio::test]
-async fn given_a_run_of_looks_when_the_loop_remarks_it_then_the_one_call_remark_is_not_repeated()
-{
-    let dir = TempDir::new().unwrap();
-    let plan = Plan::new(vec![
-        vec![("read", r#"{"path":"a.txt"}"#)],
-        vec![("read", r#"{"path":"b.txt"}"#)],
-        vec![("read", r#"{"path":"c.txt"}"#)],
-        vec![("read", r#"{"path":"d.txt"}"#)],
-    ]);
-    let asked = plan.asked.clone();
-    let mut a = setup(&dir, plan);
-    let (id, _) = a.queue.append("read four files one at a time");
-    a.run().await.unwrap();
-    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
-
-    let asked = asked.lock().unwrap();
-    let last = answers(&asked[4]).pop().expect("a tool answer");
-    assert!(last.contains("only looked"), "the run went unremarked: {last}");
-    assert!(
-        !last.contains("each asked for one call"),
-        "two remarks said the same thing twice: {last}"
-    );
-}
-
-#[rstest]
-#[tokio::test]
-async fn given_rounds_that_batched_their_reads_when_they_still_only_look_then_the_loop_says_so()
-{
-    let dir = TempDir::new().unwrap();
-    let plan = Plan::new(vec![
-        vec![
-            ("read", r#"{"path":"a.txt"}"#),
-            ("read", r#"{"path":"b.txt"}"#),
-        ],
-        vec![
-            ("read", r#"{"path":"c.txt"}"#),
-            ("read", r#"{"path":"d.txt"}"#),
-        ],
-        vec![
-            ("read", r#"{"path":"a.txt"}"#),
-            ("read", r#"{"path":"b.txt"}"#),
-        ],
-        vec![
-            ("read", r#"{"path":"c.txt"}"#),
-            ("read", r#"{"path":"d.txt"}"#),
-        ],
-    ]);
-    let asked = plan.asked.clone();
-    let mut a = setup(&dir, plan);
-    let (id, _) = a.queue.append("read in pairs");
-    a.run().await.unwrap();
-    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
-
-    let asked = asked.lock().unwrap();
-    let last = answers(&asked[4]).pop().expect("a tool answer");
-    assert!(
-        last.contains("4 rounds in a row have only looked"),
-        "batching the looking is still looking: {last}"
-    );
-}
-
-#[rstest]
-#[tokio::test]
 async fn given_a_look_that_touches_a_file_already_read_when_the_answer_is_read_then_the_repeat_is_named()
 {
     let dir = TempDir::new().unwrap();
@@ -493,7 +373,7 @@ async fn given_a_file_written_between_looks_when_the_look_comes_again_then_the_r
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_only_looked_for_five_rounds_when_the_next_round_is_asked_then_it_is_told_where_it_stands()
+async fn given_a_row_that_only_looked_for_five_rounds_when_the_next_round_is_asked_then_it_is_told_how_it_reads()
 {
     let dir = TempDir::new().unwrap();
     // Six reads of the same file: nothing written, nothing changed. The loop
@@ -520,8 +400,9 @@ async fn given_a_row_that_only_looked_for_five_rounds_when_the_next_round_is_ask
     let asked = asked.lock().unwrap();
     let last = said(&asked[6]);
     assert!(
-        last.contains("[the loop: 5 rounds in a row have only looked"),
-        "the round was not told how long it had been looking: {last}"
+        last.contains("the loop reads tipsy")
+            && last.contains("5 rounds in a row have changed nothing"),
+        "the round was not told how it reads: {last}"
     );
 }
 

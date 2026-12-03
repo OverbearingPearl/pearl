@@ -91,8 +91,8 @@ impl Gauge {
     /// The same climb, told with what the page is measured against: `ctx
     /// 22k/128k·⅜` says how near the history is to folding, which is what a
     /// person watching a night of work acts on, and it names both numbers that
-    /// decide it -- the ceiling `w` and `W` change, and the share of it the
-    /// trigger sets. The share is spelled against the ceiling rather than as a
+    /// decide it -- the window `w` and `W` change, and the share of it the
+    /// trigger sets. The share is spelled against the window rather than as a
     /// token count so that the knob beside the reading is the one the reading
     /// is about.
     pub fn fill_and_fold(&self, window: u32, fold: u32) -> String {

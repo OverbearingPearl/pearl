@@ -2,7 +2,7 @@
 //! row it is working.
 //!
 //! These sentences used to be written where they were needed: the price beside
-//! the tool output, the ceiling in its own message, the "nothing changed" line
+//! the tool output, the room in its own message, the "nothing changed" line
 //! stapled to the last result of a round. Each was right on its own and the set
 //! was a patchwork -- a fact about the row could arrive in a tool result, in a
 //! user message, or not at all, depending on which branch ran.
