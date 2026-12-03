@@ -1217,6 +1217,29 @@ fn given_emacs_keys_when_the_read_screen_is_open_then_its_own_keys_scroll_it() {
     );
 }
 
+/// A files screen is a read screen with different words. Once it is closed the
+/// next `v` owes the human the task's request, not the last file list they
+/// happened to ask for: `read_text` is the words, `read` is only the door.
+#[rstest]
+fn given_a_closed_files_screen_when_the_request_key_is_pressed_then_the_request_is_shown() {
+    let mut app = reading_app(Keys::Plain);
+    app.read_text = Some(String::from("what this task touched\n\nop 0  src/lib.rs"));
+    app.read = true;
+
+    app.handle_key(key(KeyCode::Esc));
+    assert!(!app.read, "Escape did not close the files screen");
+
+    app.handle_key(key(KeyCode::Char('v')));
+
+    assert!(app.read, "v did not open the request screen");
+    assert_eq!(app.read_text, None, "the old file list is still in the screen");
+    let drawn = screen(&app, 80, 20);
+    assert!(
+        drawn.contains("a long answer") && !drawn.contains("op 0"),
+        "the request screen still shows the last file list:\n{drawn}"
+    );
+}
+
 /// Every style's read screen names the keys that actually move it, and every
 /// key it names moves it. A hint that promised `PgUp|PgDn` to a vim hand would
 /// leave out `f`|`b`, and a hint that promised `f`|`b` to a plain hand would

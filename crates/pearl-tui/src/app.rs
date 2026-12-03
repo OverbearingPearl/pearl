@@ -1363,6 +1363,7 @@ impl App {
         if self.read {
             self.read = false;
             self.read_at = 0;
+            self.read_text = None;
             return;
         }
         // Nothing is open, so the chord asked to leave -- and leaving takes
@@ -1431,6 +1432,7 @@ impl App {
             if !self.scroll_read(key) {
                 self.read = false;
                 self.read_at = 0;
+                self.read_text = None;
             }
             return;
         }
@@ -1901,6 +1903,7 @@ impl App {
             KeyCode::Char('v') => {
                 self.read = true;
                 self.read_at = 0;
+                self.read_text = None;
             }
             // Rewrite the focused task where it stands. Moving it through the
             // hand would lose the two things this keeps: its place on the list
