@@ -1780,7 +1780,7 @@ impl App {
             }
             // One pair of keys for one act: putting words in a place. With a
             // task in the hand the words are the task; without one they are a
-            // line typed now. `p`/`P` were the same act under a vim letter.
+            // line typed now.
             KeyCode::Char('a') => match self.hand {
                 Some(_) => self.place_hand(Position::After),
                 None => self.prompt(InputKind::Append),
@@ -2885,20 +2885,18 @@ impl App {
                 self.place_in_view("topic", Request::topic(text), Position::Last);
             }
             InputKind::Append => {
-                // The row under the cursor is the place: a topic takes the work
-                // inside, at its end, and a task takes it right after itself.
-                // Both mean "where I am pointing", which is why the hand and an
-                // empty hand go through the same reading.
-                let position = self.near_place(Position::After);
-                self.place_in_view("append", Request::task(text), position);
+                // The row under the cursor is the place: this is the row after
+                // that one, standing on the level that row stands on. Inside a
+                // topic that is a part after the cursor's part; at the root it
+                // is a row after the cursor's row.
+                self.place_in_view("append", Request::task(text), Position::After);
             }
             InputKind::InsertNow => {
-                // One place with two ends: `i` is the front of the row under
-                // the cursor, `a` its back -- so on a topic `i` leads its work
-                // and `a` ends it, and on a task the two land either side of
-                // that row. Two keys, one reading of one row.
-                let position = self.near_place(Position::Now);
-                self.place_in_view("insert", Request::task(text), position);
+                // One place with two ends: `i` is the front of the level the
+                // cursor's row stands on, `a` the back of that same row -- so
+                // inside a topic both land among its parts, one at the front
+                // and one just after the part under the cursor.
+                self.place_in_view("insert", Request::task(text), Position::Now);
             }
             InputKind::Steer(id) => {
                 let outcome = self.queue.steer(id, text.clone());
@@ -3034,33 +3032,13 @@ impl App {
         self.did(verb, outcome);
     }
 
-    /// The near place is the container the human has stepped into: a topic
-    /// entered with `⏎` is a place its parts land in, and a row pointed at is
-    /// a place at its own level.
-    ///
-    /// Pointing at a topic used to be enough to mean "inside it", and that
-    /// left a level with no way to reach it: a queue whose root held only
-    /// topics could not take a task, because every row at the root was a topic
-    /// and every `a` went into one. The level a row stands on is a place, and
-    /// the way into a topic is the key that steps into it -- the same rule the
-    /// cursor already follows when it draws a part at the root.
-    ///
-    /// Both ends read the level the same way, because `a` and `i` are one place
-    /// seen from its two ends: entered in a topic, `a` puts the work last and
-    /// `i` puts it first; looking at any row from outside, both land beside it.
-    fn near_place(&self, position: Position) -> Position {
-        let container = self
-            .queue
-            .scope()
-            .filter(|id| self.queue.get(*id).map(|n| n.form) == Some(Form::Topic));
-        match (position, container) {
-            (Position::After, Some(id)) => Position::Into(id),
-            (Position::Now, Some(id)) => Position::IntoFirst(id),
-            _ => position,
-        }
-    }
-
     /// `a`/`i` with a task in the hand: put it where the cursor is looking.
+    ///
+    /// The place is the row under the cursor and the level that row stands on:
+    /// `a` is the back of that row, `i` the front of that level. Nothing is
+    /// shifted by what the cursor happens to be pointing at, which is what
+    /// keeps the two keys one reading -- a topic is entered with the key that
+    /// steps into it, and a row that is a topic is a row like any other.
     fn place_hand(&mut self, position: Position) {
         let Some(id) = self.hand.take() else {
             self.notice = Some(String::from("place: the hand is empty; take a task first"));
@@ -3074,8 +3052,7 @@ impl App {
         // A topic with no parts has nothing to hand over, so dropping it on
         // another topic is not a merge: it is a row taken off the list, which
         // made `i` and `a` read as a delete. It stays a row instead, and lands
-        // at the front or the end of the level the cursor is reading -- beside
-        // the topic it points at, never inside it.
+        // at the front or just after the row under the cursor.
         let empty = self
             .queue
             .get(id)
@@ -3084,13 +3061,6 @@ impl App {
             && !empty
             && self.focused_form().map(|(_, f)| f) == Some(Form::Topic)
             && self.queue.get(id).map(|n| n.form) == Some(Form::Topic);
-        // An empty topic is placed beside the row under the cursor, so it is
-        // not carried into that topic the way `a` and `i` carry a part.
-        let position = if empty {
-            position
-        } else {
-            self.near_place(position)
-        };
         // A topic is a root: beside the work of another topic it would be a
         // topic inside a topic, which is not a place. `A` refuses on the same
         // question; the hand refuses with the hand kept, so the row is still
@@ -3404,13 +3374,13 @@ impl App {
                 ),
                 row(
                     "at a topic",
-                    "`a` adds a task to it, `i` adds one in front of its parts, and `A` starts a topic of its own",
-                    "在标题上：`a` 往里加一个 task，`i` 加到它最前面，`A` 另起一条工作线",
+                    "`⏎` steps into it: `a` then adds a task after the part under the cursor, `i` at the front of its parts, and `A` starts a topic of its own",
+                    "在标题上：`⏎` 先进去；进去后 `a` 加在光标那一项后面，`i` 加到最前面；`A` 另起一条工作线",
                 ),
                 row(
                     "hand",
-                    "the row being moved: `a` places it, `i` first, `r` renames it, `␛` puts it back",
-                    "hand：正在搬动的那一行；`p`/`P` 放回，`⏎` 改名，`␛` 丢弃",
+                    "the row being moved: `a` places it after this row, `i` first on this level, `⏎` renames it, `␛` puts it back",
+                    "hand：正在搬动的那一行；`a` 放在这一行之后，`i` 放到本层最前，`⏎` 改名，`␛` 丢弃",
                 ),
             ],
         ));

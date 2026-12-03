@@ -21,11 +21,11 @@ pub enum Position {
     Last,
     /// Before everything: do it now. The urgent insert.
     Now,
-    /// Into a running or queued task as a steering hint, not a new task.
+    /// Into this parent, last: a part inside a topic. The parent is named
+    /// rather than read from the cursor, for a caller that is not the surface
+    /// -- the surface places at the level the cursor stands on, which is what
+    /// makes `a` and `i` one place seen from its two ends.
     Into(TaskId),
-    /// At the front of a topic's parts: the same place as `Into`, read from
-    /// the other end, so `i` inside a line of work means "do this one first".
-    IntoFirst(TaskId),
 }
 
 /// The form a request takes when placed.

@@ -1717,8 +1717,10 @@ fn given_the_help_when_it_is_read_then_the_three_words_of_the_model_are_explaine
     );
     assert!(text.contains("task"), "a task is not explained");
     assert!(
-        text.contains("`a` adds a task to it") && text.contains("`A` starts a topic"),
-        "the card does not say what the two keys do on a topic"
+        text.contains("`⏎` steps into it")
+            && text.contains("at the front of its parts")
+            && text.contains("`A` starts a topic"),
+        "the card does not say how work gets into a topic: {text:?}"
     );
 }
 

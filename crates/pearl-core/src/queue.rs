@@ -795,20 +795,14 @@ impl Tree {
                 let title = request.title.clone();
                 let form = request.form;
                 match position {
-                    Position::Into(parent) | Position::IntoFirst(parent) => {
+                    Position::Into(parent) => {
                         self.node(parent)?;
                         self.open_host(parent)?;
                         let mut node = TaskNode::with_form(id, Some(parent), title.clone(), form);
                         node.parent = Some(parent);
                         node.serial = self.stamped();
                         self.nodes.insert(id, node);
-                        let first = matches!(position, Position::IntoFirst(_));
-                        let children = &mut self.node_mut(parent)?.children;
-                        if first {
-                            children.insert(0, id);
-                        } else {
-                            children.push(id);
-                        }
+                        self.node_mut(parent)?.children.push(id);
                     }
                     _ => {
                         // A place is a place on the screen, and the screen is
@@ -1013,10 +1007,9 @@ impl Tree {
         // queue does not guess from its own focus, because taking a node moves
         // that focus before the node is put back.
         let into = match position {
-            Position::Into(parent) | Position::IntoFirst(parent) => Some(parent),
+            Position::Into(parent) => Some(parent),
             _ => None,
         };
-        let first = matches!(position, Position::IntoFirst(_));
         if let Some(parent) = into {
             let host = self.node(parent)?.clone();
             if host.form != Form::Topic {
@@ -1051,15 +1044,11 @@ impl Tree {
         match into {
             Some(parent) => {
                 self.node(parent)?;
-                // `i` and `a` are two ends of one place here as much as
-                // anywhere else: the hand put at the front of a topic leads its
-                // work, and `a` puts it last.
-                let children = &mut self.node_mut(parent)?.children;
-                if first {
-                    children.insert(0, id);
-                } else {
-                    children.push(id);
-                }
+                // The hand put inside a topic joins its parts at the end: the
+                // front of a level is what `i` names, and the surface places by
+                // the level the cursor's row stands on, so it never needs to
+                // name a parent from here.
+                self.node_mut(parent)?.children.push(id);
                 if let Some(n) = self.nodes.get_mut(&id) {
                     n.parent = Some(parent);
                 }

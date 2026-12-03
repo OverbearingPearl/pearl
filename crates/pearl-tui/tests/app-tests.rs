@@ -1030,3 +1030,67 @@ fn given_a_settled_row_while_steering_when_enter_is_pressed_then_the_words_becom
     // record that grows after the fact is not a record.
     assert!(one_queued.queue.get(id).unwrap().steering.is_empty());
 }
+
+#[rstest]
+fn given_a_topic_entered_and_the_cursor_on_its_first_part_when_a_task_is_typed_then_it_lands_after_that_part(
+    surface: App,
+) {
+    let mut surface = surface;
+    let (topic, _) = surface.queue.topic("parser").unwrap();
+    let (first, _) = surface.queue.add_child(topic, "lexer").unwrap();
+    surface.queue.add_child(topic, "grammar").unwrap();
+    surface.queue.narrow(topic).unwrap();
+    surface.queue.focus_on(first).unwrap();
+
+    surface.handle_key(key(KeyCode::Char('a')));
+    for c in "tokens".chars() {
+        surface.handle_key(key(KeyCode::Char(c)));
+    }
+    surface.handle_key(key(KeyCode::Enter));
+
+    let titles: Vec<String> = surface
+        .queue
+        .get(topic)
+        .unwrap()
+        .children
+        .iter()
+        .map(|id| surface.queue.get(*id).unwrap().title.clone())
+        .collect();
+    assert_eq!(
+        titles,
+        vec!["lexer", "tokens", "grammar"],
+        "`a` in a topic did not land after the row under the cursor: {titles:?}"
+    );
+}
+
+#[rstest]
+fn given_a_topic_entered_and_the_cursor_on_its_last_part_when_i_is_pressed_then_the_task_leads_the_parts(
+    surface: App,
+) {
+    let mut surface = surface;
+    let (topic, _) = surface.queue.topic("parser").unwrap();
+    surface.queue.add_child(topic, "lexer").unwrap();
+    let (last, _) = surface.queue.add_child(topic, "grammar").unwrap();
+    surface.queue.narrow(topic).unwrap();
+    surface.queue.focus_on(last).unwrap();
+
+    surface.handle_key(key(KeyCode::Char('i')));
+    for c in "tokens".chars() {
+        surface.handle_key(key(KeyCode::Char(c)));
+    }
+    surface.handle_key(key(KeyCode::Enter));
+
+    let titles: Vec<String> = surface
+        .queue
+        .get(topic)
+        .unwrap()
+        .children
+        .iter()
+        .map(|id| surface.queue.get(*id).unwrap().title.clone())
+        .collect();
+    assert_eq!(
+        titles,
+        vec!["tokens", "lexer", "grammar"],
+        "`i` in a topic did not lead its parts: {titles:?}"
+    );
+}

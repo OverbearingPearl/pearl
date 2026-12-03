@@ -258,7 +258,7 @@ window, `\\` keyboard, S save, `:`, q quit). `key_groups()` and
 `help_groups()` both read it, so the bottom row and `?` are one order and one
 membership: a key named in one and missing from the other was a bug the two
 tables made possible. A row may be help-only --
-`v`, `p`/`P`, `n` and the four knobs carry no words for the row.
+`v`, `n`, `X` and the knobs carry no words for the row.
 
 The row is the keyboard of the task in front of the cursor; help is the list of
 every key. `pearl_core::Verb` is the table both sides read when they ask whether
@@ -297,7 +297,7 @@ them: `s` on a finished task says what the task is instead of opening a line the
 queue would empty-handed refuse on Enter, and words already being typed when a
 task finishes are kept -- put down, with the refusal on the notice -- because a
 sentence typed once should not have to be typed twice. `v` reads a task's request, the knobs change a number the header already prints
-beside the key, and `p`/`P` are dead unless something is in the hand. `y` is in
+beside the key, and `a`/`i` are dead unless something is in the hand. `y` is in
 the row beside `z`, because it acts on the focused task like every other row key
 and its outcome is a line in the notice, not a finger on a dial. A key the
 row never prints is one the human meets in help, which is why help carries all
@@ -1394,16 +1394,20 @@ An unexecuted node is not edited in place. It is **taken** into the hand as a
 (`place(request, position)`). One model covers append, insert and reorder: a
 `Request` is a task not yet placed, carrying a `Form` (`Task` or
 `Steering`) and an optional target; a `Position` says where it lands — `Last` at
-the end (what append means), `After` the focus (the deliberate move a taken
-request is placed with), `Now` before everything, or `Into(id)` as a steering
-hint. Placing looks at what was placed: `a` and `i` move the cursor to the new
+the end (what append means), `After`
+the focus (the deliberate move a taken request is placed with), `Now` before
+everything of the level the cursor's row stands on, or `Into(id)` for a part
+inside that parent. `a` and `i` read one place from its two ends: the back and
+the front of the row under the cursor on the level that row stands on -- so
+inside a topic they land among its parts, after the cursor's part and at the
+first place, and at the root they land beside the cursor's row. Placing looks at what was placed: `a` and `i` move the cursor to the new
 task, `n` leaves it on the whole the part belongs to. Placing also refuses a
 title with nothing in it (`QueueError::Empty`), because a row with no text costs
 a request with no question in it and reads as nothing on the next run: Enter
 on an empty prompt keeps the queue as it was and says what is missing. There is
 no separate draft type; the request is the disassembled node. The hand holds one
 request at a time, so attention stays single-thread (ADR 11). `t` takes, `Enter`
-edits what is held, `p`/`P` place it.
+edits what is held, `a`/`i` place it.
 
 Moving a task is not the only way to change its words. `r` rewrites the
 objective where it stands, queued or running: the node keeps its place in the
