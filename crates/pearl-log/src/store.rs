@@ -13,6 +13,19 @@ use thiserror::Error;
 
 use crate::entry::{Coverage, Entry, Role};
 
+#[cfg(not(windows))]
+unsafe extern "C" {
+    /// Ask the kernel whether a process exists, without sending a signal.
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+#[cfg(not(windows))]
+fn libc_kill(pid: i32, sig: i32) -> i32 {
+    // SAFETY: signal 0 changes no process state and `pid` came from a string
+    // already checked to be a bare decimal number.
+    unsafe { kill(pid, sig) }
+}
+
 /// Who spoke, and where it belongs, and nothing else. Deserializing this
 /// scans a line without allocating for its content, which is how a reader
 /// skips a record it does not want and how an open counts records it will
@@ -104,10 +117,32 @@ impl Lease {
         if pid.is_empty() || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
             return Holder::Unknown;
         }
-        // `ps` is not every platform's question to ask. Where it is not, the
-        // claim stands: a window that cannot be checked is still somebody's,
-        // and the words name the file to remove once the human knows it is
-        // not.
+        // Asking an external program whether a process lives is a question
+        // that can itself be refused: a confined window has no `ps` to run,
+        // and every claim then looks live, so the directory of a window that
+        // died untouched stays locked out. A signal of zero asks the kernel
+        // directly. On Unix it answers ESRCH when the process is gone and
+        // succeeds when it is there, including when it is a zombie; only that
+        // last case needs the state an external probe reads, and there a
+        // refused probe still leaves the claim standing.
+        #[cfg(not(windows))]
+        {
+            let alive = libc_kill(pid.parse::<i32>().unwrap_or(-1), 0) == 0;
+            if !alive {
+                // ESRCH is 3 on every Unix this builds on, and the standard
+                // library does not give it a portable ErrorKind.
+                let err = std::io::Error::last_os_error();
+                return if err.raw_os_error() == Some(3) {
+                    Holder::Gone
+                } else {
+                    Holder::Unknown
+                };
+            }
+        }
+        // `ps` is the part that tells a running process from a zombie. Where
+        // it cannot be asked, the claim stands: a window that cannot be
+        // checked is still somebody's, and the words name the file to remove
+        // once the human knows it is not.
         #[cfg(windows)]
         let seen = std::process::Command::new("tasklist")
             .args(["/NH", "/FI", &format!("PID eq {pid}")])
