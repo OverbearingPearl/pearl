@@ -1,10 +1,10 @@
 //! Stories for the aside that outlives the wait: what it was billed, and what
 //! dismissing it does to the ask.
 //!
-//! An aside is charged and enters no record, so the bill has exactly one place
-//! to be read -- the line that shows the answer. And because nothing is queued,
-//! a dismissed aside is an ask nobody wants the answer to: dropping the reply is
-//! what recalls it.
+//! An aside is charged and enters no record, so the bill has exactly one
+//! place to be read -- the line that shows the answer. And because nothing is
+//! queued, a dismissed aside is an ask nobody wants the answer to: dropping
+//! the reply is what recalls it.
 
 use crossterm::event::KeyCode;
 use pearl_core::{AsideState, Cost, Queue};

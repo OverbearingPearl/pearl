@@ -1718,8 +1718,8 @@ impl<P: Provider + Sync> Runner<P> {
     }
 
     /// A side question: ask the model against the log as read-only context and
-    /// return the answer and what it was billed. Nothing enters the queue or the
-    /// log; the aside lives on the surface, not in the record.
+    /// return the answer and what it was billed. Nothing enters the queue or
+    /// the log; the aside lives on the surface, not in the record.
     ///
     /// The bill is returned rather than only charged because the aside is the
     /// one charge nothing writes down: handed back, it can be shown in the line

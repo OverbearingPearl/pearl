@@ -265,8 +265,8 @@ impl Reply {
 
 impl Drop for Reply {
     /// Dropped is dismissed. Escape stops holding the reply, and this is what
-    /// turns that into a request the task stops making. Aborting a task that has
-    /// already answered does nothing, so the landing path is unchanged by it.
+    /// turns that into a request the task stops making. Aborting a task that
+    /// has already answered does nothing, so the landing path is unchanged.
     fn drop(&mut self) {
         // Taken out of the `Option` first so the boxed callable is owned here
         // and can be consumed: a `dyn FnOnce` cannot be called through a
