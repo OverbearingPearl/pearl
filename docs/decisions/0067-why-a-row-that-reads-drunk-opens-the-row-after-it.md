@@ -60,6 +60,19 @@ cannot go on. The human keeps the veto, at the level they already had it:
 the row is visible, it can be taken, stopped, or steered before or while it
 runs, and a chain of rows reads as what happened rather than as an offer.
 
+Shutting the door costs the cache. The tools are part of what the provider
+keys its prefix cache on, so the round that sends none is billed whole, on
+a row that may have ridden that cache for a dozen rounds. On the log this
+was read from, the eighth request of a nine-round row had 92% of its prompt
+served from cache and the ninth had 3% -- 27.7k tokens billed at full price,
+more than half of that row's full-price total. The price is paid once per
+row, because the round that reads drunk is the round the row ends in, and
+the cache notice reports the fall like any other. Declaring the tools and
+refusing the calls they invite would keep the cache, but it buys back under
+a cent with a second way for a row to end, and a door shut after the fact
+rather than before it; a request that leaves the tools out cannot ride a
+prefix the cache built with them in. The rewrite is accepted here.
+
 Cost: rows multiply without a human saying yes, so a row that reads drunk
 and names a move it cannot finish opens a row that may read drunk too, and
 the chain continues until something changes the tree or a human stops it.
