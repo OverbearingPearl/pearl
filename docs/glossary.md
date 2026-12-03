@@ -27,7 +27,7 @@ entries.
 
 One thing said on the wire: what `replay` builds from the entries a request may
 carry. Not every entry is a message -- thinking, a queue snapshot, a bill and a
-fold summary are the log's, not the model's (ADR 36).
+fold's page are the log's, not the model's (ADR 36).
 
 ### Queue
 
@@ -142,15 +142,15 @@ mid-token.
 
 ### Projection
 
-The view one request is built from: the fold summaries that cover the oldest
-range, plus the recent entries they do not cover, whole. Computed, never stored
-in place of the log it projects (ADR 7).
+The view one request is built from: the pages the rows have written, covering
+the rounds they stand in for, plus the recent entries those pages do not cover,
+whole. Computed, never stored in place of the log it projects (ADR 7).
 
 ### Round mark
 
 The line the loop adds to a tool answer about the round rather than the tool:
-`[round 12]`, so the model can count what it has spent; one nudge after four
-rounds in a row that each asked for a single reading; and
+`[round 12]`, so the model can count what it has spent; one nudge after three
+rounds in a row that each asked for a single call; and
 `[unchanged since round 9]` for a file read again unaltered while the first copy
 is still whole in the window. It travels on the wire only -- the log keeps the
 answer as the tool gave it, so a replay does not inherit the loop's voice
@@ -158,22 +158,22 @@ answer as the tool gave it, so a replay does not inherit the loop's voice
 
 ### Fold
 
-The act, the entry and the only word for either: the rest of the ecosystem
-splits this into `compaction`, `compression` and `summarising`, and PEARL spends
-one word on it. A fold is the model call that condenses a range of old entries,
-the `Role::Fold` entry that records it with the `covers` range it replaced, and
-the point the window reaches (`fold at`). What it writes is a **summary** --
-the entry's own words, not a second mechanism -- and that is the only place the
-noun survives: the report says `history: folded 12 older entries`, and the
-status line counts `folded 1x` beside `ctx 48k->96k`. A fold is skipped when it
-would reclaim less than the minimum, so the context is allowed to be long rather
-than churned for free.
+The act, the entry and the only word for a shorter context: the rest of the
+ecosystem splits this into `compaction`, `compression` and `summarising`, and
+PEARL spends one word on it. A fold is the **page** a row writes -- one
+`Role::Fold` entry recording what it has established, what it tried and what is
+left, with the `covers` range it replaced (ADR 41, ADR 67). The row writes it
+when the room line says the window is nearly full, and no model call is spent
+on it: the round that answers is the round that folds. The report says
+`results: folded 12 older tool outputs to a line each` for the older results a
+request stops carrying whole, and the status line counts `folded 1x` beside
+`ctx 48k->96k`.
 
 ### Coverage
 
-The `first..=last` seq range a summary entry stands in for. It is what makes a
-second fold reach back to the start of the conversation instead of only to the
-last summary (ADR 16).
+The `first..=last` seq range a fold's page stands in for. It is what makes a
+second page reach back to the start of the conversation instead of only to the
+last one (ADR 16).
 
 ### Meter
 
@@ -443,9 +443,9 @@ during the wait, so the wait is not a blank.
 A line on a task saying what the environment did to it, rather than what the
 model said, and the round it happened in (`round 3: results: folded 16 older
 tool outputs ...`): a write the sandbox refused, with the words the OS used and
-the ground writes may land on; or history folded into a summary, with how many
-older entries it stands in for and the size before and after (`26.4k ->
-7.1k`). Notices are drawn above the answer and outlive it -- the
+the ground writes may land on; or history folded into a page, with how many
+rounds it stands in for and the size before and after (`26.4k -> 7.1k`).
+Notices are drawn above the answer and outlive it -- the
 activity line is replaced when the task ends, a notice is not, because an answer
 shaped by one is not the whole record without it. The header's fold count is the
 log's figure; a notice is the task's.

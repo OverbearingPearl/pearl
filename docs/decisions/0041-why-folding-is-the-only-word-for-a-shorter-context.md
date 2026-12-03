@@ -4,7 +4,8 @@ Date: 2026-11-28
 
 ## Status
 
-Accepted
+Accepted, amended by [68](0068-why-the-row-writes-the-page-that-replaces-it.md)
+on who writes the shorter context.
 
 ## Context
 

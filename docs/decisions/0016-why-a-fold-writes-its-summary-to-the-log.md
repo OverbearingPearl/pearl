@@ -4,7 +4,9 @@ Date: 2026-11-24
 
 ## Status
 
-Accepted
+Accepted, amended by [68](0068-why-the-row-writes-the-page-that-replaces-it.md)
+on what the entry holds: the row writes it, and it is a page rather than a
+summary of a call nobody read.
 
 ## Context
 

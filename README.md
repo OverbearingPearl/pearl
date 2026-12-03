@@ -21,9 +21,10 @@ and take back; the queue is yours to edit.
 - One provider interface; DeepSeek first, any OpenAI-compatible endpoint by URL.
   `:` switches the model, the thinking effort and the fold window while the work
   runs — the next request carries them, and a status line says what is in force.
-- A log that outgrows its window folds its oldest messages into a summary
-  written to the log, so a resume reads it instead of paying a model for it
-  again.
+- A log that outgrows its window is folded by the row itself: it writes one
+  page -- what it established, what it tried, what is left -- and the page is
+  what the next request carries. No second model call, and nothing folded
+  away that the log does not still hold.
 - A side question (`b`, the `/btw` move) answered beside the work, entering
   neither the queue nor the log.
 

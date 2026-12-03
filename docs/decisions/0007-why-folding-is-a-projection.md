@@ -5,6 +5,8 @@ Date: 2026-11-24
 ## Status
 
 Accepted, amended by [16](0016-why-a-fold-writes-its-summary-to-the-log.md)
+and [68](0068-why-the-row-writes-the-page-that-replaces-it.md), which takes the
+summariser out of the fold: the page is the row's own words.
 
 ## Context
 

@@ -860,23 +860,23 @@ reading is the provider's own token count, not an estimate.
 
 The status row answers "how full", and the report answers "what happened to this
 task". So a fold also leaves a line on the task it folded for: `noted` sits
-above the answer with `19:03 round 3: history: folded 12 older entries, 26.4k
--> 7.1k, to fit the window` -- once per fold, with the hour it happened at,
-the round it happened in and the size before and after, because a count alone
-says how often the fold happened and never whether it was worth doing, a line
-read under a dozen bills has to say which one it belongs to, and a row read
-back after a resume spans hours whose notices the round alone cannot date.
-The count in the header is the log's, and the line is the task's; a human
-reading a report after the work stopped can see why the answer quotes its last
-round and not its first. The line outlives the activity note, which the answer
-replaces -- an answer shaped by a fold is not the whole record without it.
+above the answer with `19:03 round 3: history: folded 2 rounds into a page,
+26.4k -> 7.1k, to fit the window` -- once per page, with the hour it happened
+at, the round it happened in and the size before and after, because a count
+alone says how often the row folded and never what it bought, a line read
+under a dozen bills has to say which one it belongs to, and a row read back
+after a resume spans hours whose notices the round alone cannot date. The line
+is the task's; a human reading a report after the work stopped can see why the
+answer quotes its last round and not its first. It outlives the activity note,
+which the answer replaces -- an answer shaped by a fold is not the whole record
+without it.
 
 A fold stands in for rounds, not for the human. What they said -- the request, a
 direction sent while the row worked, an answer to a question the loop put to
-them -- comes back with the summary and after it, in the order they said it,
+them -- comes back with the page and after it, in the order they said it,
 while the rounds it covers stay folded. The two are measured apart: the fill and
 the fold decision count the view, and the human's turns go on the wire on top of
-it, so a row whose human spoke often does not buy its summary twice. A number is
+it, so a row whose human spoke often does not buy its page twice. A number is
 not an answer without the list it counts: on this repository's own log a row
 spent fifty rounds re-deriving a codepoint because the round that offered
 seventeen glyphs had been folded away and all the request still held was "the
@@ -910,22 +910,18 @@ was the one who worked it out by hand. The remedy named is the split
 itself -- several rows of work standing in one place is what ran past the
 window -- and the key that makes one is the help page's, not the report's.
 
-Two prices arrive without the row asking for them, and the row names both. A
-fold rewrites the head of the conversation, and a cache is a promise about
-prefixes: the first request after a fold is billed the whole conversation at
-full price, so next to the fold's own notice the row carries `fold: the rewrite
-was billed 92.1k full price -- a wider window carries the same history at cache
-price`, in the endpoint's own numbers rather than the meter's estimate -- the
-fold's notice says the sizes it reclaimed, and this says what the reclaiming
-cost, which is the number a wider-window decision needs. And a row that rode
-its cache for rounds and then sees the share served from cache fall off a
-cliff, on a conversation that only grew, carries `cache: 10% of 5.0k was served
-from cache -- the rest was full price; the prefix was rewritten or the
-endpoint's cache let it go`: a pause long enough to outlive the cache, a knob
-changed mid-row, a cache evicted under load. The bill always carried the
-price; what it never carried was the fall, which is the part a person can act
-on. Neither notice fires on a round that had no cache to lose -- a task's
-first request and the first after a fold are billed whole by design, and a
+One price arrives without the row asking for it. A page written by the row
+moves the head of the conversation, and a cache is a promise about prefixes,
+so the request after it is billed whole -- the row's own write, on the row's
+own bill, which the spend notice already counts as new. What the report adds
+is the fall: a row that rode its cache for rounds and then sees the share
+served from cache fall off a cliff, on a conversation that only grew, carries
+`cache: 10% of 5.0k was served from cache -- the rest was full price; the
+prefix was rewritten or the endpoint's cache let it go`: a pause long enough
+to outlive the cache, a knob changed mid-row, a cache evicted under load. The
+bill always carried the price; what it never carried was the fall, which is
+the part a person can act on. The notice does not fire on a round that had no
+cache to lose -- a task's first request is billed whole by design, and a
 notice that names a designed cost twice is a notice that teaches the human to
 stop reading notices.
 
@@ -1206,8 +1202,8 @@ knobs is how a file and a prompt disagree.
 
 `Settings` is a handle like the queue: the surface, the runner and the aside
 hold the same one. `:` opens a line and `model`, `effort`, `window`, `trigger`,
-`rounds`, `tests` or `fold` changes it; the next request reads the new values, so nothing is
-restarted and no file is edited. The models to choose between are the human's list, not a
+`keys`, `dialect`, `refused` or `tests` changes it; the next request reads the
+new values, so nothing is restarted and no file is edited. The models to choose between are the human's list, not a
 table in the code: `models` numbers it, `add <endpoint> <model>` appends a row,
 `edit <n> <endpoint> <model>` rewrites one, `remove <n>` drops it and `choose
 <n>` takes it. A candidate is an endpoint and a model id and nothing else --
@@ -1483,14 +1479,15 @@ again, so the rounds stay one conversation with a seam.
 ### Folding is a projection
 
 The log is the full append-only record. `view(entries)` hides what a later
-summary covers; `split` chooses the cut — the largest tail the budget leaves,
-never below three entries, snapped forward to a `User` message so a tool result is
-never separated from the call it answers; `project` asks the model to write the
-summary and returns it with the range to record. The loop folds at three
-quarters of the window, appends the summary with its coverage (ADR 16), and
-learns its estimator from each completion's billed `prompt_tokens`. The source
-is untouched, and the queue lives outside the model context, so no projection
-can drop it (ADR 7).
+page covers, and the source is untouched: the queue lives outside the model
+context, so no projection can drop it (ADR 7). The page is the row's own
+words, written in the answer that does its work -- what it established, what
+it tried and what it learned, what is left -- and taken out of the answer
+before the human reads it (ADR 68). The loop asks for it in the room line when
+the window is nearly full, stores it as a `Role::Fold` entry with the `covers`
+range it stands in for (ADR 16), and spends no request of its own: the rounds
+the page replaces are read back only from the log, and the estimator learns
+from each completion's billed `prompt_tokens`.
 
 A second projection is cheaper and runs every round: `fold_results` shortens
 the older tool outputs on the wire to `[folded: N bytes, L lines]` plus the line
