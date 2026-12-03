@@ -1489,12 +1489,19 @@ The log is the full append-only record. `view(entries)` hides what a later
 page covers, and the source is untouched: the queue lives outside the model
 context, so no projection can drop it (ADR 7). The page is the row's own
 words, written in the answer that does its work -- what it established, what
-it tried and what it learned, what is left -- and taken out of the answer
-before the human reads it (ADR 68). The loop asks for it in the room line when
-the window is nearly full, stores it as a `Role::Fold` entry with the `covers`
-range it stands in for (ADR 16), and spends no request of its own: the rounds
-the page replaces are read back only from the log, and the estimator learns
-from each completion's billed `prompt_tokens`.
+it tried and what it learned, and what is still owed -- and taken out of the
+answer before the human reads it (ADR 68). The loop asks for it in the room
+line when the window is nearly full, stores it as a `Role::Fold` entry with the
+`covers` range it stands in for (ADR 16), and spends no request of its own: the
+rounds the page replaces are read back only from the log, and the estimator
+learns from each completion's billed `prompt_tokens`.
+
+A page has to carry a line that starts `still owed:` -- what the rows on this
+line promised and has not been done, or `still owed: none`. A page covers every
+answer before it, and an answer is where a row's promises are written; a page
+that says only what it did takes those promises with it. The loop refuses the
+page instead of taking it and says why in the next round's facts, so the cost
+of a page that forgets is one sentence rather than work nobody can recover.
 
 A second projection is cheaper and runs every round: `fold_results` shortens
 the older tool outputs on the wire to `[folded: N bytes, L lines]` plus the line

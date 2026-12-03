@@ -16,6 +16,17 @@ use tempfile::TempDir;
 struct Paging {
     asked: Arc<Mutex<Vec<CompletionRequest>>>,
     round: AtomicUsize,
+    page: &'static str,
+}
+
+impl Paging {
+    fn new(page: &'static str) -> Self {
+        Self {
+            asked: Arc::new(Mutex::new(Vec::new())),
+            round: AtomicUsize::new(0),
+            page,
+        }
+    }
 }
 
 impl Provider for Paging {
@@ -33,11 +44,7 @@ impl Provider for Paging {
         }
         // The third round reads one more file and writes the page that stands
         // in for the two before it.
-        let page = if n == 2 {
-            "```carry\nPAGE: a.txt and b.txt were read; what is left is the answer.\n```\n"
-        } else {
-            ""
-        };
+        let page = if n == 2 { self.page } else { "" };
         Ok(Completion {
             content: page.to_string(),
             reasoning: None,
@@ -54,6 +61,10 @@ impl Provider for Paging {
         })
     }
 }
+
+/// A page that does what it must: says what it did and what is still owed.
+const PAGE: &str =
+    "```carry\nPAGE: a.txt and b.txt were read; what is left is the answer.\nstill owed: none.\n```\n";
 
 fn said(request: &CompletionRequest) -> String {
     request
@@ -81,6 +92,7 @@ async fn given_a_row_that_read_two_files_when_it_writes_a_page_then_the_request_
     let provider = Paging {
         asked: Arc::new(Mutex::new(Vec::new())),
         round: AtomicUsize::new(0),
+        page: PAGE,
     };
     let asked = provider.asked.clone();
     let mut a = setup(&dir, provider);
@@ -111,6 +123,7 @@ async fn given_a_row_that_wrote_a_page_when_the_report_is_read_then_it_says_how_
     let provider = Paging {
         asked: Arc::new(Mutex::new(Vec::new())),
         round: AtomicUsize::new(0),
+        page: PAGE,
     };
     let mut a = setup(&dir, provider);
     let (id, _) = a.queue.append("read it");
@@ -129,5 +142,39 @@ async fn given_a_row_that_wrote_a_page_when_the_report_is_read_then_it_says_how_
     assert!(
         folded.contains("->") && folded.contains("to fit the window"),
         "the notice does not say what the page bought: {folded}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_page_that_does_not_say_what_is_still_owed_when_it_is_written_then_the_fold_is_not_taken(
+) {
+    let dir = TempDir::new().unwrap();
+    let provider = Paging::new(
+        "```carry\nPAGE: a.txt and b.txt were read; what is left is the answer.\n```\n",
+    );
+    let asked = provider.asked.clone();
+    let mut a = setup(&dir, provider);
+    let (id, _) = a.queue.append("read it");
+    a.run().await.unwrap();
+
+    let asked = asked.lock().unwrap();
+    let last = said(asked.last().expect("a request"));
+    assert!(
+        last.contains("the page you wrote was not taken"),
+        "the row was not told why its page was refused: {last:?}"
+    );
+    assert!(
+        last.contains("alpha"),
+        "a page that says nothing about what is owed took the answer with it: {last}"
+    );
+
+    let row = a.queue.get(id).unwrap();
+    assert!(
+        row.notices
+            .iter()
+            .any(|said| said.contains("a page that does not say what is still owed was not taken")),
+        "the report does not say the page was refused: {:?}",
+        row.notices
     );
 }

@@ -26,7 +26,7 @@ impl Provider for Costly {
     async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
         let n = self.round.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let page = if n == 0 {
-            "```carry\nPAGE: the file was read.\n```\n"
+            "```carry\nPAGE: the file was read.\nstill owed: none.\n```\n"
         } else {
             ""
         };

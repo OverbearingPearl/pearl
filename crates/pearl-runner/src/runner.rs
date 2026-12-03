@@ -334,6 +334,11 @@ pub struct Runner<P: Provider> {
     /// the question with it -- the human's turn outlives the fold, the
     /// question is what makes it an answer.
     asking: Option<String>,
+    /// Whether the last page this row wrote was refused for not saying what is
+    /// still owed. Said once, in the facts of the round that follows, so a
+    /// refused page costs the row one sentence and not a silent loss: a page
+    /// covers every answer before it, and an answer is where the promises are.
+    page_refused: bool,
 }
 
 /// How many of the newest tool outputs a request carries whole. They are the
@@ -367,6 +372,7 @@ impl<P: Provider + Sync> Runner<P> {
             cache_seen: std::collections::HashMap::new(),
             cache_told: std::collections::HashMap::new(),
             asking: None,
+            page_refused: false,
             meter: Meter::new(),
         }
     }
@@ -673,6 +679,20 @@ impl<P: Provider + Sync> Runner<P> {
         let Some(page) = facts::carry(said) else {
             return Ok(false);
         };
+        // A page stands in for every answer before it, so it has to say what
+        // is still owed: without that line the promises of the rows it covers
+        // leave the conversation with it. The page is not taken, and the round
+        // after is told why -- refusing costs one sentence, where taking it
+        // costs work nobody can recover.
+        if !facts::carries_the_owed(&page) {
+            self.page_refused = true;
+            let _ = self.noticed(
+                id,
+                round,
+                "history: a page that does not say what is still owed was not taken",
+            );
+            return Ok(false);
+        }
         let last = self.store.watermark();
         if last == 0 {
             return Ok(false);
@@ -1137,6 +1157,7 @@ impl<P: Provider + Sync> Runner<P> {
                 calls: last_calls,
                 fresh: new_share(&self.queue.bills_since(id, 0)),
                 ledger: &self.queue.priced(5),
+                refused: self.page_refused,
             };
             // A row that reads drunk is asked for words, and the door is shut
             // for that round: an instruction under a list of tools is advice,
@@ -1144,6 +1165,7 @@ impl<P: Provider + Sync> Runner<P> {
             // fifteen rounds running while every tool stayed on the table.
             let drunk = matches!(facts::sober(&told).0, facts::Sober::Drunk);
             let facts = facts::row(&told);
+            self.page_refused = false;
             if !facts.is_empty() {
                 // Before the last thing the human said, never after it: a
                 // greeting is the request, and a request with a gauge under it

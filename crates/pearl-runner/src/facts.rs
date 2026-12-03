@@ -98,6 +98,35 @@ pub fn carry(said: &str) -> Option<String> {
     None
 }
 
+/// The line a page must carry: what the rows on this line promised and have
+/// not done, or `still owed: none`.
+///
+/// A page covers every entry before it, answers included, so a page that says
+/// only what it did throws away what anybody promised. The mechanism asks for
+/// the line and refuses a page without it, so the obligation is not a hope that
+/// the model remembers to be thorough.
+pub const OWED: &str = "still owed:";
+
+/// Whether a page says what is still owed.
+pub fn carries_the_owed(page: &str) -> bool {
+    page.lines().any(|line| {
+        let line = line
+            .trim_start()
+            .trim_start_matches(['*', '-', '#', '`', ' '])
+            .trim_start();
+        line.to_lowercase().starts_with(OWED)
+    })
+}
+
+/// What a row is told when its page was not taken for lacking the line.
+pub fn page_without_the_owed() -> String {
+    String::from(
+        "[the page you wrote was not taken: it does not say what is still owed. Write the carry \
+         block again with a line that starts `still owed:` -- what the rows on this line promised \
+         and has not been done, or `still owed: none`]",
+    )
+}
+
 /// The words a row is given when the window fills and it has written no page.
 ///
 /// The room line asks every round; this is the round where the endpoint has
@@ -204,6 +233,9 @@ pub struct Row<'a> {
     /// how it ended (`None` when it finished), what it promised, and what it
     /// was billed.
     pub ledger: &'a [(String, Option<&'static str>, Plan, Cost)],
+    /// Whether the last page this row wrote was refused, and why it has not
+    /// been told yet.
+    pub refused: bool,
 }
 
 /// How sober the row looks, and the fact that says so.
@@ -270,6 +302,9 @@ pub fn row(row: &Row<'_>) -> String {
     if sober != Sober::Sober && !because.is_empty() {
         said.push(because);
     }
+    if row.refused {
+        said.push(page_without_the_owed());
+    }
     if !row.ledger.is_empty() {
         said.push(ledger(row.ledger));
     }
@@ -286,8 +321,9 @@ fn room(row: &Row<'_>) -> String {
     if share >= TIP {
         format!(
             "[the room: {:.0}% of the point, {} of {}. Fold now: write the carry block -- what \
-             this row has established, what it tried and what it learned, what is left -- and \
-             the rounds before it will be replaced by that page]",
+             this row has established, what it tried and what it learned, and a line that starts \
+             `still owed:` for what any row on this line promised and has not done, or \
+             `still owed: none`. The rounds before the page will be replaced by it]",
             share * 100.0,
             tokens(row.carried),
             tokens(row.point)
