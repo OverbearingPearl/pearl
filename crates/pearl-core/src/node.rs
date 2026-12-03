@@ -194,6 +194,12 @@ pub struct TaskNode {
     /// tools look like.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<u32>,
+    /// The paths that made that count, sorted, so a report can name what moved
+    /// and two readings of one tree name it the same way. Empty in a row
+    /// restored from a log written before names were kept; the count still
+    /// reads true.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_paths: Vec<String>,
     /// What this row leaves for the row after it. The answer is what the human
     /// reads; this is what the next row needs and a transcript cannot give it
     /// cheaply -- what was promised, what was billed, what the tree moved. A
@@ -244,6 +250,7 @@ impl TaskNode {
             bills: Vec::new(),
             notices: Vec::new(),
             changed: None,
+            changed_paths: Vec::new(),
             handover: None,
             held: false,
         }

@@ -942,15 +942,25 @@ stop reading notices.
 
 ### A row says what it changed
 
-A row's answer is words and the tree is the fact, so a stretch counts the paths
-whose fingerprints differ from the ones it began with and the row carries the
-number. The report draws it above the answer -- `nothing in the tree changed`,
-`one path changed`, `3 paths changed` -- because `Done` is a state and the count
-is what a person can check against the answer. A row that promised more rounds
-than it spent adds its two numbers to that line -- `nothing in the tree changed;
-promised ~3 rounds, spent 1` -- because a row that announced work and a row that
-answered a question both end this way, and the price is the one thing on the
-screen that tells them apart.
+A row's answer is words and the tree is the fact, so a stretch compares the
+fingerprints it began with against the ones it ends with and the row carries
+the paths that differ. The count is how many there were; the report draws both
+above the answer -- `nothing in the tree changed`, `one path changed: made.txt`,
+`3 paths changed: a.rs, b.rs, c.rs` -- because `Done` is a state and a person
+needs to read what the answer changed, not take its word for it. The names come
+from the tree, so a shell's writes are named too, even though the undo ledger
+only knows the command that made them. A row restored from an older log keeps
+its count and has no names; the count still reads true. A row that promised
+more rounds than it spent adds its two numbers to that line -- `nothing in the
+tree changed; promised ~3 rounds, spent 1` -- because a row that announced work
+and a row that answered a question both end this way, and the price is the one
+thing on the screen that tells them apart.
+
+The names are bounded, because a command that builds a tree moves hundreds of
+paths: the report prints five and counts the rest -- `12 paths changed: f01.txt,
+f02.txt, f03.txt, f04.txt, f05.txt, and 7 more`. A name moves whole to the next
+line rather than being split by the width, since `f10.txt` broken after the `f`
+reads as two paths and sends a person looking for a file that is not there.
 
 While the number is still zero the round is told so in its own words, in the
 row's facts (`### A row's facts are rebuilt, not folded` below). The loop does

@@ -11,8 +11,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use pearl_core::{NodeState, Queue, Settings};
+use pearl_gwt::gwt;
 use pearl_log::Store;
-use pearl_provider::{Completion, CompletionRequest, Provider, ProviderError, Usage};
+use pearl_provider::{
+    Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall, Usage,
+};
 use pearl_runner::{Policy, Runner};
 use rstest::rstest;
 use tempfile::TempDir;
@@ -39,6 +42,34 @@ macro_rules! rows_text {
             .collect::<Vec<String>>()
             .join("\n")
     };
+}
+
+/// A provider that runs one shell command and then answers.
+struct ShellWriter {
+    calls: AtomicUsize,
+    command: &'static str,
+}
+
+impl Provider for ShellWriter {
+    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "bash".into(),
+                        arguments: format!(r#"{{"command":"{}"}}"#, self.command),
+                    },
+                }],
+                usage: Default::default(),
+            });
+        }
+        Ok(Completion::text("done", "mock"))
+    }
 }
 
 /// A night of reading the same file: `rounds` rounds of `cat`, then an answer.
@@ -89,6 +120,77 @@ impl Provider for Printer {
             cached_tokens: 0,
         };
         Ok(done)
+    }
+}
+
+gwt! {
+    #[tokio::test]
+    async
+    given "a row that wrote a file through a shell command"
+    when "the report is read"
+    then "it names the path that the shell wrote" {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+        let queue = Queue::new();
+        let mut runner = Runner::new(
+            queue.clone(),
+            ShellWriter {
+                calls: AtomicUsize::new(0),
+                command: "echo made > made.txt",
+            },
+            store,
+            "mock",
+        )
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::Full);
+        queue.append("make a file");
+        runner.run().await.unwrap();
+
+        let app = pearl_tui::App::new(queue);
+        let report = rows_text!(pearl_tui::report_lines(&app, 100));
+        assert!(
+            report.contains("one path changed: made.txt"),
+            "the count did not name the shell's path:\n{report}"
+        );
+    }
+}
+
+gwt! {
+    #[tokio::test]
+    async
+    given "a row whose one command wrote more files than a line can hold"
+    when "the report is read"
+    then "it names a few and says how many it did not name" {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+        let queue = Queue::new();
+        let mut runner = Runner::new(
+            queue.clone(),
+            ShellWriter {
+                calls: AtomicUsize::new(0),
+                command: "for i in 01 02 03 04 05 06 07 08 09 10 11 12; \
+                          do echo $i > f$i.txt; done",
+            },
+            store,
+            "mock",
+        )
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::Full);
+        queue.append("make a dozen files");
+        runner.run().await.unwrap();
+
+        let app = pearl_tui::App::new(queue);
+        let report = rows_text!(pearl_tui::report_lines(&app, 100));
+        assert!(
+            report.contains(
+                "12 paths changed: f01.txt, f02.txt, f03.txt, f04.txt, f05.txt, and 7 more"
+            ),
+            "the report did not bound the names it printed:\n{report}"
+        );
+        assert!(
+            !report.contains("f12.txt"),
+            "a name past the bound still reached the line:\n{report}"
+        );
     }
 }
 

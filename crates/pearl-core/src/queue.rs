@@ -545,9 +545,10 @@ impl Queue {
         self.tree().changed(id)
     }
 
-    /// Record what a stretch changed, after it settled: the row says whether
-    /// the tree is different, which is what its answer cannot say for it.
-    pub fn changed_to(&self, id: TaskId, paths: u32) -> Result<()> {
+    /// Record what a stretch changed, after it settled: the row says which
+    /// paths moved, and the count is how many there were. What its answer
+    /// cannot say for it is either.
+    pub fn changed_to(&self, id: TaskId, paths: Vec<String>) -> Result<()> {
         self.tree().changed_to(id, paths)
     }
 
@@ -1407,8 +1408,10 @@ impl Tree {
         self.node(id).ok().and_then(|n| n.changed)
     }
 
-    fn changed_to(&mut self, id: TaskId, paths: u32) -> Result<()> {
-        self.node_mut(id)?.changed = Some(paths);
+    fn changed_to(&mut self, id: TaskId, paths: Vec<String>) -> Result<()> {
+        let node = self.node_mut(id)?;
+        node.changed = Some(paths.len() as u32);
+        node.changed_paths = paths;
         Ok(())
     }
 

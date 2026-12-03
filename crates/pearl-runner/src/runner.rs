@@ -100,24 +100,35 @@ fn new_share(bills: &[pearl_core::Bill]) -> f64 {
     new as f64 / paid as f64
 }
 
-/// How many paths differ between two readings of the tree: written, edited,
+/// The paths that differ between two readings of the tree: written, edited,
 /// deleted, or new. A path whose image is the same in both is not a change,
-/// which is what makes a re-read of an unchanged file cost nothing.
+/// which is what makes a re-read of an unchanged file cost nothing. The list
+/// is sorted and whole, so the count the row carries and the names it prints
+/// are one fact, and a shell's writes are named by the tree that saw them.
 fn moved(
     before: &[(std::path::PathBuf, pearl_tools::Image)],
     after: &[(std::path::PathBuf, pearl_tools::Image)],
-) -> u32 {
-    let count = |said: &[(std::path::PathBuf, pearl_tools::Image)]| {
-        said.iter()
-            .filter(|(path, image)| {
-                before
-                    .iter()
-                    .find(|(p, _)| p == path)
-                    .is_none_or(|(_, was)| was != image)
-            })
-            .count()
-    };
-    (count(before) + count(after)) as u32
+) -> Vec<String> {
+    let mut paths = std::collections::BTreeSet::new();
+    for (path, image) in before {
+        if after
+            .iter()
+            .find(|(p, _)| p == path)
+            .is_none_or(|(_, now)| now != image)
+        {
+            paths.insert(path.display().to_string());
+        }
+    }
+    for (path, image) in after {
+        if before
+            .iter()
+            .find(|(p, _)| p == path)
+            .is_none_or(|(_, was)| was != image)
+        {
+            paths.insert(path.display().to_string());
+        }
+    }
+    paths.into_iter().collect()
 }
 
 /// The workspace's work files, by fingerprint. Two of these around a round

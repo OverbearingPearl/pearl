@@ -40,6 +40,42 @@ fn finished(reply: &str) -> Queue {
     queue
 }
 
+// A path that the width breaks is two paths to the eye. `wrap` counts cells
+// and knows nothing of words, so a name too long for the room left used to be
+// cut where the glass ended -- `src/pars` above and `er.rs` below reads as a
+// file that does not exist, and the human goes looking for it.
+#[rstest]
+fn given_a_row_that_changed_long_paths_when_the_pane_is_narrow_then_every_name_is_whole() {
+    let queue = Queue::new();
+    let (id, _) = queue.append("touch the parser");
+    queue.start(id).unwrap();
+    queue.complete(id, "moved three files").unwrap();
+    queue
+        .changed_to(
+            id,
+            vec![
+                String::from("crates/pearl-core/src/parser.rs"),
+                String::from("crates/pearl-tui/src/view.rs"),
+                String::from("crates/pearl-runner/src/runner.rs"),
+            ],
+        )
+        .unwrap();
+
+    let screen = render_to_string(&queue, 44, 30);
+    for name in [
+        "crates/pearl-core/src/parser.rs",
+        "crates/pearl-tui/src/view.rs",
+        "crates/pearl-runner/src/runner.rs",
+    ] {
+        assert!(
+            screen
+                .lines()
+                .any(|line| line.split_whitespace().any(|word| word.trim_end_matches(',') == name)),
+            "{name} was split by the width:\n{screen}"
+        );
+    }
+}
+
 #[rstest]
 fn given_a_finished_task_when_the_surface_is_drawn_then_its_reply_is_on_the_screen() {
     let queue = finished("the parser now accepts a trailing comma");

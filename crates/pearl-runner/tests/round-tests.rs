@@ -501,7 +501,9 @@ async fn given_a_row_that_wrote_and_then_read_when_the_next_round_is_asked_then_
         !last.contains("nothing in the tree has changed"),
         "a row that wrote was told the tree stood still: {last}"
     );
-    assert_eq!(a.queue.get(id).unwrap().changed, Some(1));
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(row.changed, Some(1));
+    assert_eq!(row.changed_paths, vec![String::from("a.txt")]);
 }
 
 #[rstest]

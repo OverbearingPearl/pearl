@@ -342,7 +342,7 @@ impl Ops {
         out.push_str(&format!(
             "\n{files} file(s) written by name, {commands_said}\n"
         ));
-        out.push_str("the report says how many paths the tree actually changed\n");
+        out.push_str("the report names the paths the tree actually changed\n");
         Some(out)
     }
 

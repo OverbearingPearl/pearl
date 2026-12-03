@@ -108,6 +108,42 @@ pub fn wrap(text: &str, cols: usize) -> Vec<String> {
     lines
 }
 
+/// A label and the things it names, filled into lines that break between names
+/// and never inside one.
+///
+/// `wrap` counts cells and knows nothing of words, which is right for a
+/// sentence and wrong for a path: `f10.txt` split after the `f` reads as two
+/// paths, and a person checking the report would go looking for a file called
+/// `10.txt`. So a name moves whole to the next line, hung two cells in, the way
+/// a continued list is set anywhere else.
+fn named(said: &str, names: &[String], width: usize) -> Vec<String> {
+    let mut lines = vec![String::from(said)];
+    let mut first = true;
+    for name in names {
+        let piece = if first {
+            format!(" {name}")
+        } else {
+            format!(", {name}")
+        };
+        let line = lines.last_mut().expect("the label is a line");
+        if crate::fit::width_of(line) + crate::fit::width_of(&piece) <= width.max(1) {
+            line.push_str(&piece);
+        } else {
+            // A name too long for the room left moves whole, and only a name
+            // longer than the glass is left for `wrap` to break.
+            lines.push(format!("  {name}"));
+        }
+        first = false;
+    }
+    lines
+}
+
+/// How many paths the report names before it counts the rest. A command that
+/// builds a tree touches hundreds of files; the human needs to know which tree
+/// moved, not to read every leaf, and the count is on the same line for the
+/// question the names cannot answer.
+const NAMED_PATHS: usize = 5;
+
 /// One round's work and its bill, fitted to the window.
 ///
 /// The work yields first -- `…` says it did -- because the bill is the reason
@@ -316,6 +352,9 @@ pub fn report_lines(app: &App, width: usize) -> std::sync::Arc<Vec<Line<'static>
                 digest = fold(digest, notice.as_bytes());
             }
             digest = fold(digest, n.question.as_deref().unwrap_or("").as_bytes());
+            for path in &n.changed_paths {
+                digest = fold(digest, path.as_bytes());
+            }
         }
         let laid = app.report.borrow();
         if let Some(laid) = laid.as_ref()
@@ -397,6 +436,19 @@ fn lay_out(
             1 => String::from("one path changed"),
             n => format!("{n} paths changed"),
         };
+        let mut names: Vec<String> = n
+            .changed_paths
+            .iter()
+            .take(NAMED_PATHS)
+            .cloned()
+            .collect();
+        let rest = n.changed_paths.len().saturating_sub(names.len());
+        if rest > 0 {
+            names.push(format!("and {rest} more"));
+        }
+        if !names.is_empty() {
+            said.push(':');
+        }
         // A row that promised three rounds, spent one and changed nothing is
         // the shape of an answer that announced work instead of doing it --
         // and of a question that was answered, which is why this states the
@@ -411,7 +463,11 @@ fn lay_out(
                 plan.rounds, n.cost.rounds
             ));
         }
-        lines.push(Line::styled(said, dim));
+        for line in named(&said, &names, width) {
+            for piece in wrap(&line, width) {
+                lines.push(Line::styled(piece, dim));
+            }
+        }
         lines.push(Line::default());
     }
     // What the row leaves the row after it: the line a later request reads
