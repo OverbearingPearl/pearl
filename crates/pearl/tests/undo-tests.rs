@@ -56,7 +56,9 @@ fn runner(dir: &TempDir, command: &'static str) -> Runner<Writer> {
         "mock",
     )
     .with_settings(Settings::new("mock"))
-    .with_tools(dir.path(), Policy::WorkspaceWrite)
+    // The story is about undoing a write, not about confinement. A host that
+    // refuses `sandbox_apply` fails the shell before there is anything to undo.
+    .with_tools(dir.path(), Policy::Full)
 }
 
 #[rstest]

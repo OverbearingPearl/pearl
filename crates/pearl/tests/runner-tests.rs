@@ -121,22 +121,29 @@ impl Provider for Drafter {
 // about another one, and the human watched a row work in the wrong place.
 #[rstest]
 #[tokio::test]
-async fn given_a_runner_spawned_over_a_named_tree_when_its_row_runs_a_command_then_the_tree_is_where_it_writes()
+async fn given_a_runner_over_a_named_tree_when_its_row_runs_a_command_then_the_tree_is_where_it_writes()
 {
     let dir = TempDir::new().unwrap();
     let queue = Queue::new();
-    let (halt, handle) = pearl::spawn_runner(
-        dir.path().to_path_buf(),
+    // The story is about the root a runner works in, not the sandbox it works
+    // under. A host that refuses `sandbox_apply` fails every shell before the
+    // write can happen, so the runner is given a plain shell for this count;
+    // the confinement itself has its own stories.
+    let mut runner = pearl_runner::Runner::new(
         queue.clone(),
         Drafter {
             round: AtomicUsize::new(0),
             command: "echo alpha > made-by-the-row.txt",
         },
         store(&dir),
-        pearl_core::Settings::new("mock"),
-        pearl_tools::Ops::new(),
-        pearl_core::Gauge::new(),
-    );
+        "mock",
+    )
+    .with_settings(pearl_core::Settings::new("mock"))
+    .with_tools(dir.path().to_path_buf(), pearl_tools::sandbox::Policy::Full)
+    .with_ops(pearl_tools::Ops::new())
+    .with_gauge(pearl_core::Gauge::new());
+    let (halt, stop) = tokio::sync::watch::channel(false);
+    let handle = tokio::spawn(async move { runner.serve(stop).await });
 
     let (id, _) = queue.append("write the file");
     until(&queue, id, NodeState::Done).await;
