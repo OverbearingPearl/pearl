@@ -176,7 +176,7 @@ fn given_emacs_keys_when_c_j_arrives_then_the_line_breaks() {
     typing(&mut app, "one");
     app.handle_key(with(KeyCode::Char('j'), KeyModifiers::CONTROL));
     typing(&mut app, "two");
-    assert_eq!(app.prompt_line(), "append: one\ntwo");
+    assert_eq!(app.prompt_line(), "append at the root: one\ntwo");
 }
 
 #[test]
@@ -190,14 +190,14 @@ fn given_emacs_keys_when_the_line_is_moved_and_killed_then_the_words_come_back()
     typing(&mut app, "X");
     assert_eq!(
         app.prompt_line(),
-        "append: Xabc",
+        "append at the root: Xabc",
         "C-a did not reach the line's start"
     );
     app.handle_key(with(KeyCode::Char('k'), KeyModifiers::CONTROL));
     app.handle_key(with(KeyCode::Char('y'), KeyModifiers::CONTROL));
     assert_eq!(
         app.prompt_line(),
-        "append: Xabc",
+        "append at the root: Xabc",
         "C-k then C-y lost the words"
     );
 }
@@ -214,13 +214,13 @@ fn given_vim_keys_when_the_caret_is_moved_and_the_letter_killed_then_undo_brings
     app.handle_key(key(KeyCode::Char('x')));
     assert_eq!(
         app.prompt_line(),
-        "append: bc",
+        "append at the root: bc",
         "0 then x did not delete the first letter"
     );
     app.handle_key(key(KeyCode::Char('u')));
     assert_eq!(
         app.prompt_line(),
-        "append: abc",
+        "append at the root: abc",
         "u did not put the letter back"
     );
 }
@@ -305,7 +305,7 @@ fn given_a_line_nobody_wrote_in_when_escape_arrives_then_it_closes_and_nothing_i
     assert_eq!(app.notice, None, "a blank line was reported as kept");
     let screen = screen(&app, 80, 20);
     assert!(
-        !screen.contains("append:"),
+        !screen.contains("append "),
         "the blank line is still drawn:\n{screen}"
     );
     assert!(
@@ -426,7 +426,7 @@ fn given_emacs_keys_when_control_d_and_meta_shifted_angle_arrive_then_they_edit_
         .expect("no draft is placed");
     // The row is the margin, the label and the words; the hint sits at the
     // far end and the caret belongs before it.
-    let end = " append: ne two".chars().count();
+    let end = " append at the root: ne two".chars().count();
     assert_eq!(
         placed.caret,
         (0, end),
@@ -539,7 +539,7 @@ fn given_vim_keys_when_two_lines_are_marked_then_the_screen_names_both_and_d_tak
     app.handle_key(key(KeyCode::Char('d')));
     assert_eq!(
         app.prompt_line(),
-        "append: ",
+        "append at the root: ",
         "the marked lines were not taken whole"
     );
 }

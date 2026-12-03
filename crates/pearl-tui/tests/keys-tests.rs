@@ -338,7 +338,7 @@ fn given_emacs_keys_when_ctrl_g_is_pressed_then_the_prompt_is_put_down_and_kept(
     assert!(app.prompt_line().contains("half"), "C-g lost the draft");
     let screen = screen(&app, 90, 20);
     assert!(
-        screen.contains("append:"),
+        screen.contains("append "),
         "the draft is not on the screen:\n{screen}"
     );
 }
@@ -399,7 +399,7 @@ fn given_any_style_when_the_action_letters_are_pressed_then_the_product_is_the_s
         let mut app = app_with(2, style);
         app.handle_key(key(KeyCode::Char('a')));
         let screen = screen(&app, 90, 20);
-        assert!(screen.contains("append:"), "{style:?} lost the append key");
+        assert!(screen.contains("append "), "{style:?} lost the append key");
     }
 }
 
@@ -842,7 +842,7 @@ fn given_a_prompt_when_command_letter_is_pressed_then_no_letter_is_typed() {
     app.handle_key(chord(KeyCode::Char('x'), KeyModifiers::SUPER));
     let screen = screen(&app, 90, 20);
     assert!(
-        !screen.contains("append: x"),
+        !screen.contains("append at the root: x"),
         "a Command chord was typed as text:\n{screen}"
     );
 }
@@ -983,7 +983,7 @@ fn given_any_keyboard_when_a_is_pressed_with_an_empty_hand_then_it_opens_a_line(
     );
     let line = app.prompt_line();
     assert!(
-        line.starts_with("append:"),
+        line.starts_with("append "),
         "{style:?} opened something other than the add line: {line:?}"
     );
 }
@@ -1069,7 +1069,7 @@ fn given_any_keyboard_when_help_is_read_then_the_key_that_enters_a_task_is_named
     let mut app = app_with(2, style);
     let help = help_text(&mut app);
     assert!(
-        help.contains("in to the tasks inside"),
+        help.contains("in a level: the words go inside the row"),
         "{style:?} help does not say how to go into a task"
     );
 }

@@ -29,12 +29,12 @@ fn given_a_prompt_holding_a_word_when_a_three_line_paste_arrives_then_the_breaks
 
     assert_eq!(
         app.prompt_line(),
-        "append: first line\nsecond a line\nthird",
+        "append at the root: first line\nsecond a line\nthird",
         "the paste was flattened onto one line"
     );
     let drawn = screen(&app, 60, 14);
     assert!(
-        drawn.contains("append: first line") && drawn.contains("third"),
+        drawn.contains("append at the root: first line") && drawn.contains("third"),
         "the paste is not on the screen:\n{drawn}"
     );
 

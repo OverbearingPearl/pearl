@@ -124,8 +124,8 @@ fn motions(style: Keys, capable: bool) -> Vec<Motion> {
                 "the oldest line and back to the newest",
                 "最旧的一行和回到最新",
             ),
-            motion("level", "⇦|u|⌫", "out to the parent task", "回到上一层"),
-            motion("level", "⇨|⏎", "in to the tasks inside", "进入子任务"),
+            motion("level", "⇦|u|⌫", "out a level: the words go beside the row", "退出一层：内容写在它旁边"),
+            motion("level", "⇨|⏎", "in a level: the words go inside the row", "进到里面：内容写进这一行"),
         ],
         Keys::Vim => vec![
             motion("queue", "j|k", "one task", "上下一个任务"),
@@ -146,8 +146,8 @@ fn motions(style: Keys, capable: bool) -> Vec<Motion> {
                 "the oldest line and back to the newest",
                 "最旧的一行和回到最新",
             ),
-            motion("level", "h|u|⌫", "out to the parent task", "回到上一层"),
-            motion("level", "l|⏎", "in to the tasks inside", "进入子任务"),
+            motion("level", "h|u|⌫", "out a level: the words go beside the row", "退出一层：内容写在它旁边"),
+            motion("level", "l|⏎", "in a level: the words go inside the row", "进到里面：内容写进这一行"),
         ],
         Keys::Emacs => vec![
             motion("queue", "C-n|C-p", "one task", "上下一个任务"),
@@ -172,8 +172,8 @@ fn motions(style: Keys, capable: bool) -> Vec<Motion> {
                 "最旧的一行和回到最新",
             ),
             motion("report", "C-l", "jump back to the newest", "直接回到最新"),
-            motion("level", "^|u|⌫", "out to the parent task", "回到上一层"),
-            motion("level", "⏎", "in to the tasks inside", "进入子任务"),
+            motion("level", "^|u|⌫", "out a level: the words go beside the row", "退出一层：内容写在它旁边"),
+            motion("level", "⏎", "in a level: the words go inside the row", "进到里面：内容写进这一行"),
         ],
     }
 }
@@ -364,6 +364,14 @@ const VERBS: &[Verb] = &[
     },
     Verb {
         group: "work",
+        keys: "⏎|u",
+        row: Some("⏎ in · u out"),
+        tail: false,
+        en: "the level: ⏎ puts the words inside the row you are on, u puts them back beside it; the rule over the list names the level in force, so a step out is visible",
+        zh: "层级：⏎ 让内容进到光标这一行里面，u 退回到它旁边；列表上方的标题会写明内容落在哪一层，退出也看得见",
+    },
+    Verb {
+        group: "work",
         keys: "i",
         row: Some("i first"),
         tail: false,
@@ -452,6 +460,14 @@ const VERBS: &[Verb] = &[
         tail: false,
         en: "take this row's writes back, putting every file the row changed on disk back as it stood when the row began -- a row is one undo, because a command is not a thing anyone asked for",
         zh: "撤回这一行写下的所有改动，把行开始时磁盘上的样子放回去：撤销的单位是行，不是某一条命令",
+    },
+    Verb {
+        group: "work",
+        keys: "Z",
+        row: Some("Z put back"),
+        tail: false,
+        en: "put the row you just moved back where it came from: z takes back what a row wrote, Z takes back where a row went",
+        zh: "把刚挪走的那一行放回原处：z 撤回一行写下的内容，Z 撤回一行挪去的位置",
     },
     Verb {
         group: "record",
@@ -748,6 +764,11 @@ pub struct App {
     /// The lifted node: a task or a topic, kept whole. The hand is an id, not
     /// a request, because a topic taken off the list must keep its parts.
     pub hand: Option<TaskId>,
+    /// The merge the last `a` proposed, and the two rows it would join. A
+    /// merge takes a name off the list and there is no undo for a name, so the
+    /// key that would do it says what it would do first, and the same key
+    /// again does it. Any other key lets the question go.
+    pub merge_asked: Option<(TaskId, TaskId)>,
     /// A side question held outside the queue, until dismissed.
     pub aside: Option<Aside>,
     /// Why the last key did nothing. A refused key that says nothing leaves the
@@ -898,6 +919,7 @@ impl App {
             usage: std::collections::BTreeMap::new(),
             mode: Mode::Normal,
             hand: None,
+            merge_asked: None,
             aside: None,
             notice: None,
             completion: None,
@@ -1210,6 +1232,58 @@ impl App {
         }
     }
 
+    /// The level the human's words land on, in the words a line can carry:
+    /// `at the root`, or the name of the row that holds them.
+    ///
+    /// Asked of the queue rather than kept here, because the queue is what
+    /// `place` reads: a label written from a second copy of the answer is a
+    /// label that can promise a level the row will not land on.
+    fn level_said(&self) -> String {
+        match self.queue.level().and_then(|id| self.queue.get(id)) {
+            Some(node) => format!("in \"{}\"", node.title),
+            None => String::from("at the root"),
+        }
+    }
+
+    /// The host that a row placed on this level would wake, when it is asleep:
+    /// a stopped topic or a settled task comes back to life for words put into
+    /// it, and that is a run the human is paying for.
+    fn host_wakes(&self, level: Option<TaskId>) -> Option<TaskId> {
+        level.and_then(|id| self.queue.get(id)).and_then(|node| {
+            let stopped = node.held || matches!(node.state, NodeState::Done | NodeState::Failed);
+            stopped.then_some(node.id)
+        })
+    }
+
+    /// What the screen says about a row that just landed: where, and whether it
+    /// woke the row it landed in. A place with no answer is a list that moved
+    /// under the hand, and a topic that starts spending again without a word is
+    /// the same key costing money in silence.
+    fn landed(&self, said: &str, level: Option<TaskId>, woke: Option<TaskId>) -> String {
+        let mut line = format!("{said} {}", match level {
+            Some(id) => format!("in \"{}\"", self.title_of(id)),
+            None => String::from("at the root"),
+        });
+        if let Some(host) = woke {
+            line.push_str(&format!("; \"{}\" runs again", self.title_of(host)));
+        }
+        line
+    }
+
+    fn title_of(&self, id: TaskId) -> String {
+        self.queue
+            .get(id)
+            .map(|n| n.title.clone())
+            .unwrap_or_else(|| String::from("that row"))
+    }
+
+    /// Step the words out of the row the cursor stands on, and say where they
+    /// went: this is the one level the screen cannot show by itself.
+    fn step_out(&mut self) {
+        self.queue.step_out();
+        self.notice = Some(format!("level: {}", self.level_said()));
+    }
+
     /// The focused node's id and form, when the focus is on a node in view.
     fn focused_form(&self) -> Option<(TaskId, Form)> {
         let focus = self.queue.focus()?;
@@ -1518,9 +1592,7 @@ impl App {
         match style {
             Keys::Plain => match key.code {
                 KeyCode::Right => self.drill(),
-                KeyCode::Left => {
-                    self.queue.unnarrow();
-                }
+                KeyCode::Left => self.step_out(),
                 _ => return false,
             },
             Keys::Vim => match key.code {
@@ -1536,9 +1608,7 @@ impl App {
                     self.report_end();
                     return true;
                 }
-                KeyCode::Char('h') => {
-                    self.queue.unnarrow();
-                }
+                KeyCode::Char('h') => self.step_out(),
                 KeyCode::Char('l') => self.drill(),
                 // vim scrolls the window that holds the cursor, and the cursor
                 // is carried with it -- which is what queue_line does.
@@ -1603,9 +1673,7 @@ impl App {
                     self.aside = None;
                     self.notice = None;
                 }
-                KeyCode::Char('^') => {
-                    self.queue.unnarrow();
-                }
+                KeyCode::Char('^') => self.step_out(),
                 KeyCode::Char('x') if ctrl => {
                     self.chord_x = true;
                     return true;
@@ -1655,10 +1723,15 @@ impl App {
     }
 
     /// Enter the focused task's level, saying so when it has none.
+    ///
+    /// The view narrows to the row and the words follow it there: one key, one
+    /// meaning, and the rule above the list repeats which level is in force.
     fn drill(&mut self) {
         if let Some(id) = self.target("drill in") {
             let outcome = self.queue.narrow(id);
-            self.did("drill in", outcome);
+            if self.did("drill in", outcome).is_some() {
+                self.notice = Some(format!("level: {}", self.level_said()));
+            }
         }
     }
 
@@ -1690,13 +1763,11 @@ impl App {
             // keep the meaning they have everywhere else.
             match key.code {
                 KeyCode::Enter => {
-                    if let Some(id) = self.target("go into") {
-                        self.did("go into", self.queue.narrow(id));
-                    }
+                    self.drill();
                     return;
                 }
                 KeyCode::Char('u') | KeyCode::Backspace => {
-                    self.queue.unnarrow();
+                    self.step_out();
                     return;
                 }
                 _ => {}
@@ -1707,6 +1778,11 @@ impl App {
             return;
         }
         self.notice = None;
+        // A merge is a question the last `a` asked, and any other key is an
+        // answer of a different kind: the row is not going in after all.
+        if !matches!(key.code, KeyCode::Char('a')) {
+            self.merge_asked = None;
+        }
         if self.handle_motion(key) {
             return;
         }
@@ -1742,6 +1818,19 @@ impl App {
                 self.prompt(InputKind::Scope);
             }
             KeyCode::Char('z') => self.undo_requested = self.focused(),
+            // `z` takes back what a row wrote; `Z` takes back where a row went.
+            // Two undoings, two keys, and the row says which is which.
+            KeyCode::Char('Z') => {
+                if self.hand.is_some() {
+                    self.notice = Some(String::from(
+                        "put back: a row is in your hand; ␛ gives it back where it was",
+                    ));
+                    return;
+                }
+                if self.did("put back", self.queue.undo_move()).is_some() {
+                    self.notice = Some(String::from("the row is back where it was"));
+                }
+            }
             KeyCode::Char('S') => self.save_requested = true,
             KeyCode::Char('m') => self.settings.cycle_model(),
             KeyCode::Char('M') => self.open_picker(Pick::Model),
@@ -1827,18 +1916,24 @@ impl App {
                     }
                     None => {
                         // A topic is a root by nature: a topic inside a
-                        // topic would make membership a tree of trees. The new
-                        // topic lands on the same level every typed word lands
-                        // on -- the row under the cursor -- so the cursor is
-                        // the question, not the level on screen: a part drawn
-                        // at the root is still inside its topic.
+                        // topic would make membership a tree of trees. The
+                        // question is whether the rows on screen are roots --
+                        // a cursor standing among a topic's parts, or a view
+                        // narrowed into one, is not -- and the new topic lands
+                        // at the end of the roots either way, because that is
+                        // where a line of work starts.
                         // The refusal names the way out: a human who pressed
                         // `A` on a part meant "this row should be a topic of
                         // its own", and that is `t` then `A` -- the lift is
                         // what takes it out of the topic, and it is the same
                         // lift every other move uses. A sentence that only
                         // says the rule leaves them to guess the key.
-                        if self.queue.place_level().is_some() {
+                        let inside = self.queue.scope().is_some()
+                            || self
+                                .focused()
+                                .and_then(|id| self.queue.get(id))
+                                .is_some_and(|n| n.parent.is_some());
+                        if inside {
                             self.notice = Some(String::from(
                                 "a topic is a root: t lifts this row out of the topic, then A makes it one",
                             ));
@@ -2040,7 +2135,7 @@ impl App {
                     self.did("drill in", outcome);
                 }
             }
-            KeyCode::Char('u') | KeyCode::Backspace => self.queue.unnarrow(),
+            KeyCode::Char('u') | KeyCode::Backspace => self.step_out(),
             _ => {}
         }
     }
@@ -2910,7 +3005,10 @@ impl App {
         let text = input.draft.into_text();
         match input.kind {
             InputKind::Topic => {
-                self.place_in_view("topic", Request::topic(text), Position::Last);
+                // A line of work starts at the root, whatever level the words
+                // beside it would land on: `A` is not another way to add a
+                // part, it is the key that starts a new one.
+                self.place_in_view("topic", Request::topic(text), Position::Root);
             }
             InputKind::Append => {
                 // The row under the cursor is the place: this is the row after
@@ -3063,72 +3161,100 @@ impl App {
     /// says and the cursor goes with it. Leaving the cursor behind meant the
     /// report beside the list described the task before the one just typed.
     fn place_in_view(&mut self, verb: &str, request: Request, position: Position) {
+        // Read before the row lands: `place` clears what the level was said
+        // for, and the sentence below is about the place it landed in.
+        let level = match position {
+            Position::Root => None,
+            _ => self.queue.level(),
+        };
+        let woke = self.host_wakes(level);
         let outcome = self.queue.place(request, position);
         if let Ok((id, _)) = &outcome {
             let _ = self.queue.focus_on(*id);
         }
-        self.did(verb, outcome);
+        let said = match verb {
+            "append" => "added",
+            "insert" => "inserted",
+            "topic" => "started",
+            other => other,
+        };
+        if self.did(verb, outcome).is_some() {
+            self.notice = Some(self.landed(said, level, woke));
+        }
     }
 
-    /// `a`/`i` with a task in the hand: put it where the cursor is looking.
+    /// `a`/`i` with a task in the hand: put it where the level says.
     ///
-    /// The place is the row under the cursor and the level that row stands on:
-    /// `a` is the back of that row, `i` the front of that level. Nothing is
-    /// shifted by what the cursor happens to be pointing at, which is what
-    /// keeps the two keys one reading -- a topic is entered with the key that
-    /// steps into it, and a row that is a topic is a row like any other.
+    /// The level is the one the row would be typed on -- the row under the
+    /// cursor, or the one a step out named -- and the act is the end of it or
+    /// its front. A topic in the hand over a topic is not a place but a merge,
+    /// and a merge takes a name off the list, so it is asked for twice.
     fn place_hand(&mut self, position: Position) {
         let Some(id) = self.hand.take() else {
             self.notice = Some(String::from("place: the hand is empty; take a task first"));
             return;
         };
-        // A place is a place on the screen: the row under the cursor is the
-        // place they mean, and the hand reads it exactly as an empty one does.
-        // A topic put on another topic is not a place but a merge -- and it is
-        // a merge from either end of it, so both keys say the same word when
-        // they mean the same thing.
-        // A topic with no parts has nothing to hand over, so dropping it on
-        // another topic is not a merge: it is a row taken off the list, which
-        // made `i` and `a` read as a delete. It stays a row instead, and lands
-        // at the front or just after the row under the cursor.
-        let empty = self
-            .queue
-            .get(id)
-            .is_some_and(|n| n.form == Form::Topic && n.children.is_empty());
-        let merges = matches!(position, Position::After | Position::Now)
-            && !empty
-            && self.focused_form().map(|(_, f)| f) == Some(Form::Topic)
-            && self.queue.get(id).map(|n| n.form) == Some(Form::Topic);
+        let held = self.queue.get(id).map(|n| n.form);
+        let empty = self.queue.get(id).is_some_and(|n| n.children.is_empty());
+        let host = self.queue.level();
         // A topic is a root: beside the work of another topic it would be a
-        // topic inside a topic, which is not a place. `A` refuses on the same
-        // question; the hand refuses with the hand kept, so the row is still
-        // going somewhere else.
-        if !merges
-            && matches!(position, Position::After | Position::Now)
-            && self.queue.get(id).map(|n| n.form) == Some(Form::Topic)
-            && self.queue.place_level().is_some()
-        {
-            self.notice = Some(String::from(
-                "a topic is a root: u steps out of this topic before putting another beside its work",
-            ));
-            self.hand = Some(id);
+        // topic inside a topic, which is not a place. Only a topic is a place
+        // two topics can be dropped onto as a merge; every other level is a
+        // list the hand can land on, and the key that fixes it is the one that
+        // says the level, with the hand kept where it is.
+        let host_topic = host.filter(|h| {
+            self.queue
+                .get(*h)
+                .is_some_and(|n| n.form == Form::Topic)
+        });
+        if let (Some(Form::Topic), Some(host)) = (held, host_topic) {
+            if empty {
+                self.notice = Some(String::from(
+                    "a topic is a root: u steps out of it, then a puts it beside the work",
+                ));
+                self.hand = Some(id);
+                return;
+            }
+            if self.merge_asked != Some((id, host)) {
+                self.merge_asked = Some((id, host));
+                self.notice = Some(format!(
+                    "a here merges \"{}\" into \"{}\": {} part(s) move in and its name goes; a again",
+                    self.title_of(id),
+                    self.title_of(host),
+                    self.queue.get(id).map(|n| n.children.len()).unwrap_or(0)
+                ));
+                self.hand = Some(id);
+                return;
+            }
+            let held_title = self.title_of(id);
+            let outcome = self.queue.place_node(id, Position::Into(host));
+            if self.did("merge", outcome).is_some() {
+                self.merge_asked = None;
+                self.notice = Some(format!(
+                    "merged \"{held_title}\" into \"{}\"",
+                    self.title_of(host)
+                ));
+            } else {
+                self.hand = Some(id);
+            }
             return;
         }
-        // A topic dropped on another topic is not a row beside it: two lines
-        // of work dropped on each other are one line. Only the merge reads the
-        // row under the cursor as a container, because only a merge has no
-        // level to land on -- a topic beside a topic's parts would be a topic
-        // inside a topic, which is not a place.
-        let position = match (merges, self.focused_form()) {
-            (true, Some((host, Form::Topic))) => Position::Into(host),
-            _ => position,
-        };
-        let word = if merges { "merge" } else { "place" };
+        let woke = self.host_wakes(host);
         let outcome = self.queue.place_node(id, position);
-        if self.did(word, outcome).is_none() {
+        if self.did("place", outcome).is_none() {
             // A refused placement must not swallow the hand: the node stays
             // lifted, and it is still theirs to put somewhere else.
             self.hand = Some(id);
+        } else {
+            // A move is the one act on this list with a key that takes it
+            // back, and the key is off the rule on a narrow window -- so the
+            // line that says where the row went is also the line that says
+            // how to undo that, said once, where the act was.
+            let mut line = self.landed("placed", host, woke);
+            if self.queue.can_undo_move() {
+                line.push_str("; Z puts it back");
+            }
+            self.notice = Some(line);
         }
     }
 
@@ -3253,6 +3379,20 @@ impl App {
                 said.replacen(verb.keys, key, 1)
             }
         };
+        // A row in the hand is a different keyboard. Every key below is
+        // refused while the move is half made, so the row offers the ones that
+        // finish it -- and calls them what they do to the held row, because `r`
+        // retypes the row in the hand and not the row under the cursor.
+        if self.hand.is_some() {
+            return match verb.keys {
+                "a" => Some(String::from("a place")),
+                "i" => Some(String::from("i first")),
+                "A" => Some(String::from("A topic")),
+                "r" => Some(String::from("r rename")),
+                "⏎|u" => Some(String::from(row)),
+                _ => None,
+            };
+        }
         let Some(id) = self.focused() else {
             // Nothing is focused, so the row shows the shape a queued task
             // offers: the keys a list with work in it answers to.
@@ -3289,6 +3429,14 @@ impl App {
             }
             "R" => self.queue.can(id, Act::Retry).then_some(row),
             "!" => self.queue.can(id, Act::Start).then_some(row),
+            // A row is only offered the key that takes a move back when there
+            // is a move to take back: the row is a keyboard, and a key it
+            // would refuse is not on it.
+            "Z" => self.queue.can_undo_move().then_some(row),
+            // The level keys are the row's only while a move is half made:
+            // the rest of the time the prompt says where the words land, and
+            // two more words on the row would be furniture.
+            "⏎|u" => None,
             _ => Some(row),
         };
         label.map(spell)
@@ -3845,8 +3993,13 @@ impl App {
             Mode::Input(input) => {
                 let body = input.draft.text().to_string();
                 let label = match &input.kind {
-                    InputKind::Append => String::from("append: "),
-                    InputKind::InsertNow => String::from("insert now: "),
+                    // The level is the one thing a human cannot read off the
+                    // words they are typing, so the line that asks for them
+                    // names it. Read now rather than when the line opened: the
+                    // same reading `place` will use, so the label cannot
+                    // promise a level the row will not land on.
+                    InputKind::Append => format!("append {}: ", self.level_said()),
+                    InputKind::InsertNow => format!("insert first {}: ", self.level_said()),
                     InputKind::Topic => String::from("new topic: "),
                     InputKind::Steer(_) => String::from("steer: "),
                     InputKind::Answer(_) => String::from("answer: "),

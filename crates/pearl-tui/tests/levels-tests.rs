@@ -1,0 +1,313 @@
+//! Stories for the level the words land on.
+//!
+//! A row that holds work is a place the next words can go into, so the cursor
+//! on a topic means inside it and the level beside it is something the human
+//! says with `u`. The screen has to say which level is in force at the moment
+//! the human decides, because a list that puts a row somewhere the words did
+//! not name is a list nobody can aim.
+
+use crossterm::event::KeyCode;
+use pearl_core::{Queue, TaskId};
+use pearl_tui::{App, key, screen};
+use rstest::rstest;
+
+fn typed(app: &mut App, text: &str) {
+    for c in text.chars() {
+        app.handle_key(key(KeyCode::Char(c)));
+    }
+    app.handle_key(key(KeyCode::Enter));
+}
+
+fn parts(app: &App, id: TaskId) -> Vec<String> {
+    app.queue
+        .get(id)
+        .map(|n| n.children.clone())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|c| app.queue.get(c).map(|n| n.title.clone()))
+        .collect()
+}
+
+fn id_of(app: &App, title: &str) -> TaskId {
+    app.queue
+        .view()
+        .iter()
+        .find(|n| n.title == title)
+        .map(|n| n.id)
+        .unwrap_or_else(|| panic!("{title} is not on the list"))
+}
+
+/// A surface whose cursor stands on a topic with one part in it.
+fn topic_with_a_part() -> (App, TaskId) {
+    let queue = Queue::new();
+    let (topic, _) = queue.topic("parser").unwrap();
+    queue.add_child(topic, "the lexer").unwrap();
+    let app = App::new(queue);
+    (app, topic)
+}
+
+#[rstest]
+fn given_a_topic_under_the_cursor_when_the_human_appends_then_the_line_names_the_topic_and_the_row_joins_it()
+ {
+    let (mut app, topic) = topic_with_a_part();
+
+    app.handle_key(key(KeyCode::Char('a')));
+
+    assert_eq!(
+        app.prompt_line(),
+        "append in \"parser\": ",
+        "the line did not say where the words would land"
+    );
+    typed(&mut app, "the ast");
+    assert_eq!(parts(&app, topic), ["the lexer", "the ast"]);
+    assert!(
+        app.notice
+            .as_deref()
+            .is_some_and(|said| said.contains("in \"parser\"")),
+        "the screen said nothing about where the row went: {:?}",
+        app.notice
+    );
+}
+
+#[rstest]
+fn given_a_root_that_holds_only_topics_when_the_human_steps_out_and_appends_then_the_row_lands_at_the_root()
+ {
+    let (mut app, topic) = topic_with_a_part();
+
+    app.handle_key(key(KeyCode::Char('u')));
+
+    assert!(
+        app.notice
+            .as_deref()
+            .is_some_and(|said| said.contains("at the root")),
+        "stepping out said nothing: {:?}",
+        app.notice
+    );
+    app.handle_key(key(KeyCode::Char('a')));
+    assert_eq!(
+        app.prompt_line(),
+        "append at the root: ",
+        "the step out did not reach the root level"
+    );
+    typed(&mut app, "read the notes");
+
+    let row = id_of(&app, "read the notes");
+    assert_eq!(app.queue.get(row).unwrap().parent, None);
+    assert_eq!(parts(&app, topic), ["the lexer"], "the row went inside");
+}
+
+#[rstest]
+fn given_the_cursor_on_a_topic_when_the_list_is_drawn_then_its_rule_names_the_level_the_words_land_on() {
+    let (app, _) = topic_with_a_part();
+
+    let drawn = screen(&app, 80, 24);
+
+    assert!(
+        drawn.contains("in \"parser\""),
+        "the list did not say which level the words land on:\n{drawn}"
+    );
+}
+
+#[rstest]
+fn given_a_task_in_the_hand_when_the_row_is_read_then_it_offers_the_keys_the_hand_can_press() {
+    // A key the queue would refuse is not offered, and a key that means
+    // something else while a row is in the hand is called what it does now:
+    // `r` retypes the held row, it does not rewrite the row under the cursor.
+    let queue = Queue::new();
+    queue.topic("parser").unwrap();
+    let (row, _) = queue.append("read the notes");
+    let mut app = App::new(queue);
+    app.queue.focus_on(row).unwrap();
+    app.handle_key(key(KeyCode::Char('t')));
+
+    let said = app
+        .key_groups()
+        .into_iter()
+        .flat_map(|(_, items)| items)
+        .collect::<Vec<_>>()
+        .join(" · ");
+
+    for expected in ["a place", "i first", "r rename", "A topic", "⏎ in"] {
+        assert!(said.contains(expected), "the hand's row forgot {expected}: {said}");
+    }
+    for refused in ["t take", "c cancel", "s steer", "␠ pause", "z undo"] {
+        assert!(
+            !said.contains(refused),
+            "the row offered {refused} while a row was in the hand: {said}"
+        );
+    }
+}
+
+#[rstest]
+fn given_a_topic_that_had_stopped_when_a_part_is_put_into_it_then_the_surface_says_it_runs_again() {
+    // Work put into a stopped topic is work wanted run, and a run costs money.
+    // The key that spends it says so, in the keystroke.
+    let queue = Queue::new();
+    let (topic, _) = queue.topic("parser").unwrap();
+    queue.start(topic).unwrap();
+    queue.complete(topic, "the parser is done").unwrap();
+    let mut app = App::new(queue);
+    app.queue.focus_on(topic).unwrap();
+
+    app.handle_key(key(KeyCode::Char('a')));
+    typed(&mut app, "the ast");
+
+    let said = app.notice.clone().unwrap_or_default();
+    assert!(
+        said.contains("runs again"),
+        "the topic came back to life without a word: {said:?}"
+    );
+}
+
+#[rstest]
+fn given_a_topic_in_the_hand_over_another_topic_when_a_is_pressed_once_then_nothing_merges_and_the_line_says_what_a_second_press_does()
+ {
+    // A merge takes the held topic's name off the list and there is no undo for
+    // a name, so one press is a question and the second is the answer.
+    let queue = Queue::new();
+    let (parser, _) = queue.topic("parser").unwrap();
+    queue.add_child(parser, "the lexer").unwrap();
+    let (printer, _) = queue.topic("printer").unwrap();
+    queue.add_child(printer, "lay out pages").unwrap();
+    let mut app = App::new(queue);
+    app.queue.focus_on(printer).unwrap();
+    app.handle_key(key(KeyCode::Char('t')));
+    app.queue.focus_on(parser).unwrap();
+
+    app.handle_key(key(KeyCode::Char('a')));
+
+    assert!(
+        app.queue.get(printer).is_some(),
+        "one press took a name off the list"
+    );
+    let said = app.notice.clone().unwrap_or_default();
+    assert!(
+        said.contains("merge") && said.contains("printer") && said.contains("parser"),
+        "the line did not name the merge: {said:?}"
+    );
+    assert_eq!(parts(&app, printer).len(), 1, "the hand was put down anyway");
+
+    app.handle_key(key(KeyCode::Char('a')));
+
+    assert!(
+        app.queue.get(printer).is_none(),
+        "the second press did not merge"
+    );
+    assert_eq!(parts(&app, parser), ["the lexer", "lay out pages"]);
+}
+
+#[rstest]
+fn given_a_row_put_down_on_the_wrong_side_when_the_human_presses_shift_z_then_it_is_back_where_it_was()
+{
+    let queue = Queue::new();
+    let (first, _) = queue.append("first");
+    queue.append("second");
+    let mut app = App::new(queue);
+    app.queue.focus_on(first).unwrap();
+    app.handle_key(key(KeyCode::Char('t')));
+    app.handle_key(key(KeyCode::Char('a')));
+    let moved: Vec<_> = app.queue.view().iter().map(|n| n.title.clone()).collect();
+    assert_eq!(moved, ["second", "first"], "the row did not move");
+
+    app.handle_key(key(KeyCode::Char('Z')));
+
+    let back: Vec<_> = app.queue.view().iter().map(|n| n.title.clone()).collect();
+    assert_eq!(back, ["first", "second"], "the move was not put back");
+    assert!(
+        app.notice
+            .as_deref()
+            .is_some_and(|said| said.contains("back where it was")),
+        "the key worked in silence: {:?}",
+        app.notice
+    );
+}
+
+#[rstest]
+fn given_a_row_just_moved_when_the_legend_is_read_then_it_offers_the_key_that_takes_the_move_back() {
+    // The row is a keyboard, so a key that would be refused is not on it --
+    // and a key that takes a move back is not on it either until there is a
+    // move to take back.
+    let queue = Queue::new();
+    let (first, _) = queue.append("first");
+    queue.append("second");
+    let mut app = App::new(queue);
+    app.queue.focus_on(first).unwrap();
+    let before = legend(&app);
+    assert!(
+        !before.contains("Z put back"),
+        "the row offered a key with nothing to put back: {before}"
+    );
+
+    app.handle_key(key(KeyCode::Char('t')));
+    app.handle_key(key(KeyCode::Char('a')));
+
+    let after = legend(&app);
+    assert!(
+        after.contains("Z put back"),
+        "the row kept the key that undoes the move off itself: {after}"
+    );
+}
+
+#[rstest]
+fn given_words_put_at_the_root_when_the_key_returns_then_the_surface_says_so() {
+    let mut app = App::new(Queue::new());
+
+    app.handle_key(key(KeyCode::Char('a')));
+    typed(&mut app, "read the notes");
+
+    assert!(
+        app.notice
+            .as_deref()
+            .is_some_and(|said| said.contains("at the root")),
+        "a row landed without a word about where: {:?}",
+        app.notice
+    );
+}
+
+#[rstest]
+fn given_nothing_moved_when_the_human_presses_shift_z_then_the_key_says_so_rather_than_nothing() {
+    // The row hides the key until there is a move to undo, but a human who
+    // learned it will press it anyway, and a key that answers with silence is
+    // a key they will press twice.
+    let queue = Queue::new();
+    queue.append("first");
+    let mut app = App::new(queue);
+
+    app.handle_key(key(KeyCode::Char('Z')));
+
+    assert!(
+        app.notice
+            .as_deref()
+            .is_some_and(|said| said.contains("moved")),
+        "the key said nothing: {:?}",
+        app.notice
+    );
+}
+
+#[rstest]
+fn given_a_row_moved_when_it_lands_then_the_line_says_where_it_went_and_how_to_take_that_back() {
+    // The rule drops the key on a narrow window, so the line that reports the
+    // move is the one place a human is told there is an undo at all.
+    let queue = Queue::new();
+    let (first, _) = queue.append("first");
+    queue.append("second");
+    let mut app = App::new(queue);
+    app.queue.focus_on(first).unwrap();
+
+    app.handle_key(key(KeyCode::Char('t')));
+    app.handle_key(key(KeyCode::Char('a')));
+
+    let said = app.notice.clone().unwrap_or_default();
+    assert!(
+        said.contains("at the root") && said.contains("Z puts it back"),
+        "the line did not say where the row went or how to undo it: {said:?}"
+    );
+}
+
+fn legend(app: &App) -> String {
+    app.key_groups()
+        .into_iter()
+        .flat_map(|(_, items)| items)
+        .collect::<Vec<_>>()
+        .join(" · ")
+}

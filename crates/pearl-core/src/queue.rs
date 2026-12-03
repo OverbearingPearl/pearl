@@ -264,6 +264,16 @@ impl Queue {
         self.tree().undo_move().map(|event| vec![event])
     }
 
+    /// Whether a row has been put down somewhere it could be put back from.
+    ///
+    /// The row itself has to still be on the list: a move whose row has since
+    /// been dropped is not a move this key can take back, and a row that
+    /// offers the key would be promising something it cannot do.
+    pub fn can_undo_move(&self) -> bool {
+        let tree = self.tree();
+        tree.moved.is_some_and(|m| tree.nodes.contains_key(&m.id))
+    }
+
     // --- conveniences over place -------------------------------------------
 
     /// Append a new top-level task (follow-up). It enters `Queued`.

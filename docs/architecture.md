@@ -731,11 +731,39 @@ status row; the answer keeps its rows to the last.
 
 ### A level is a place, and the topic names it
 
-`narrow` moves the view into a task's parts and `unnarrow` comes back out; the
-level keys are `h/l` in vim, `Left/Right` in plain, `^`/`RET` in emacs. The
-topic reads `queue 1-2 of 2 in "fix the parser"`, because "(narrowed)" said
-that you moved without saying where to, and the way back was a key you had to
-trust.
+`narrow` moves the view into a task's parts and `unnarrow` comes back out; `⏎`
+goes in and `u`/`⌫` come out in every style, with `⇨`/`⇦` beside them in plain,
+`l`/`h` in vim and `^` in emacs. The topic reads `queue 1-2 of 2 in "fix the
+parser"`, because "(narrowed)" said that you moved without saying where to, and
+the way back was a key you had to trust.
+
+The level is not only what the cursor is standing on. A row that holds work --
+a topic, or a task with steps of its own -- is a place words can go into, so
+standing on a topic means the words land inside it: `i` on a topic puts the new
+task first among its parts, and a topic that had stopped runs again for the work
+it is given. That reading alone has a hole in it. A root that holds nothing but
+topics has no row to put a root task beside, so no new root task can be written
+at all, and a part lifted out of a topic has nowhere to land that is not
+another topic. The level therefore has to be a thing that can be said as well as
+read: `u` steps the words out of the row the cursor stands on, and the answer
+holds until the cursor moves.
+
+In the queue that is one field. `place_level` answers where a typed task lands,
+and the answer is either the cursor's reading or a level named outright -- `Aim`
+in `queue.rs`. Any move of the cursor, a step into a topic, a narrow and an
+unnarrow all put it back to the cursor's reading, because a level said about one
+row is not a claim about the next; a lift pins it to the level the lifted row
+came from, so the hand is not re-read through a topic it was handed. The prompt
+says which level it is while the words are typed (`append in "parser": `,
+`append at the root: `), the row that lands says where it went, and a landing
+that woke a stopped topic says so -- a topic that starts spending again without
+a word is the same key costing money in silence.
+
+A move is also a thing that can be taken back: `Z` puts the row just moved back
+where it came from, and the line that reports the move names the key, because
+the rule drops it on a narrow window. A merge is not, because it spends a
+title, so dropping a topic on a topic asks twice and the second press is the one
+that does it.
 
 ### The screen goes where the attention is
 
@@ -1418,21 +1446,24 @@ An unexecuted node is not edited in place. It is **taken** into the hand as a
 `Request` (`take(id)`), the human edits that value, and **places** it back
 (`place(request, position)`). One model covers append, insert and reorder: a
 `Request` is a task not yet placed, carrying a `Form` (`Task` or
-`Steering`) and an optional target; a `Position` says where it lands — `Last` at
-the end (what append means), `After`
-the focus (the deliberate move a taken request is placed with), `Now` before
-everything of the level the cursor's row stands on, or `Into(id)` for a part
-inside that parent. `a` and `i` read one place from its two ends: the back and
-the front of the row under the cursor on the level that row stands on -- so
-inside a topic they land among its parts, after the cursor's part and at the
-first place, and at the root they land beside the cursor's row. Placing looks at what was placed: `a` and `i` move the cursor to the new
+`Steering`) and an optional target; a `Position` says where on a level it lands
+— `After` the focus (the deliberate move a taken request is placed with),
+`Last` at the end (what append means), `Now` before everything on it — and which
+level that is comes from the aim rather than from the variant. Two variants do
+name a level of their own: `Into(id)` for a part inside that parent, and `Root`
+for a row or a topic that belongs at the root whatever the aim says. `a` and `i`
+read one place from its two ends — the back and the front of the aimed level —
+so on a topic they land among its parts, after the cursor's part and at the
+first place, and at the root they land beside the cursor's row; `u` steps the
+aim out to the level above, which is what puts either of them beside the topic
+instead. Placing looks at what was placed: `a` and `i` move the cursor to the new
 task, `n` leaves it on the whole the part belongs to. Placing also refuses a
 title with nothing in it (`QueueError::Empty`), because a row with no text costs
 a request with no question in it and reads as nothing on the next run: Enter
 on an empty prompt keeps the queue as it was and says what is missing. There is
 no separate draft type; the request is the disassembled node. The hand holds one
 request at a time, so attention stays single-thread (ADR 11). `t` takes, `Enter`
-steps into a topic, `a`/`i` place it.
+steps into a topic, `a`/`i` place it, `Z` puts the last move back.
 
 Moving a task is not the only way to change its words. `r` rewrites the
 objective where it stands, queued or running: the node keeps its place in the

@@ -485,7 +485,7 @@ fn given_a_draft_being_typed_when_a_task_asks_then_the_draft_is_not_taken_away()
     app.offer_question();
 
     assert!(
-        app.prompt_line().starts_with("append: "),
+        app.prompt_line().starts_with("append at the root: "),
         "the question took the words away: {}",
         app.prompt_line()
     );
@@ -718,13 +718,13 @@ fn given_empty_surface_when_a_capital_a_is_typed_then_a_topic_heads_the_list(mut
 }
 
 #[rstest]
-fn given_a_task_in_hand_and_a_topic_under_the_cursor_when_the_hand_is_placed_then_it_lands_beside_it(
+fn given_a_task_in_hand_and_a_topic_under_the_cursor_when_the_hand_is_placed_then_it_goes_inside_it(
     one_queued: App,
 ) {
     let mut surface = one_queued;
     let (topic, _) = surface.queue.topic("parser").unwrap();
-    // Take the task, then point at the topic. The row under the cursor is a
-    // place at its own level; stepping into the topic is what puts work in it.
+    // A row that holds work is a place, so naming a topic is opening it: the
+    // hand reads the same level the words typed on that row would.
     surface.handle_key(key(KeyCode::Char('t')));
     let carried = surface.hand_title().unwrap();
     surface.queue.focus_on(topic).unwrap();
@@ -732,10 +732,39 @@ fn given_a_task_in_hand_and_a_topic_under_the_cursor_when_the_hand_is_placed_the
     surface.handle_key(key(KeyCode::Char('a')));
 
     let inside = surface.queue.get(topic).unwrap().children.clone();
-    assert!(
-        inside.is_empty(),
-        "the hand went into the topic the cursor only pointed at"
+    assert_eq!(
+        inside.len(),
+        1,
+        "the hand stayed outside the topic the cursor named"
     );
+    assert_eq!(surface.queue.get(inside[0]).unwrap().title, carried);
+    assert!(
+        surface
+            .notice
+            .as_deref()
+            .is_some_and(|said| said.contains("in \"parser\"")),
+        "the screen did not say where the row went: {:?}",
+        surface.notice
+    );
+}
+
+#[rstest]
+fn given_a_task_in_hand_and_a_topic_under_the_cursor_when_the_human_steps_out_then_it_lands_beside_it(
+    one_queued: App,
+) {
+    // The other half of the same rule: the level beside a topic is the one
+    // thing the cursor cannot say, so the key that says it is the one that
+    // finishes this move.
+    let mut surface = one_queued;
+    let (topic, _) = surface.queue.topic("parser").unwrap();
+    surface.handle_key(key(KeyCode::Char('t')));
+    let carried = surface.hand_title().unwrap();
+    surface.queue.focus_on(topic).unwrap();
+
+    surface.handle_key(key(KeyCode::Char('u')));
+    surface.handle_key(key(KeyCode::Char('a')));
+
+    assert!(surface.queue.get(topic).unwrap().children.is_empty());
     let root: Vec<_> = surface
         .queue
         .view()
@@ -744,10 +773,7 @@ fn given_a_task_in_hand_and_a_topic_under_the_cursor_when_the_hand_is_placed_the
         .map(|n| n.title.clone())
         .collect();
     assert_eq!(root.len(), 2, "the root took no row: {root:?}");
-    assert!(
-        root.contains(&carried),
-        "the hand did not land on the root: {root:?}"
-    );
+    assert!(root.contains(&carried));
 }
 
 #[rstest]
@@ -861,9 +887,12 @@ fn given_no_row_in_hand_when_a_is_pressed_then_it_asks_for_a_new_name(mut one_qu
 /// A topic with no parts, taken in hand and put down over another topic, was
 /// read as a merge -- and a merge of nothing moves no parts and removes the
 /// row, so the topic the human had just made vanished with the hand that held
-/// it. Nothing has to come out of it, so it stays a row instead.
+/// it. A topic is a root, and the key says so instead of guessing a level: the
+/// step out is one keystroke, and then the row lands beside the work.
 #[rstest]
-fn given_an_empty_topic_when_it_is_taken_and_placed_first_then_it_stays_a_row(mut surface: App) {
+fn given_an_empty_topic_over_another_one_when_the_hand_is_placed_then_the_screen_says_how_to_get_to_the_root(
+    mut surface: App,
+) {
     let (empty, _) = surface.queue.topic("scribbles").unwrap();
     let (docs, _) = surface.queue.topic("docs").unwrap();
     surface.queue.add_child(docs, "write the reference").unwrap();
@@ -871,14 +900,22 @@ fn given_an_empty_topic_when_it_is_taken_and_placed_first_then_it_stays_a_row(mu
 
     surface.handle_key(key(KeyCode::Char('t')));
     assert!(surface.hand.is_some(), "the lift did not happen");
-    // Lifting the first row put the cursor on the topic below it, which is the
-    // row `i` reads: putting an empty topic down there is not a merge.
-    surface.handle_key(key(KeyCode::Char('i')));
+    surface.queue.focus_on(docs).unwrap();
+    surface.handle_key(key(KeyCode::Char('a')));
 
     assert!(
         surface.queue.get(empty).is_some(),
         "the empty topic vanished with the hand that held it"
     );
+    assert!(
+        surface.notice.as_deref().is_some_and(|said| said.contains('u')),
+        "the refusal did not name the key that reaches the root: {:?}",
+        surface.notice
+    );
+
+    surface.handle_key(key(KeyCode::Char('u')));
+    surface.handle_key(key(KeyCode::Char('i')));
+
     assert!(surface.hand.is_none(), "the topic was not put down");
     let order: Vec<_> = surface
         .queue
@@ -894,17 +931,16 @@ fn given_an_empty_topic_when_it_is_taken_and_placed_first_then_it_stays_a_row(mu
     assert_eq!(
         surface.queue.get(docs).unwrap().children.len(),
         1,
-        "the empty topic was folded into the row under the cursor"
-    );
-    assert!(
-        surface.notice.is_none(),
-        "placing an empty topic complained: {:?}",
-        surface.notice
+        "the empty topic was folded into the topic under the cursor"
     );
 }
 
 #[rstest]
-fn given_two_topics_when_one_is_taken_and_dropped_on_the_other_then_the_rows_join(one_queued: App) {
+fn given_two_topics_when_one_is_dropped_on_the_other_then_the_screen_asks_before_the_rows_join(
+    one_queued: App,
+) {
+    // A merge takes the held topic's name away and there is no undo for a
+    // name: one press is the question, the same press again is the answer.
     let mut app = one_queued;
     let (first, _) = app.queue.topic("parser").unwrap();
     app.queue.add_child(first, "write the lexer").unwrap();
@@ -917,10 +953,23 @@ fn given_two_topics_when_one_is_taken_and_dropped_on_the_other_then_the_rows_joi
     app.handle_key(key(KeyCode::Char('a')));
 
     assert!(
-        app.notice.is_none(),
-        "the merge complained: {:?}",
+        app.queue.get(second).is_some(),
+        "one press took a name off the list"
+    );
+    assert!(
+        app.hand.is_some(),
+        "the refused merge put the hand down anyway"
+    );
+    assert!(
+        app.notice
+            .as_deref()
+            .is_some_and(|said| said.contains("merge")),
+        "the question did not say what the second press does: {:?}",
         app.notice
     );
+
+    app.handle_key(key(KeyCode::Char('a')));
+
     assert_eq!(app.queue.get(first).unwrap().children.len(), 2);
     assert!(
         app.queue.get(second).is_none(),
@@ -1007,7 +1056,7 @@ fn given_a_settled_row_while_steering_when_enter_is_pressed_then_the_words_becom
         "the refusal did not say where the words went: {notice:?}"
     );
     assert!(
-        one_queued.prompt_line().starts_with("append: "),
+        one_queued.prompt_line().starts_with("append at the root: "),
         "the words did not become a task: {}",
         one_queued.prompt_line()
     );

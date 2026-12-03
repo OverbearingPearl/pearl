@@ -193,14 +193,14 @@ fn given_an_open_prompt_when_a_control_chord_arrives_then_nothing_is_typed_into_
     app.handle_key(chord(KeyCode::Char('i'), KeyModifiers::CONTROL));
     let drawn = screen(&app, 80, 20);
     assert!(
-        drawn.contains(" insert now: "),
+        drawn.contains(" insert first at the root: "),
         "the prompt is not on the screen:\n{drawn}"
     );
     // The caret is the terminal's now, not an underscore the line carries, so
     // the words are what was typed and nothing else.
     assert_eq!(
         app.prompt_line(),
-        "insert now: ",
+        "insert first at the root: ",
         "a chord was typed into the prompt"
     );
 }

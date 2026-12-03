@@ -21,15 +21,17 @@ use crate::id::TaskId;
 #[serde(rename_all = "kebab-case")]
 pub enum Position {
     /// After the focused task: do it after this one. The deliberate move a
-    /// taken request is placed with.
+    /// taken request is placed with. A cursor that is not a row of the aimed
+    /// level has no "after", so the row lands at the level's end instead.
     After,
-    /// At the end of the level: do it last. What append means.
+    /// At the end of the level the words are aimed at: do it last. What
+    /// append means.
     Last,
-    /// Before everything on the level: do it now. The urgent insert.
+    /// Before everything on the aimed level: do it now. The urgent insert.
     Now,
     /// Into this parent, last: a part inside a topic. The parent is named
     /// rather than read from the cursor, for a caller that is not the surface
-    /// -- the surface places at the level the cursor stands on, which is what
+    /// -- the surface places at the level the words are aimed at, which is what
     /// makes `a` and `i` one place seen from its two ends.
     Into(TaskId),
     /// At the end of the roots, whatever level the cursor is aimed at. A topic
