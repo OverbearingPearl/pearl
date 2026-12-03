@@ -126,3 +126,32 @@ fn given_a_queued_task_when_space_is_pressed_then_the_row_is_drawn_differently()
         "the row the human stopped does not say so: {after:?}"
     );
 }
+
+/// The level a row stands on is the level its words land on, so the header
+/// names that level -- a part drawn at the root is inside its topic, and a
+/// header that said only "queue" would name a place nothing lands in.
+#[rstest]
+fn given_a_cursor_on_a_part_drawn_at_the_root_when_rendered_then_the_header_names_the_level_it_stands_on() {
+    let queue = Queue::new();
+    let (parent, _) = queue.topic("parent").unwrap();
+    let (child, _) = queue.add_child(parent, "child").unwrap();
+    queue.focus_on(child).unwrap();
+    let screen = render_to_string(&queue, 80, 24);
+    assert!(
+        screen.contains("in \"parent\""),
+        "the header named no level: {screen}"
+    );
+}
+
+#[rstest]
+fn given_a_cursor_on_a_root_task_when_rendered_then_the_header_names_no_level() {
+    let queue = Queue::new();
+    let (first, _) = queue.append("first");
+    queue.append("second");
+    queue.focus_on(first).unwrap();
+    let screen = render_to_string(&queue, 80, 24);
+    assert!(
+        !screen.contains("in \""),
+        "the header named a level the cursor does not stand on: {screen}"
+    );
+}

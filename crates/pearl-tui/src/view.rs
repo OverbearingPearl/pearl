@@ -903,9 +903,12 @@ fn render_list(app: &App, frame: &mut Frame, area: Rect) {
             )
         }
     };
-    // A level is a place, so the topic names it: "(narrowed)" says that you
-    // moved without saying where to, and the way back is a key you must trust.
-    let shown = match queue.scope().and_then(|id| queue.get(id)) {
+    // A level is a place, so the level the cursor's row stands on names it --
+    // the same reading the queue places by, so the header and `a` cannot
+    // disagree about where the words go. A part drawn at the root stands in
+    // its topic, not in the root it is drawn among; a row that is a task
+    // stands in the level it is drawn on, which is the root here.
+    let shown = match queue.place_level().and_then(|id| queue.get(id)) {
         Some(parent) => format!("{shown}in \"{}\" ", parent.title),
         None => shown,
     };

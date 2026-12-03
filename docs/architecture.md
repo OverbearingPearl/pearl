@@ -740,7 +740,10 @@ trust.
 Two panes, a rule under each rather than a box around each: the sides of the
 screen hold text. The list windows around the cursor and says where the window
 sits in the whole (`queue 33-40 of 40`), so a long queue never hides the task
-being worked. The report follows the newest line, and `PgUp`/`PgDn` hold it back
+being worked. It also names the level the cursor's row stands on when that
+level is a topic (`in "parser"`), because that is the level the words go to:
+a part drawn at the root is inside its topic, and a header that said only
+"queue" would name a place nothing lands in. The report follows the newest line, and `PgUp`/`PgDn` hold it back
 to read; moving the cursor resumes following, because a new task's answer should
 not arrive behind a scroll offset from the last one. The cursor is the
 attention, so the queue moves it and never the other way round: `a` and `i` put
