@@ -311,8 +311,8 @@ const VERBS: &[Verb] = &[
         keys: "a",
         row: Some("a add"),
         tail: false,
-        en: "add a task at the cursor's row: on a topic it goes inside at the end, on a task it goes right after it, on the level itself at the end",
-        zh: "在光标所在行加一个任务：光标在话题上就进话题末尾，在任务上就紧跟在它后面，在层级本身上就加在末尾",
+        en: "add a task at the cursor's row: on a topic it goes inside at the end, on a task it goes right after it, on the level itself at the end; the new row waits where it landed, and ␠ starts it",
+        zh: "在光标所在行加一个任务：光标在话题上就进话题末尾，在任务上就紧跟在它后面，在层级本身上就加在末尾；新行先停在落点上，按 ␠ 才开始",
     },
     Verb {
         group: "start",
@@ -375,8 +375,8 @@ const VERBS: &[Verb] = &[
         keys: "i",
         row: Some("i first"),
         tail: false,
-        en: "put a task at the front of the cursor's row: on a topic it goes first inside it, on a task it goes ahead of everything waiting on that level, and the topic runs again for it",
-        zh: "把任务放到光标所在行的最前面：光标在话题上就进话题最前，在任务上就排在那层所有还在等的任务前面，话题也会为它重新跑起来",
+        en: "put a task at the front of the cursor's row: on a topic it goes first inside it, on a task it goes ahead of everything waiting on that level; the topic opens for it and the new row waits for ␠",
+        zh: "把任务放到光标所在行的最前面：光标在话题上就进话题最前，在任务上就排在那层所有还在等的任务前面；话题会为它打开，新行等 ␠ 才跑",
     },
     Verb {
         group: "work",
@@ -415,8 +415,8 @@ const VERBS: &[Verb] = &[
         keys: "␠",
         row: Some("␠ pause"),
         tail: false,
-        en: "one key for both ways: the row says which one this task takes -- `␠ pause` stops it where it is, `␠ run` lets a stopped one go on",
-        zh: "两个方向一个键，底行会按当前任务写明是哪个：`␠ pause` 就地停住，`␠ run` 让停下的接着跑",
+        en: "one key for both ways: the row says which one this task takes -- `␠ pause` stops it where it is, `␠ run` lets a stopped one go on, or starts one that has just been written",
+        zh: "两个方向一个键，底行会按当前任务写明是哪个：`␠ pause` 就地停住，`␠ run` 让停下的接着跑，也让刚写好还没开始的那一行开始",
     },
     Verb {
         group: "work",
@@ -431,8 +431,8 @@ const VERBS: &[Verb] = &[
         keys: "!",
         row: Some("! start here"),
         tail: false,
-        en: "start this row and the ones after it on the list: the way to pick up a resumed list where you left off, leaving earlier rows held",
-        zh: "从这一行开始往下跑：resume 回来后指定起点的键，前面的行仍然保持停住",
+        en: "start this row and the ones after it on the list: the way to pick up a resumed list where you left off, leaving earlier rows held, and the way a batch of rows you have just written is let go",
+        zh: "从这一行开始往下跑：resume 回来后指定起点的键，前面的行仍然保持停住；刚写好的一批行也用它放行",
     },
     Verb {
         group: "work",
@@ -1255,17 +1255,25 @@ impl App {
         })
     }
 
-    /// What the screen says about a row that just landed: where, and whether it
-    /// woke the row it landed in. A place with no answer is a list that moved
-    /// under the hand, and a topic that starts spending again without a word is
-    /// the same key costing money in silence.
-    fn landed(&self, said: &str, level: Option<TaskId>, woke: Option<TaskId>) -> String {
+    /// What the screen says about a row that just landed: where, whether it
+    /// woke the row it landed in, and whether the row itself starts.
+    ///
+    /// A row that waits changes both clauses. The host still opens -- it has
+    /// to, or the row has no path to the runner -- but opening a topic costs
+    /// nothing, so the line owes no warning about it; what it owes is the key
+    /// that lets the row go, because `◇` says "waits for you" and not for
+    /// what. A row that starts says the other half: a topic that begins
+    /// spending again without a word is the same key costing money in silence.
+    fn landed(&self, said: &str, level: Option<TaskId>, woke: Option<TaskId>, waits: bool) -> String {
         let mut line = format!("{said} {}", match level {
             Some(id) => format!("in \"{}\"", self.title_of(id)),
             None => String::from("at the root"),
         });
-        if let Some(host) = woke {
+        if let Some(host) = woke.filter(|_| !waits) {
             line.push_str(&format!("; \"{}\" runs again", self.title_of(host)));
+        }
+        if waits {
+            line.push_str("; ␠ runs it");
         }
         line
     }
@@ -1360,30 +1368,40 @@ impl App {
             )
         };
         // The first row at or below `id` the cursor may stand on: work not
-        // yet over, and not paused. Held is the pause made plain -- the
-        // scheduler skips it, so a cursor parked on it waits for a key
-        // nobody presses. An empty topic is the same failure, and so is a
-        // topic whose parts have all stopped.
+        // yet over, and work that can move on its own if there is any.
         //
-        // A topic names a line of work and runs none of it. Standing on one
-        // reads an empty page, and it leaves the cursor behind when a part
-        // settles: a topic's own state turns once, when its last part is
-        // done, so the parts finishing under a parked cursor move nothing.
-        // What the cursor wants is the first row inside it that does move --
-        // the work that continues, not the place it is filed under.
-        fn first_movable(queue: &Queue, id: TaskId) -> Option<TaskId> {
+        // Held comes second, not never. A held row the human stopped is not a
+        // place to park -- the scheduler skips it, and the cursor wants the
+        // work that continues -- but every row begins held now, so a list
+        // where everything waits for the human still has a first row, and
+        // that is where the cursor belongs.
+        //
+        // A topic is never a place to park: it names a line of work and runs
+        // none of it, so standing on one reads an empty page, and it leaves
+        // the cursor behind when a part settles -- a topic's own state turns
+        // once, when its last part is done, so the parts finishing under a
+        // parked cursor move nothing. What the cursor wants is the first row
+        // inside it that does move. A held place hides everything inside it,
+        // because the scheduler does not go in either.
+        fn first_below(queue: &Queue, id: TaskId, waited: bool) -> Option<TaskId> {
             let node = queue.get(id)?;
             let over = matches!(
                 node.state,
                 NodeState::Done | NodeState::Failed | NodeState::Cancelled
             );
-            if over || node.held {
+            if over || (node.held && !waited) {
                 return None;
             }
             if node.form == Form::Topic {
-                return node.children.iter().find_map(|c| first_movable(queue, *c));
+                if node.held {
+                    return None;
+                }
+                return node.children.iter().find_map(|c| first_below(queue, *c, waited));
             }
             Some(id)
+        }
+        fn first_movable(queue: &Queue, id: TaskId) -> Option<TaskId> {
+            first_below(queue, id, false).or_else(|| first_below(queue, id, true))
         }
         let alive = |n: &pearl_core::TaskNode| first_movable(&self.queue, n.id);
         match self
@@ -3215,7 +3233,15 @@ impl App {
             _ => self.queue.level(),
         };
         let woke = self.host_wakes(level);
-        let outcome = self.queue.place(request, position);
+        // Words typed here are the human's to start. A task lands waiting, so a
+        // list can be composed before any of it is paid for; a topic is a place
+        // and has no round to start, so it lands like a place.
+        let waits = request.form == Form::Task;
+        let outcome = if waits {
+            self.queue.place_held(request, position)
+        } else {
+            self.queue.place(request, position)
+        };
         if let Ok((id, _)) = &outcome {
             let _ = self.queue.focus_on(*id);
         }
@@ -3226,7 +3252,7 @@ impl App {
             other => other,
         };
         if self.did(verb, outcome).is_some() {
-            self.notice = Some(self.landed(said, level, woke));
+            self.notice = Some(self.landed(said, level, woke, waits));
         }
     }
 
@@ -3310,8 +3336,12 @@ impl App {
                 // things the human cannot read off the list, said once, where
                 // the act was.
                 let resumed = Self::resumed(&events);
-                let mut line =
-                    self.landed("placed", host, if stopped && !resumed { None } else { woke });
+                let mut line = self.landed(
+                    "placed",
+                    host,
+                    if stopped && !resumed { None } else { woke },
+                    false,
+                );
                 if resumed {
                     line.push_str("; it goes on");
                 } else if stopped {

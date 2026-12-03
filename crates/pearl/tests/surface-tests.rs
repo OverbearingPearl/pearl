@@ -55,6 +55,16 @@ fn typed(app: &mut App, text: &str) {
     }
 }
 
+/// What a user does with a row: type it, confirm it, and let it go.
+///
+/// The last key is not noise. A row a human writes waits for them, so a story
+/// that types and sits back is a story where the queue does nothing.
+fn written(app: &mut App, text: &str) {
+    typed(app, text);
+    app.handle_key(key(KeyCode::Enter));
+    app.handle_key(key(KeyCode::Char(' ')));
+}
+
 async fn until(queue: &Queue, id: TaskId, want: NodeState) {
     for _ in 0..200 {
         if queue.get(id).map(|n| n.state) == Some(want) {
@@ -81,10 +91,10 @@ async fn given_an_empty_surface_when_a_task_is_typed_and_placed_then_it_runs_to_
     let (_stop, stop_rx) = watch::channel(false);
     let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
 
-    // What a user does: press append, type the request, confirm.
+    // What a user does: press append, type the request, confirm, and let the
+    // row go -- it waits for the hand that wrote it.
     app.handle_key(key(KeyCode::Char('a')));
-    typed(&mut app, "ship the thing");
-    app.handle_key(key(KeyCode::Enter));
+    written(&mut app, "ship the thing");
 
     let id = queue.view().first().expect("nothing was placed").id;
     assert_eq!(queue.get(id).unwrap().title, "ship the thing");
@@ -110,16 +120,14 @@ async fn given_a_task_in_flight_when_another_is_typed_then_the_keys_still_answer
     let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
 
     app.handle_key(key(KeyCode::Char('a')));
-    typed(&mut app, "first");
-    app.handle_key(key(KeyCode::Enter));
+    written(&mut app, "first");
     let first = queue.view().first().unwrap().id;
     until(&queue, first, NodeState::Running).await;
 
     // The surface is not blocked by the work: a second request is placed while
     // the first is still running.
     app.handle_key(key(KeyCode::Char('a')));
-    typed(&mut app, "second");
-    app.handle_key(key(KeyCode::Enter));
+    written(&mut app, "second");
     assert_eq!(queue.len(), 2);
 
     until(&queue, first, NodeState::Done).await;
@@ -149,8 +157,7 @@ async fn given_a_task_typed_on_the_surface_when_it_finishes_then_its_reply_is_on
     let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
 
     app.handle_key(key(KeyCode::Char('a')));
-    typed(&mut app, "ship the thing");
-    app.handle_key(key(KeyCode::Enter));
+    written(&mut app, "ship the thing");
     let id = queue.view().first().unwrap().id;
     until(&queue, id, NodeState::Done).await;
 
@@ -180,8 +187,7 @@ async fn given_a_task_in_flight_when_the_screen_is_drawn_then_it_says_what_it_is
     let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
 
     app.handle_key(key(KeyCode::Char('a')));
-    typed(&mut app, "ship the thing");
-    app.handle_key(key(KeyCode::Enter));
+    written(&mut app, "ship the thing");
     let id = queue.view().first().unwrap().id;
     until(&queue, id, NodeState::Running).await;
 
@@ -218,8 +224,7 @@ async fn given_a_task_in_flight_when_a_key_that_does_not_apply_is_pressed_then_t
     let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
 
     app.handle_key(key(KeyCode::Char('a')));
-    typed(&mut app, "ship the thing");
-    app.handle_key(key(KeyCode::Enter));
+    written(&mut app, "ship the thing");
     let id = queue.view().first().unwrap().id;
     until(&queue, id, NodeState::Running).await;
 

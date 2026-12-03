@@ -75,6 +75,13 @@ The editing model: `take(id)` lifts an unexecuted node into the hand as a
 new position or as steering. Append, insert and reorder are one move; a
 rewrite changes a live task's objective without taking it out of the list.
 
+Placing is not starting. Words a human writes are placed **held** -- the row
+stands where they aimed it and the runner passes over it -- because composing a
+list is the one moment they are not ready to pay for it. `␠` lets one row go,
+`!` lets that row and every row after it go. Work the runner writes is placed
+free: a part of a task being divided is work already under way, and a part that
+waited would park the line with nothing on the screen to say why.
+
 ### Hand
 
 The lifted node: `t` takes a row off the list and keeps it whole, parts and all.
@@ -130,7 +137,9 @@ target. The disassembled form of a node; there is no separate draft type.
 Hold pauses a running node and saves its frame without an urgent successor;
 running restores the frame. One key toggles between them, because which of the
 two a press means is the node's state, not the human's to remember. Preempt is
-hold plus an urgent node pushed ahead.
+hold plus an urgent node pushed ahead. A row that has just been written is
+already held, so on it the same key is the run: nothing a human writes begins
+until they say so.
 
 The other half is the human's answer to a held list, `!`: on the focused row
 it lets that row and the ones after it go, opens the place it sits in, and
@@ -272,6 +281,9 @@ mark rather than a line. It is the other half of single-focus -- the focus is
 where the keys go, a badge is everything the human must be able to see without
 moving the cursor there. A settled task's badge says it settled; the report says
 what came of it.
+
+`◇` is the badge of the third thing a row can be: neither the runner's `·` nor
+a pause the human asked for, but a row waiting for the hand that wrote it.
 
 ### Subagent
 

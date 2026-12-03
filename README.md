@@ -118,8 +118,9 @@ DEEPSEEK_API_KEY=... cargo run -p pearl -- run "summarize this repo"
 a flat list you edit by keyboard: `a` appends a task, `t` takes one into the
 hand, `a`/`i` places it after this row or at the front of its level, `r` rewrites a live
 task's objective in place, `s` steers the running one, `n` nests a part, `␠`
-pauses or starts it, `!` starts from the focused row on a resumed list, `c`
-cancels it, `/` asks beside the work, and `q` leaves.
+pauses or starts it -- a row you have just written is one of those -- `!` starts
+from the focused row on, whether that is a resumed list or the batch you have
+just written, `c` cancels it, `/` asks beside the work, and `q` leaves.
 A prompt holds a paragraph: `⇧⏎` breaks the line (or `M-⏎`, `C-j` in emacs),
 `Tab` gives the keys back to the queue while the words wait, and `Esc` puts a
 draft down. `y` copies the focused task -- its words, its notices, its answer
@@ -144,9 +145,13 @@ and press `!`: that row and the rows after it go on, the earlier ones stay held,
 and the surface says how many rows it let go. `--fresh` begins again on purpose
 and writes the mark that puts the older runs out of the request's view.
 
-A task placed on the surface runs: the process starts one runner over the same
-queue, so the list stays editable while it works and a badge tells you what it
-is doing. The launch endpoint is chosen on the surface: the address list offers
+A task placed on the surface waits for `␠`: composing a list is the one moment
+you are not ready to pay for it, so a row you write stands where you put it,
+wearing `◇`, and starts when you let it go. The process runs one runner over the
+same queue, so a row begins the moment it is released and the list stays
+editable while it works, with a badge telling you what it is doing. `!` releases
+the focused row and every row after it, which is how a list written in one
+sitting starts in one keystroke. The launch endpoint is chosen on the surface: the address list offers
 what the config already names, every machine `~/.authinfo` holds a key for
 (completed with the path its house publishes), and the bases the houses
 publish, so a deployment already paid for is one press away. A typed address

@@ -255,6 +255,9 @@ async fn given_a_child_working_beside_its_parent_when_the_screen_is_read_then_it
         app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    // The row waits for the hand that wrote it: a story that types and then
+    // sits back is a story where nothing runs.
+    app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
     let parent = queue.view().first().expect("nothing was placed").id;
     assert_eq!(queue.get(parent).unwrap().title, "split the work");
     let child = {
@@ -327,6 +330,9 @@ async fn given_a_child_the_human_stopped_when_the_product_is_opened_again_then_s
         app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    // The row waits for the hand that wrote it: a story that types and then
+    // sits back is a story where nothing runs.
+    app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
     let parent = queue.view().first().expect("nothing was placed").id;
     let child = {
         let mut found = None;

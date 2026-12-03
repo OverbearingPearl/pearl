@@ -6,7 +6,10 @@ Date: 2026-12-04
 
 Accepted, amended by [72](0072-why-a-move-gives-the-run-back.md)
 on what happens after the stop: the row goes on where it lands, so a move
-is a detour and not a decision to stop.
+is a detour and not a decision to stop; and by
+[73](0073-why-a-row-a-human-writes-waits.md) on why a row has to be stopped to be
+lifted at all -- the human's own words now land held, so the row worth stopping
+is one that has been let go, not one whose typing has just ended.
 
 ## Context
 

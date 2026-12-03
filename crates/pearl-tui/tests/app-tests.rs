@@ -92,7 +92,7 @@ fn given_hand_when_edited_and_placed_now_then_it_returns_at_the_front(mut one_qu
 }
 
 #[rstest]
-fn given_two_tasks_when_first_held_then_second_dispatches(mut surface: App) {
+fn given_two_tasks_when_the_first_is_let_go_then_it_dispatches_and_the_second_still_waits(mut surface: App) {
     surface.handle_key(key(KeyCode::Char('a')));
     for c in "A".chars() {
         surface.handle_key(key(KeyCode::Char(c)));
@@ -101,31 +101,37 @@ fn given_two_tasks_when_first_held_then_second_dispatches(mut surface: App) {
     surface.handle_key(key(KeyCode::Char('a')));
     surface.handle_key(key(KeyCode::Char('B')));
     surface.handle_key(key(KeyCode::Enter));
-    // Focus is on A (the first); hold it.
-    surface.queue.focus_on(surface.queue.view()[0].id).unwrap();
-    surface.handle_key(key(KeyCode::Char(' ')));
     let a = surface.queue.view()[0].id;
-    assert!(surface.queue.get(a).unwrap().held);
+    let b = surface.queue.view()[1].id;
     assert_eq!(
         surface.queue.next_queued(),
-        Some(surface.queue.view()[1].id)
+        None,
+        "a row started while the list was still being written"
+    );
+    // Focus is on B (the last written); go back to A and let it go.
+    surface.queue.focus_on(a).unwrap();
+    surface.handle_key(key(KeyCode::Char(' ')));
+    assert_eq!(surface.queue.next_queued(), Some(a));
+    assert!(
+        surface.queue.get(b).unwrap().held,
+        "letting one row go let the next one go with it"
     );
 }
 
 #[rstest]
-fn given_a_held_task_when_space_is_pressed_again_then_it_is_ready(mut surface: App) {
+fn given_a_task_just_written_when_space_is_pressed_then_it_is_ready(mut surface: App) {
     surface.handle_key(key(KeyCode::Char('a')));
     for c in "held".chars() {
         surface.handle_key(key(KeyCode::Char(c)));
     }
     surface.handle_key(key(KeyCode::Enter));
     let id = surface.queue.view()[0].id;
-    surface.handle_key(key(KeyCode::Char(' ')));
+    // The row the human wrote waits for them: it is theirs to start.
     assert!(surface.queue.get(id).unwrap().held);
     assert_eq!(
         surface.queue.next_queued(),
         None,
-        "a held task was still dispatchable"
+        "a written row was the runner's before the human said go"
     );
     surface.handle_key(key(KeyCode::Char(' ')));
     assert!(!surface.queue.get(id).unwrap().held);

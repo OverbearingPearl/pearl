@@ -106,6 +106,23 @@ enum Aim {
     Level(Option<TaskId>),
 }
 
+/// Whether a row that lands is the queue's to start or the human's.
+///
+/// Everything the runner writes lands `Free`: a part of a task it is dividing,
+/// a follow-up it was handed. That work is already under way, and a part that
+/// waited for a keypress nobody was standing at would park the line it belongs
+/// to with nothing on the screen to say why.
+///
+/// Words a human types land `Held`. They composed a row; a row that costs a
+/// round the instant it is written is a row they cannot arrange, and the list
+/// is the thing they are arranging. It wears `◇`, the badge that already means
+/// "waits for the human", and `␠` is the word it waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Landing {
+    Free,
+    Held,
+}
+
 /// A place a lifted row can be given back: the side it came from, and how far
 /// down that side it stood.
 #[derive(Clone, Copy, Debug)]
@@ -225,8 +242,28 @@ impl Queue {
     /// Place a request on the queue. A `Task` form becomes a node at the
     /// position; a `Steering` form annotates its target. This is the primitive
     /// every convenience below delegates to.
+    ///
+    /// The row lands the queue's: the runner takes it at its next look. That is
+    /// right for work somebody else is already carrying -- a follow-up from a
+    /// settled row, a part a task is being divided into -- and wrong for the
+    /// words a human is arranging, which go through [`Queue::place_held`].
     pub fn place(&self, request: Request, position: Position) -> Result<(TaskId, Vec<Event>)> {
         self.tree().place(request, position)
+    }
+
+    /// Place the words a human typed: the row waits for them to say `␠`.
+    ///
+    /// The surface's door. Composing a list is the one moment the human is not
+    /// ready to pay for it, so a typed row stands where they aimed it, wearing
+    /// the badge that means "waits for the human", and nothing runs until they
+    /// let it go. A topic lands like any other place -- a topic has no round of
+    /// its own -- so the parts written inside it wait in turn.
+    pub fn place_held(
+        &self,
+        request: Request,
+        position: Position,
+    ) -> Result<(TaskId, Vec<Event>)> {
+        self.tree().place_held(request, position)
     }
 
     /// Lift a node off the queue, keeping the node whole.
@@ -840,6 +877,20 @@ impl Tree {
     }
 
     fn place(&mut self, request: Request, position: Position) -> Result<(TaskId, Vec<Event>)> {
+        self.land(request, position, Landing::Free)
+    }
+
+    /// Place the words a human typed: the row is theirs to start.
+    fn place_held(&mut self, request: Request, position: Position) -> Result<(TaskId, Vec<Event>)> {
+        self.land(request, position, Landing::Held)
+    }
+
+    fn land(
+        &mut self,
+        request: Request,
+        position: Position,
+        landing: Landing,
+    ) -> Result<(TaskId, Vec<Event>)> {
         // Nothing typed is not a task. A row with no text costs a model request
         // that has no question in it, and on a resume it is a row nobody can
         // read either. The door a human types into refuses here, so every
@@ -882,10 +933,12 @@ impl Tree {
                             _ => self.place_level(),
                         };
                         if let Some(level) = level {
-                            // Words put under a topic the human had stopped are
-                            // work they want run, whether they named the topic
-                            // by pressing `a` on it or by pointing at one of
-                            // its parts.
+                            // A row written under a topic the human had stopped
+                            // belongs to a line they have just added to, so the
+                            // line opens for it: a part under a topic that says
+                            // "done", or that is held, has no path to the
+                            // runner at all. Opening is not running -- the row
+                            // itself still waits for the hand that wrote it.
                             self.open_host(level)?;
                         }
                         let focus = self.focus;
@@ -915,6 +968,13 @@ impl Tree {
                 if self.focus.is_none() {
                     self.focus = Some(id);
                 }
+                // A task written by a human is theirs to start. It stands
+                // where it landed and the runner passes over it, which is what
+                // lets a list be composed before any of it is paid for. A
+                // topic is a place, not a round: it has nothing to start.
+                if landing == Landing::Held && form == Form::Task {
+                    self.node_mut(id)?.held = true;
+                }
                 // The level was said for the words just placed, not for the
                 // next ones: the row that landed is where the human is now
                 // looking, and it answers for itself.
@@ -924,14 +984,14 @@ impl Tree {
         }
     }
 
-    /// A topic that receives work runs again.
+    /// A topic that receives work is open again.
     ///
-    /// Work put into a topic the human had stopped is work the human wants
-    /// run: a resumed run brings every open topic back held, and a task added
-    /// under one would otherwise wait for a hand that never comes. Placing is
-    /// the hand. A closed topic whose new part waits while the row says "done"
-    /// is a row that lies, so the host opens again: it is as finished as its
-    /// parts are.
+    /// A resumed run brings every open topic back held, and a part added under
+    /// one would otherwise have no path to the runner: a held place keeps
+    /// everything inside it waiting, and a place that says "done" is not
+    /// looked at at all. So the host opens. It does not start: it is as
+    /// finished as its parts are, and the part that woke it is the human's to
+    /// start.
     fn open_host(&mut self, id: TaskId) -> Result<()> {
         let host = self.node_mut(id)?;
         if host.held {

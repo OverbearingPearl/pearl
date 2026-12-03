@@ -1484,12 +1484,30 @@ a request with no question in it and reads as nothing on the next run: Enter
 on an empty prompt keeps the queue as it was and says what is missing. There is
 no separate draft type; the request is the disassembled node. The hand holds one
 request at a time, so attention stays single-thread (ADR 11). `t` takes, `Enter`
-steps into a topic, `a`/`i` place it, `Z` puts the last move back. Taking a row
-that is working stops it first, where it was: a row is dispatched the moment it
-lands, so the row a human has just typed is running before they can reach
-`space`, and a lift that refused it would be a move with a second, hidden key
-in front of it (ADR 71). The row that goes back down is stopped, and `␠` is
-what lets it go on.
+steps into a topic, `a`/`i` place it, `Z` puts the last move back.
+
+Placing is not starting. Words a human writes land **held**: the row stands
+where they aimed it, wears `◇` rather than the `·` of a row the runner is about
+to lift, and nothing is spent until they press `␠` — which is also how a
+paused row goes on, so one key means "let this row work" and the row's own word
+says which reading applies. Composing a list is the one moment the human is not
+ready to pay for it, and a row that runs before the list around it is arranged
+is a row they cannot arrange. `!` lets a whole row and everything after it go,
+so a list written in one sitting starts in one keystroke; `␠` is for one row.
+Work the runner writes does not wait: a follow-up a settled row leaves, a part a
+task is being divided into, are rows of work already under way, and a part
+holding for a keypress nobody is standing at would park the line it belongs to
+with nothing on the screen to say why (ADR 73).
+
+A topic that receives a row opens for it — a held place hides everything inside
+it, and a place that says "done" is not looked at at all — but opening is not
+running, so the line says nothing about a run it is not making.
+
+Taking a row that is working stops it first, where it was: a lift is always a
+row nobody is working on, and a lift that refused a working row would be a move
+with a second, hidden key in front of it (ADR 71). The row that goes back down
+is stopped only if the human had stopped it, and `␠` is what lets it go on
+(ADR 72).
 
 Moving a task is not the only way to change its words. `r` rewrites the
 objective where it stands, queued or running: the node keeps its place in the
@@ -1504,11 +1522,15 @@ change of words.
   node and drains at the round boundary (ADR 10).
 - **Preempt** pushes an urgent node, saving the running node's frame and pausing
   it. **Hold** pauses without an urgent successor; **run** puts a paused node
-  back in line (`Queued`, frame kept) — only the runner dispatches, so a row
-  marked `Running` by anyone else is one the runner never looks at again.
-- **Take** stops a row that is working before it lifts it, so a row can be moved
-  from the moment it lands (ADR 71); a row with a part still running is refused
-  and the refusal says which part to stop first.
+  back in line (`Queued`, frame kept), or lets go of a row that has just been
+  written and is still held — only the runner dispatches, so a row marked
+  `Running` by anyone else is one the runner never looks at again. **Start from
+  here** (`!`) is the same door for a row and every row after it, which is how a
+  list composed in one sitting begins.
+- **Take** stops a row that is working before it lifts it, so any row can be
+  moved (ADR 71); a row with a part still running is refused and the refusal
+  says which part to stop first. A written row is already stopped, so a list
+  still being composed is moved without spending anything.
 - **Rewrite** retitles a node in place -- a queued node's words are the whole
   objective, a live one is also steered; **cancel** stops one, and on a settled
   one it forgets the row; **retry** queues a finished one again.

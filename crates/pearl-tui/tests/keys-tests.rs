@@ -1496,3 +1496,62 @@ fn given_a_held_part_when_the_cursor_carries_then_it_does_not_stop_on_the_pause(
         "the cursor stopped on a held part"
     );
 }
+
+#[rstest]
+fn given_a_row_written_by_a_human_when_the_screen_is_drawn_then_it_says_the_row_is_theirs_to_start() {
+    // Composing a list is the moment the human is not ready to pay for it, so
+    // the row they wrote stands still. Three places answer with one voice: the
+    // badge that means "waits for you", the legend's key, and the line that
+    // reports the landing.
+    let mut app = App::new(Queue::new());
+    app.handle_key(key(KeyCode::Char('a')));
+    for c in "write the lexer".chars() {
+        app.handle_key(key(KeyCode::Char(c)));
+    }
+    app.handle_key(key(KeyCode::Enter));
+
+    let drawn = screen(&app, 100, 24);
+    assert!(
+        drawn.contains("◇"),
+        "the row does not say it is the human's to start:\n{drawn}"
+    );
+    assert!(
+        app.key_items().iter().any(|item| item == "␠ run"),
+        "the row does not offer the key that starts it: {:?}",
+        app.key_items()
+    );
+    let said = app.notice.clone().unwrap_or_default();
+    assert!(
+        said.contains("␠ runs it"),
+        "the landing was reported without the key that follows it: {said:?}"
+    );
+}
+
+#[rstest]
+fn given_three_rows_just_written_when_start_here_is_pressed_then_the_whole_batch_goes() {
+    // One row is `␠`; a list is `!`. Writing a list and then starting each row
+    // by hand would make composing one cost a keypress a row.
+    let mut app = App::new(Queue::new());
+    for title in ["first", "second", "third"] {
+        app.handle_key(key(KeyCode::Char('a')));
+        for c in title.chars() {
+            app.handle_key(key(KeyCode::Char(c)));
+        }
+        app.handle_key(key(KeyCode::Enter));
+    }
+    assert_eq!(
+        app.queue.next_queued(),
+        None,
+        "the list began before it was finished being written"
+    );
+
+    let first = app.queue.view()[0].id;
+    app.queue.focus_on(first).unwrap();
+    app.handle_key(key(KeyCode::Char('!')));
+
+    assert_eq!(app.queue.next_queued(), Some(first));
+    assert!(
+        app.queue.view().iter().all(|n| !n.held),
+        "start here left a written row behind"
+    );
+}

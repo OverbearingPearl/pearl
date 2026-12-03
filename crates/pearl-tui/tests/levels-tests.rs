@@ -228,9 +228,10 @@ fn given_a_task_in_the_hand_when_the_row_is_read_then_it_offers_the_keys_the_han
 }
 
 #[rstest]
-fn given_a_topic_that_had_stopped_when_a_part_is_put_into_it_then_the_surface_says_it_runs_again() {
-    // Work put into a stopped topic is work wanted run, and a run costs money.
-    // The key that spends it says so, in the keystroke.
+fn given_a_topic_that_had_finished_when_a_part_is_put_into_it_then_the_row_waits_and_the_line_says_so() {
+    // Writing a part into a finished topic opens the topic -- a shut place has
+    // no path to the runner -- but opening costs nothing: the part waits, and
+    // the line owes the key rather than a warning about a run.
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     queue.start(topic).unwrap();
@@ -243,8 +244,23 @@ fn given_a_topic_that_had_stopped_when_a_part_is_put_into_it_then_the_surface_sa
 
     let said = app.notice.clone().unwrap_or_default();
     assert!(
-        said.contains("runs again"),
-        "the topic came back to life without a word: {said:?}"
+        said.contains("␠ runs it"),
+        "the row is the human's to start and the line did not say so: {said:?}"
+    );
+    assert!(
+        !said.contains("runs again"),
+        "nothing runs yet, so nothing runs again: {said:?}"
+    );
+    let topic_row = app.queue.get(topic).unwrap();
+    assert_eq!(
+        topic_row.state,
+        pearl_core::NodeState::Queued,
+        "the topic says it is finished while it holds a part that has not run"
+    );
+    let part = *topic_row.children.last().unwrap();
+    assert!(
+        app.queue.get(part).unwrap().held,
+        "the part started itself: the topic opening was taken as a run"
     );
 }
 

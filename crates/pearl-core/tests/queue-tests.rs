@@ -1409,3 +1409,95 @@ fn given_a_snapshot_naming_a_row_nothing_answers_to_when_it_is_read_then_the_cou
         );
     }
 }
+
+#[rstest]
+fn given_words_a_human_typed_when_the_runner_looks_then_the_row_waits_for_the_word_that_wrote_it() {
+    // A row that is dispatched the moment it is written is a row the human
+    // cannot arrange: composing a list is the one moment they are not ready to
+    // pay for it.
+    let q = Queue::new();
+
+    let (id, _) = q
+        .place_held(Request::task("read the parser"), Position::Last)
+        .unwrap();
+
+    let row = q.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Queued);
+    assert!(
+        row.held,
+        "a typed row was the runner's: it starts before it can be arranged"
+    );
+    assert_eq!(
+        q.next_queued(),
+        None,
+        "the runner took a row the human had not let go"
+    );
+
+    q.run(id).unwrap();
+    assert_eq!(q.next_queued(), Some(id), "␠ did not hand the row on");
+}
+
+#[rstest]
+fn given_words_a_human_typed_inside_a_finished_topic_when_the_runner_looks_then_the_topic_is_open_and_nothing_runs() {
+    // The topic has to open, or the part has no path to the runner at all; but
+    // opening is not running, and the line costs nothing until the part is let
+    // go.
+    let q = Queue::new();
+    let (topic, _) = q.topic("parser").unwrap();
+    let (part, _) = q.add_child(topic, "lexer").unwrap();
+    q.start(part).unwrap();
+    q.complete(part, "done").unwrap();
+    assert_eq!(q.get(topic).unwrap().state, NodeState::Done);
+
+    let (new, _) = q
+        .place_held(Request::task("parse strings"), Position::Into(topic))
+        .unwrap();
+
+    assert!(
+        !q.get(topic).unwrap().held,
+        "the topic stayed shut: the new part has no path to the runner"
+    );
+    assert_eq!(
+        q.get(topic).unwrap().state,
+        NodeState::Queued,
+        "a topic that took work still says it is finished"
+    );
+    assert_eq!(
+        q.next_queued(),
+        None,
+        "writing a part started a line of work the human was still composing"
+    );
+
+    q.run(new).unwrap();
+    assert_eq!(q.next_queued(), Some(new));
+}
+
+#[rstest]
+fn given_a_topic_written_by_a_human_when_it_lands_then_it_is_not_a_held_row() {
+    // Held means "the human stopped this line". A place has no round, so a new
+    // topic is not stopped: it has not begun, because there is nothing in it.
+    let q = Queue::new();
+
+    let (id, _) = q.place_held(Request::topic("parser"), Position::Root).unwrap();
+
+    assert!(!q.get(id).unwrap().held, "a place wore the mark of a stopped line");
+    assert_eq!(q.next_queued(), None, "a topic was handed to the runner");
+}
+
+#[rstest]
+fn given_a_task_when_a_part_is_nested_then_the_part_is_the_queue_s_and_runs() {
+    // A part inside a row that is already named is that row's work being
+    // divided, not a new thing the human is composing, so it lands free. It
+    // also has to: `ready` stops at a held child, so a part that waited would
+    // idle the line it belongs to with the reason filed one level down.
+    let q = Queue::new();
+    let (parent, _) = q.append("write the parser");
+
+    let (part, _) = q.add_child(parent, "the lexer").unwrap();
+
+    assert!(
+        !q.get(part).unwrap().held,
+        "a part of work already named waited for a keypress"
+    );
+    assert_eq!(q.next_queued(), Some(part));
+}
