@@ -165,6 +165,39 @@ fn given_a_row_that_wrote_a_file_and_ran_a_command_when_it_read_what_it_touched_
     );
 }
 
+/// An op number is the ledger's own id, shared across tasks and skipped when
+/// another task wrote in between. Nothing on the surface takes an op, so a
+/// screen that printed the number offered a handle nobody could pull.
+#[rstest]
+fn given_a_row_that_wrote_twice_when_it_read_what_it_touched_then_it_sees_paths_not_ledger_ids() {
+    let dir = TempDir::new().unwrap();
+    let first = dir.path().join("first.txt");
+    let second = dir.path().join("second.txt");
+    std::fs::write(&first, "before").unwrap();
+    std::fs::write(&second, "before").unwrap();
+    let ops = Ops::new();
+    for path in [&first, &second] {
+        std::fs::write(path, "after").unwrap();
+        ops.record_file(
+            ops.next_op(),
+            "task-a",
+            format!("edit {}", path.display()),
+            path.clone(),
+            Some(b"before".to_vec()),
+            b"after".to_vec(),
+        );
+    }
+
+    let said = ops.report("task-a").unwrap();
+
+    assert!(said.contains("first.txt"), "{said}");
+    assert!(said.contains("second.txt"), "{said}");
+    assert!(
+        !said.contains("op "),
+        "the ledger's private ids are on the screen:\n{said}"
+    );
+}
+
 #[rstest]
 fn given_two_lines_of_work_when_one_asks_what_moved_then_it_hears_about_the_other() {
     let dir = TempDir::new().unwrap();

@@ -291,9 +291,9 @@ impl Ops {
         ops
     }
 
-    /// What one task touched, as words a screen can show: its files by op,
-    /// oldest first, and how many commands it ran whose writes are only
-    /// visible as a whole-tree image (ADR 28 leaves those unlisted per file).
+    /// What one task touched, as words a screen can show: its paths oldest
+    /// first, and how many commands it ran whose writes are only visible as
+    /// a whole-tree image (ADR 28 leaves those unlisted per file).
     /// The count says what it measures and points at the report's tree count,
     /// which is the one that includes those writes.
     pub fn report(&self, task: &str) -> Option<String> {
@@ -310,18 +310,15 @@ impl Ops {
         }
         let mut out = String::from("what this task touched\n\n");
         let mut commands = 0;
-        for (id, entry) in &ops {
+        for (_, entry) in &ops {
             match entry {
-                Entry::File { path, .. } => out.push_str(&format!("op {id}  {}\n", path.display())),
+                Entry::File { path, .. } => out.push_str(&format!("{}\n", path.display())),
                 Entry::Shell { label, .. } => {
                     commands += 1;
-                    out.push_str(&format!("op {id}  {label}\n"));
+                    out.push_str(&format!("{label}\n"));
                 }
                 Entry::Landing { label, files, .. } => {
-                    out.push_str(&format!(
-                        "op {id}  {label} ({} file(s))\n",
-                        files.len()
-                    ));
+                    out.push_str(&format!("{label} ({} file(s))\n", files.len()));
                 }
             }
         }

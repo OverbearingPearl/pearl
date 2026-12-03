@@ -1223,7 +1223,7 @@ fn given_emacs_keys_when_the_read_screen_is_open_then_its_own_keys_scroll_it() {
 #[rstest]
 fn given_a_closed_files_screen_when_the_request_key_is_pressed_then_the_request_is_shown() {
     let mut app = reading_app(Keys::Plain);
-    app.read_text = Some(String::from("what this task touched\n\nop 0  src/lib.rs"));
+    app.read_text = Some(String::from("what this task touched\n\nsrc/lib.rs"));
     app.read = true;
 
     app.handle_key(key(KeyCode::Esc));
@@ -1235,7 +1235,7 @@ fn given_a_closed_files_screen_when_the_request_key_is_pressed_then_the_request_
     assert_eq!(app.read_text, None, "the old file list is still in the screen");
     let drawn = screen(&app, 80, 20);
     assert!(
-        drawn.contains("a long answer") && !drawn.contains("op 0"),
+        drawn.contains("a long answer") && !drawn.contains("src/lib.rs"),
         "the request screen still shows the last file list:\n{drawn}"
     );
 }
