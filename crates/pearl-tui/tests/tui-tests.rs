@@ -155,3 +155,17 @@ fn given_a_cursor_on_a_root_task_when_rendered_then_the_header_names_no_level() 
         "the header named a level the cursor does not stand on: {screen}"
     );
 }
+
+/// A topic entered before it has any parts has no row for the cursor to stand
+/// on, and the header still names it: the words typed there land inside it.
+#[rstest]
+fn given_an_empty_topic_entered_when_rendered_then_the_header_still_names_it() {
+    let queue = Queue::new();
+    let (parent, _) = queue.topic("parent").unwrap();
+    queue.narrow(parent).unwrap();
+    let screen = render_to_string(&queue, 80, 24);
+    assert!(
+        screen.contains("in \"parent\""),
+        "the header named no level: {screen}"
+    );
+}
