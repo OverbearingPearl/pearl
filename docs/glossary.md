@@ -177,28 +177,36 @@ after it, queued (ADR 67). The word is the loop's own -- kept in `facts.rs`
 and spoken to the model, never printed on the surface: the human sees the same
 fact as rounds that changed nothing, in the tree.
 
-Observations and never controls: nothing is stopped by the word and the effort
-sent to the endpoint does not change, because a row that reads `drunk` is
-still the one that knows what it was asked. The thresholds are magic numbers
-kept in this one place so the next person can argue with them instead of
-hunting them across the loop.
+An observation and never a control of its own: the word stops nothing and the
+effort sent to the endpoint does not change, because a row that reads `drunk`
+is still the one that knows what it was asked. What withholds the tools is the
+round the loop builds from the reading, not the reading itself: the row is
+asked for words and answers, so a `drunk` row is not a wall and not an ending.
+The thresholds are magic numbers kept in this one place so the next person can
+argue with them instead of hunting them across the loop.
 
 ### Carry
 
 What a request hands the model, and the page it writes back.
 
-The first is the `carried` figure on the room line: every message `replay`
-builds, measured. So a round's line -- `[the room: 16% of the point, 24.3k of
-150.0k]` -- is the same number the meter was charged for, not a second
-estimate.
+The first is the `carried` figure on the room line: the meter's estimate of
+what this round's request weighs -- every entry the projection keeps, the page
+included -- and not the last round's bill. So `[the room: 16% of the point,
+24.3k of 150.0k]` and the threshold that tells the row to fold are one number
+read twice, and the bill read afterwards is a second number: what the endpoint
+charged for the request, not what the loop predicted it would.
 
 The second is the carry block: the words a row owes when the window is nearly
 full -- what this row has established, what it tried and what it learned,
 closed by a line that starts `still owed:` naming what any row on this line
-promised and has not done, or `still owed: none`. The block is the content,
-the fold is the entry that records it, and the page is what the block becomes
-(ADR 68). An entry is carried only when it is a message (ADR 36), which is
-why a snapshot and a bill never reach the wire while a page does.
+promised and has not done, or `still owed: none`. The mechanism asks for that
+line and refuses a page without it -- the page comes back with words saying
+what is missing -- so what a page owes the rows it replaces is a rule and not
+a hope that the row was thorough. The block is the content, the fold is the
+entry that records it, and the page is what the block becomes (ADR 68).
+
+An entry is carried only when it is a message, which is why a page reaches
+the model while the snapshot saved beside it does not (ADR 33).
 
 ### Fold
 
@@ -206,7 +214,7 @@ The act, the entry and the only word for a shorter context: the rest of the
 ecosystem splits this into `compaction`, `compression` and `summarising`, and
 PEARL spends one word on it. A fold is the **page** a row writes -- one
 `Role::Fold` entry recording what it has established, what it tried and what is
-left, with the `covers` range it replaced (ADR 41, ADR 67). The row writes it
+left, with the `covers` range it replaced (ADR 41, ADR 68). The row writes it
 when the room line says the window is nearly full, and no model call is spent
 on it: the round that answers is the round that folds. The report says
 `results: folded 12 older tool outputs to a line each` for the older results a
@@ -346,18 +354,22 @@ that op's before-image; each op's baseline is independent of every other's.
 ### Lane
 
 A line of work that runs in a copy of its own: a child under a subagent, or a
-branch. The trunk is the tree the human's directory is. A lane's files reach
-it only by landing, and only when the landing is one revertible op, so a
-lane's work never arrives as a pile of edits nobody can undo together (ADR
-48).
+branch. A lane's files reach the [trunk](#trunk) only by landing, and only
+when the landing is one revertible op, so a lane's work never arrives as a
+pile of edits nobody can undo together (ADR 48).
+
+### Trunk
+
+The tree the human's own directory is, and the only place a [lane](#lane)'s
+work can arrive: what a landing puts back, and what a conflict there refuses.
 
 ### Landing
 
-The one op by which a [lane](#lane)'s work reaches the trunk: a merge recorded
-with its base commit and the commits it brought, so one undo puts the trunk
-back as a whole. Not an approval -- a gate the human cannot perform is a reading they
-will not do -- and a landing that cannot be undone as one op is refused
-(ADR 48).
+The one op by which a [lane](#lane)'s work reaches the [trunk](#trunk): a merge
+recorded with its base commit and the commits it brought, so one undo puts the
+trunk back as a whole. Not an approval -- a gate the human cannot perform is a
+reading they will not do -- and a landing that cannot be undone as one op is
+refused (ADR 48).
 
 ### Thinking
 

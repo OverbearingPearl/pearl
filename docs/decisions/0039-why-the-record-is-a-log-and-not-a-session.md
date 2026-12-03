@@ -19,9 +19,9 @@ direction that hurts: a human who reads `--session` expects a fresh file to
 start a fresh conversation, and instead gets a share of every earlier run in
 that directory (ADR 23).
 
-The pages had already settled on the right word. ADR 7, 16 and 29, the glossary
-and the architecture page all say "the log", and by the end the file was the
-only thing still called a session.
+The pages had already settled on the right word. ADR 7, 16 and 29, the
+[glossary](../glossary.md) and the architecture page all say "the log", and by
+the end the file was the only thing still called a session.
 
 ## Options considered
 
@@ -47,7 +47,8 @@ writer, read from the start.
 ## Decision
 
 The crate is `pearl-log`, the type `Store`, the module `log`. The flag is
-`--log`, the default file `pearl-log.jsonl` with `pearl-log.lock` beside it, and the layer in `config/ci.toml` is named `log`.
+`--log`, the default file `pearl-log.jsonl` with `pearl-log.lock` beside it,
+and the layer in `config/ci.toml` is named `log`.
 
 The other three words are pinned so that none of them drifts back:
 

@@ -16,10 +16,10 @@ was placed. A crate named `pearl-agent` with a struct named `Agent` put that
 claim in every `use` line, in the layer table and in the diagram, while the
 design page said the opposite.
 
-The repository had already half-said it: ADR 17, the glossary and
-`spawn_runner` all called the thing a runner, and the crate was the only place
-that had not caught up. So this was not a new word, it was the code catching up
-with the document.
+The repository had already half-said it: ADR 17, the
+[glossary](../glossary.md) and `spawn_runner` all called the thing a runner, and
+the crate was the only place that had not caught up. So this was not a new
+word, it was the code catching up with the document.
 
 The word also had a second, correct job. "The agent generates", "the agent's
 hands", a `subagent` in a fan-out -- there the word names the model, and it is
@@ -41,9 +41,9 @@ decides.
 `Loop<P>` reads like an iterator in every call site. It also leaves the model
 unnamed, so `agent` would keep drifting back onto the loop.
 
-**`pearl-runner`, `Runner<P>`.** The word the glossary, ADR 17 and
-`spawn_runner` already use: a background task that runs whatever is placed and
-waits when nothing is.
+**`pearl-runner`, `Runner<P>`.** The word the [glossary](../glossary.md),
+ADR 17 and `spawn_runner` already use: a background task that runs whatever is
+placed and waits when nothing is.
 
 ## Decision
 

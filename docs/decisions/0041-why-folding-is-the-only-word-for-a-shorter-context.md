@@ -9,7 +9,8 @@ on who writes the shorter context.
 
 ## Context
 
-Four words described one act: `fold` in the log, the glossary and the `Role`;
+Four words described one act: `fold` in the log, the
+[glossary](../glossary.md) and the `Role`;
 `compaction` in the module, ADR 7, ADR 16 and the architecture page;
 `compact` as the runner's method; and `compress` wherever prose wanted a verb
 that was not already on the page. A reader could not tell whether these were
@@ -30,7 +31,8 @@ was simply a duplicate.
 
 **Keep `compaction` because it is the ecosystem's word.** Then `fold`, which is
 the `Role` value already written into every log, becomes the private word for a
-public concept, and the glossary has to define one in terms of the other.
+public concept, and the [glossary](../glossary.md) has to define one in terms of
+the other.
 
 **Split them: folding is the act, compaction is the policy.** A distinction
 nobody keeps at two in the morning, and the code already used `fold` for both.
@@ -62,8 +64,9 @@ of the projection, so the conversation comes back without its summaries rather
 than with a wrong one. The old file was not migrated, for the same reason the
 log's name was not (ADR 39).
 
-The glossary now carries one entry for the mechanism, and the architecture
-page one heading, where there were three sentences naming it differently.
+The [glossary](../glossary.md) now carries one entry for the mechanism, and the
+architecture page one heading, where there were three sentences naming it
+differently.
 
 Cost: `"compaction"` in the JSONL becomes `"fold"`, so a log from before this
 record is not resumable, and the word `summarized` on the screen is still a
