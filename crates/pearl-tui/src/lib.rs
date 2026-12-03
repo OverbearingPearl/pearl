@@ -449,10 +449,16 @@ pub fn pop_key_flags(out: &mut impl io::Write) -> io::Result<()> {
 /// One function for both ways out, because a terminal left holding a flag
 /// stack is a terminal whose next program reads keys it never asked for.
 pub fn restore(out: &mut impl io::Write, asked: bool) {
+    // Leave the alternate screen before popping the flags. Some terminals
+    // save the keyboard mode on entry and put it back on exit; a pop sent
+    // while still inside the alternate buffer is then undone by that restore,
+    // leaving the shell reading keys the next program never asked for.
+    // Popping last works either way: a terminal that does not save the mode
+    // sees the same two operations, only in the other order.
+    execute!(out, DisableBracketedPaste, LeaveAlternateScreen).ok();
     if asked {
         pop_key_flags(out).ok();
     }
-    execute!(out, DisableBracketedPaste, LeaveAlternateScreen).ok();
 }
 
 /// The terminal the surface borrowed, held so that it is given back on every

@@ -68,6 +68,19 @@ fn given_the_flags_were_pushed_when_the_screen_is_restored_then_the_flags_are_po
 }
 
 #[test]
+fn given_the_flags_were_pushed_when_the_screen_is_restored_then_the_pop_comes_after_leaving_the_screen()
+{
+    let sent = written(|out| restore(out, true));
+
+    let left = sent.find("\x1b[?1049l").expect("the screen was not left");
+    let popped = sent.find(POPPED).expect("the flags were left behind");
+    assert!(
+        left < popped,
+        "a pop inside the alternate buffer can be undone by the screen's restore: {sent:?}"
+    );
+}
+
+#[test]
 fn given_the_flags_were_never_pushed_when_the_screen_is_restored_then_nothing_is_popped() {
     let mut out = Vec::new();
     restore(&mut out, false);
