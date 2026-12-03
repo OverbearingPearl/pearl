@@ -1717,10 +1717,18 @@ impl<P: Provider + Sync> Runner<P> {
         )
     }
 
-    /// A side question: ask the model against the log as read-only
-    /// context and return the answer. Nothing enters the queue or the log;
-    /// the aside lives on the surface, not in the record.
-    pub async fn btw(&mut self, question: &str) -> Result<String, RunnerError> {
+    /// A side question: ask the model against the log as read-only context and
+    /// return the answer and what it was billed. Nothing enters the queue or the
+    /// log; the aside lives on the surface, not in the record.
+    ///
+    /// The bill is returned rather than only charged because the aside is the
+    /// one charge nothing writes down: handed back, it can be shown in the line
+    /// that shows the answer, and a total holding a charge no line explains
+    /// stops being unexplainable.
+    pub async fn btw(
+        &mut self,
+        question: &str,
+    ) -> Result<(String, pearl_core::Cost), RunnerError> {
         let mut messages = self.messages()?;
         messages.push(ChatMessage::new(Role::User, question.to_string()));
         let request = CompletionRequest {
@@ -1748,7 +1756,7 @@ impl<P: Provider + Sync> Runner<P> {
         );
         cost.cached = completion.usage.cached_tokens;
         self.gauge.charge(cost);
-        Ok(completion.content)
+        Ok((completion.content, cost))
     }
 
     /// Drain the queue, running every dispatchable task in order.

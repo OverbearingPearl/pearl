@@ -49,9 +49,15 @@ async fn given_a_log_when_btw_then_answer_returns_and_nothing_is_recorded() {
     let before = a.log().read().unwrap().len();
     let view_before = a.queue.view().len();
 
-    let answer = a.btw("by the way, why?").await.unwrap();
+    let (answer, bill) = a.btw("by the way, why?").await.unwrap();
 
     assert_eq!(answer, "the side answer");
+    // The question was billed, and the bill came back with it: nothing writes
+    // an aside down, so the surface has to be handed the figure it will show.
+    assert!(
+        !bill.describe().is_empty(),
+        "the aside was charged but the charge was not handed back"
+    );
     // The question reached the model as the last message.
     assert_eq!(
         a.provider().last.lock().unwrap().as_deref(),
@@ -68,8 +74,9 @@ async fn given_a_log_when_btw_then_answer_returns_and_nothing_is_recorded() {
 async fn given_an_empty_log_when_btw_then_the_question_still_reaches_the_model() {
     let dir = TempDir::new().unwrap();
     let mut a = runner(&dir);
-    let answer = a.btw("a cold question").await.unwrap();
+    let (answer, bill) = a.btw("a cold question").await.unwrap();
     assert_eq!(answer, "the side answer");
+    assert!(!bill.describe().is_empty(), "the ask went out unbilled");
     assert_eq!(
         a.provider().last.lock().unwrap().as_deref(),
         Some("a cold question")
