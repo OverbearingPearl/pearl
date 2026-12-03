@@ -62,8 +62,8 @@
 | 0062 | [Why the answer ends by naming three moves, and why taking one is not sending it](0062-why-a-move-is-offered-and-not-sent.md) |  |
 | 0063 | [Why the cursor holds column 0 and a topic wears a cross](0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md) |  |
 | 0064 | [Why a repository outside the tree is inside the write root](0064-why-a-repository-outside-the-tree-is-inside-the-write-root.md) |  |
-| 0065 | [Why a topic's row is a task's row slanted](0065-why-a-topics-row-is-a-tasks-row-slanted.md) |  |
 | 0066 | [Why the row is the unit of undo](0066-why-the-row-is-the-unit-of-undo.md) |  |
 | 0067 | [Why a row that reads drunk opens the row after it](0067-why-a-row-that-reads-drunk-opens-the-row-after-it.md) |  |
 | 0068 | [Why the row writes the page that replaces it](0068-why-the-row-writes-the-page-that-replaces-it.md) |  |
+| 0069 | [Why a topic's row wears no style of its own](0069-why-a-topic-s-row-wears-no-style-of-its-own.md) |  |
 

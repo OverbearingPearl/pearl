@@ -2036,14 +2036,14 @@ fn given_a_topic_in_hand_and_a_cursor_on_a_part_of_another_topic_when_a_arrives_
 /// One row is the cursor, and it says so with the glyph it opens with and with
 /// weight, not with a rule under it and not by swapping the terminal's two
 /// colours across the row. A topic is not a heading over the list: it is a row
-/// of it, drawn in the weight every task is drawn in, and the one mark it adds
-/// is a slant. Drawn heavy it was the same weight as the row the hand stood on,
-/// so the eye had a glyph and nothing else to sort the two by. An underline
-/// belongs to the part of an example the human types, and a line under the row
-/// the hand stood on read as a ruled form rather than as a list.
+/// of it, drawn exactly as a task is drawn, and what says it is a topic is the
+/// cross it opens with. Drawn heavy it was the same weight as the row the hand
+/// stood on, and a slant made it the one row of the list carrying a mark the
+/// hand could not account for. An underline belongs to the part of an example
+/// the human types, and a line under the row the hand stood on read as a ruled
+/// form rather than as a list.
 #[rstest]
-fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_and_the_topic_is_only_slanted(
-) {
+fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_and_the_topic_is_plain() {
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     let (part, _) = queue.add_child(topic, "lexer").unwrap();
@@ -2094,8 +2094,8 @@ fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_
         .expect("the topic left the list");
     assert_ne!(topic_row, cursor_row, "the topic row is not the cursor");
     // The topic stands on its own row, drawn exactly as the task beside it is
-    // drawn, with a slant on top and nothing else: no weight to compete with
-    // the cursor's, and no colour of its own.
+    // drawn: no weight to compete with the cursor's, no slant of its own, and
+    // no colour. The cross in front of it is what says it is a topic.
     let task_row = screen
         .lines()
         .position(|line| line.contains("other"))
@@ -2107,9 +2107,8 @@ fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_
         "the topic is painted and the task is not:\n{screen}"
     );
     assert_eq!(
-        topic_style,
-        task_style | ratatui::style::Modifier::ITALIC,
-        "a topic row is not the task row plus a slant: {topic_style:?} against {task_style:?}\n{screen}"
+        topic_style, task_style,
+        "a topic row is drawn unlike the task row beside it: {topic_style:?} against {task_style:?}\n{screen}"
     );
     assert!(
         !topic_style.contains(ratatui::style::Modifier::BOLD),
@@ -2118,11 +2117,10 @@ fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_
 }
 
 /// A topic the hand stands on is the cursor's row and is drawn as the cursor's
-/// row, slant included: two weights on one row, or a slant under the hand that
-/// no other cursor row wears, would say the row is both things at once. The
-/// glyph still says where the hand is.
+/// row: one row cannot wear two of the surface's styles, and the hand's row is
+/// the one that weighs. The cross still says what the row is.
 #[rstest]
-fn given_the_cursor_on_a_topic_when_the_list_is_drawn_then_the_row_is_the_cursor_and_not_slanted() {
+fn given_the_cursor_on_a_topic_when_the_list_is_drawn_then_the_row_is_the_cursor_and_plain() {
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     queue.add_child(topic, "lexer").unwrap();
@@ -2141,7 +2139,7 @@ fn given_the_cursor_on_a_topic_when_the_list_is_drawn_then_the_row_is_the_cursor
     );
     assert!(
         !weight.contains(ratatui::style::Modifier::ITALIC),
-        "the cursor's row is slanted because a topic stands on it: {weight:?}\n{screen}"
+        "the cursor's row is slanted: {weight:?}\n{screen}"
     );
 }
 

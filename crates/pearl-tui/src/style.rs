@@ -11,9 +11,10 @@
 //!
 //! So: weight for what matters, dimness for furniture, an underline for the
 //! part of an example the human must type, reverse for the badge of a task that
-//! failed, and a slant for a topic. Nothing else. A meaning that cannot be
-//! carried by one of these is carried by a glyph or by words, which is where
-//! the badges and the notice line already live.
+//! failed. Nothing else. A meaning that cannot be carried by one of these is
+//! carried by a glyph or by words, which is where the badges and the notice
+//! line already live -- a topic is a row of the list with a cross in front of
+//! it and no style of its own.
 
 use ratatui::style::{Modifier, Style};
 
@@ -25,15 +26,6 @@ pub fn dim() -> Style {
 /// Emphasis: a notice, the thing the eye should land on first.
 pub fn strong() -> Style {
     Style::default().add_modifier(Modifier::BOLD)
-}
-
-/// A topic: the ordinary row, slanted. A topic is a row of the list and not a
-/// heading over it, so it is drawn in the weight every other row is drawn in --
-/// bold made it the cursor's weight and left a glyph to say which of the two
-/// rows the hand was on. A slant is the one mark no task wears, and it survives
-/// a terminal that draws no bold at all.
-pub fn topic() -> Style {
-    Style::default().add_modifier(Modifier::ITALIC)
 }
 
 /// The part of an example the human actually types: weight and an underline,

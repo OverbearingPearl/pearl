@@ -4,10 +4,10 @@ Date: 2026-12-02
 
 ## Status
 
-Accepted
+Superseded by [69](../0069-why-a-topic-s-row-wears-no-style-of-its-own.md)
 
-Amends [24](0024-why-the-surface-owns-weight-not-colours.md) and
-[63](0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md)
+Amends [24](../0024-why-the-surface-owns-weight-not-colours.md) and
+[63](../0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md)
 
 ## Context
 

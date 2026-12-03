@@ -624,16 +624,16 @@ a named foreground is a guess about it: `Color::White` landed as grey on a theme
 whose brightest white is cream, and a red badge means "link" on a theme that
 uses red for links. The surface therefore draws through the styles in
 `crates/pearl-tui/src/style.rs` -- `dim()` for furniture, `strong()` for
-emphasis, `cursor()` for the row the hand is on, `topic()` for a topic's row,
-`marked()` for the badge of a task that failed -- each of which the terminal
+emphasis, `cursor()` for the row the hand is on, `marked()` for the badge of a
+task that failed -- each of which the terminal
 derives from its own two colours, so all of them are legible in a black-and-white terminal and in one we
 have never seen (ADR 24). The cursor's row is weight, and it opens with a glyph
 no badge wears -- `⟶` at column 0, since `▶` is what a running task's badge
-says. A topic's row is drawn exactly as a task's row is drawn, with a slant on
-top: a topic is a row of the list and not a heading over it, so making it heavy
-made it the weight of the cursor's row and left the glyph to say which of the
-two rows the hand was on. The slant is the one attribute no task wears, and it
-is there when the terminal draws no bold at all (ADR 65).
+says. A topic's row is drawn exactly as a task's row is drawn, with the cross in
+front of it and nothing else: a topic is a row of the list and not a heading
+over it, so making it heavy made it the weight of the cursor's row and left the
+glyph to say which of the two rows the hand was on. A slant came next and went
+again -- the terminal may not draw one, and the cross already said it (ADR 69).
 The cursor's mark does not step in with the row: an indent in front of it moved
 it one column right for every topic over the row, and the eye looking for the
 hand had to hunt a column that changed as it moved. Neither a strap of the
