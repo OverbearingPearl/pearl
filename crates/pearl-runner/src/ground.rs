@@ -32,10 +32,10 @@ pub fn words(root: &Path, policy: Policy) -> String {
          one sentence naming the change you will make, then a block that opens with \
          ```plan, three lines -- rounds: 2, tokens: 12k, minutes: 2 -- and the \
          fence again. \
-         Rounds and minutes are what the human feels, tokens are what they pay, and \
-         the numbers are what decides whether this runs at once or waits for their \
-         key: under the preset it runs, over it they read the price on the row and \
-         press one key. Talk yourself out of work you do not need while you price it, \
+         Rounds and minutes are what the human feels, tokens are what they pay. The \
+         numbers are recorded, not a gate: nothing waits on them and no key is \
+         pressed, and the row does the work it was given. Talk yourself out of work \
+         you do not need while you price it, \
          because the estimate is what you will be held to: every round after it reads \
          how far you have run against it, and a plan that runs out means the next \
          message is the change or the reason there is none. A plan is not an answer: \
