@@ -705,7 +705,7 @@ impl<P: Provider + Sync> Runner<P> {
                 last,
             },
         )?;
-        self.gauge.folded();
+        self.gauge.folded(id);
         // The page changes what a request carries, so the room the next round
         // reads is measured again rather than carried over from before it.
         self.read = None;

@@ -231,7 +231,8 @@ when the room line says the window is nearly full, and no model call is spent
 on it: the round that answers is the round that folds. The report says
 `results: folded 12 older tool outputs to a line each` for the older results a
 request stops carrying whole, and the status line counts `folded 1x` beside
-`ctx 48k->96k`.
+`ctx 48k->96k` -- that line's own fold, printed only while its row has the
+cursor.
 
 ### Coverage
 
@@ -495,7 +496,10 @@ other defaults. Actions keep their letters in every style.
 ### Gauge
 
 The live reading of the context window: what the last request was billed for
-and how many times history has folded, shared by the runner and the surface.
+and how many times each line's history has folded, shared by the runner and the
+surface. The fold count is kept per task and read only for the focused one,
+because a fold is a fact about one line's log; with no task under the cursor
+there is no count to show.
 
 ### Ops ledger
 

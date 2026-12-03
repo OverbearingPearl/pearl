@@ -94,9 +94,11 @@ fn given_nothing_to_undo_when_it_settles_then_the_surface_says_so() {
 fn given_a_window_partly_full_when_the_screen_is_drawn_then_the_fill_the_ceiling_and_the_share_are_on_it()
 {
     let gauge = pearl_core::Gauge::new();
+    let queue = Queue::new();
+    let (id, _) = queue.append("work");
     gauge.spent(24_000);
-    gauge.folded();
-    let app = App::new(Queue::new()).with_gauge(gauge);
+    gauge.folded(id);
+    let app = App::new(queue).with_gauge(gauge);
     let screen = pearl_tui::screen(&app, 110, 24);
     assert!(
         screen.contains("ctx 24k/128k·⅜"),
@@ -116,9 +118,11 @@ fn given_a_log_that_folded_and_hit_cache_when_the_header_is_read_then_the_window
     // does not change. The window is what the key moves, so the window is what
     // the key is beside.
     let gauge = pearl_core::Gauge::new();
+    let queue = Queue::new();
+    let (id, _) = queue.append("work");
     gauge.spent_with_cache(22_000, 19_000);
-    gauge.folded();
-    let app = App::new(Queue::new()).with_gauge(gauge);
+    gauge.folded(id);
+    let app = App::new(queue).with_gauge(gauge);
     let items = app.settings_items();
     let knob = items
         .iter()
@@ -147,8 +151,10 @@ fn given_a_log_that_folded_and_hit_cache_when_the_header_is_read_then_the_window
 #[rstest]
 fn given_a_log_that_folded_and_hit_cache_when_the_status_row_is_read_then_the_money_is_named_once() {
     let gauge = pearl_core::Gauge::new();
+    let queue = Queue::new();
+    let (id, _) = queue.append("work");
     gauge.spent_with_cache(22_000, 19_000);
-    gauge.folded();
+    gauge.folded(id);
     gauge.charge(pearl_core::Cost {
         up: 601_157,
         down: 17_702,
@@ -156,7 +162,7 @@ fn given_a_log_that_folded_and_hit_cache_when_the_status_row_is_read_then_the_mo
         rounds: 22,
         cached: 540_000,
     });
-    let app = App::new(Queue::new()).with_gauge(gauge);
+    let app = App::new(queue).with_gauge(gauge);
     let items = app.settings_items();
     assert!(
         !items.iter().any(|i| i.contains("cache ")),
@@ -365,9 +371,11 @@ fn given_a_dialect_that_was_stated_when_the_header_is_drawn_then_it_names_it() {
 #[rstest]
 fn given_a_bill_that_will_not_fit_when_the_row_is_narrow_then_the_fold_count_rides_alone() {
     let gauge = pearl_core::Gauge::new();
+    let queue = Queue::new();
+    let (id, _) = queue.append("work");
     gauge.spent_with_cache(22_000, 19_000);
     for _ in 0..12 {
-        gauge.folded();
+        gauge.folded(id);
     }
     gauge.charge(pearl_core::Cost {
         up: 601_157,
@@ -376,7 +384,7 @@ fn given_a_bill_that_will_not_fit_when_the_row_is_narrow_then_the_fold_count_rid
         rounds: 22,
         cached: 540_000,
     });
-    let app = App::new(Queue::new()).with_gauge(gauge);
+    let app = App::new(queue).with_gauge(gauge);
     let drawn = pearl_tui::screen(&app, 118, 24);
     assert!(
         drawn.contains("folded 12x"),
@@ -397,11 +405,13 @@ fn given_a_bill_that_will_not_fit_when_the_row_is_narrow_then_the_fold_count_rid
 #[rstest]
 fn given_a_tight_header_when_a_log_has_folded_then_the_count_is_still_on_the_row() {
     let gauge = pearl_core::Gauge::new();
+    let queue = Queue::new();
+    let (id, _) = queue.append("work");
     gauge.spent_with_cache(22_000, 19_000);
     for _ in 0..12 {
-        gauge.folded();
+        gauge.folded(id);
     }
-    let app = App::new(Queue::new()).with_gauge(gauge);
+    let app = App::new(queue).with_gauge(gauge);
     let drawn = pearl_tui::screen(&app, 96, 24);
     assert!(
         drawn.contains("folded 12x"),

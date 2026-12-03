@@ -861,6 +861,16 @@ handle; the surface reads the same handle, so the status row shows the fill
 against the configured window and how many times history has folded. The
 reading is the provider's own token count, not an estimate.
 
+The fold count is the focused line's own, not the directory's. A fold is one
+task's log written down, so a count of every fold in the launch, printed beside
+the row under the cursor, said "this row folded" about a row that had not and
+said nothing about which row gave its history up. `folded 1x` therefore appears
+only while the cursor is on a task whose own history folded; a cursor on a topic,
+or on a row that never folded, shows no count at all -- the row says nothing
+rather than a total that belongs to no line on the screen. The count is also only
+what this launch saw: it is not rebuilt from the log on resume, and the
+per-task notice is what survives a quit.
+
 The status row answers "how full", and the report answers "what happened to this
 task". So a fold also leaves a line on the task it folded for: `noted` sits
 above the answer with `19:03 round 3: history: folded 2 rounds into a page,

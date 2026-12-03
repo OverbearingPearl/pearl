@@ -3632,7 +3632,7 @@ impl App {
         // The window's other readings come after the keys: `w` and `W` change
         // the window, and a hint beside a number it does not change is a lie
         // once that number moves.
-        items.extend(self.gauge.beside());
+        items.extend(self.gauge.beside(self.focused()));
         if let Some(mem) = &self.footprint {
             items.push(format!("mem {mem}"));
         }
@@ -3678,7 +3678,7 @@ impl App {
             None => String::new(),
         };
         let mut beside = String::new();
-        for part in self.gauge.beside() {
+        for part in self.gauge.beside(self.focused()) {
             beside = format!("{beside} | {part}");
         }
         // The carry is written by the model the row is talking to, so the

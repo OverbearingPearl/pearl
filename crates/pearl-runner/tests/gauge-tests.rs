@@ -92,10 +92,10 @@ async fn given_a_history_over_the_window_when_it_folds_then_the_gauge_counts_the
         .with_settings(settings)
         .with_gauge(gauge.clone())
         .with_tools(dir.path(), pearl_runner::Policy::WorkspaceWrite);
-    a.queue.append("work");
+    let (id, _) = a.queue.append("work");
     a.run().await.unwrap();
     assert!(
-        gauge.folds() >= 1,
+        gauge.folds(id) >= 1,
         "a page was written and nothing counted the fold"
     );
 }
@@ -138,9 +138,9 @@ async fn given_a_prompt_served_from_cache_when_it_returns_then_the_gauge_shows_t
         "the saving left the money: {money}"
     );
     assert!(
-        !gauge.describe(128_000).contains("cache"),
+        !gauge.describe(128_000, None).contains("cache"),
         "the row still carries a rate of its own: {}",
-        gauge.describe(128_000)
+        gauge.describe(128_000, None)
     );
 }
 

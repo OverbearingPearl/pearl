@@ -7,7 +7,7 @@ use rstest::rstest;
 fn given_no_request_yet_when_the_reading_is_shown_then_no_rate_is_claimed() {
     let g = Gauge::new();
     assert!(
-        !g.describe(128_000).contains("cache"),
+        !g.describe(128_000, None).contains("cache"),
         "a rate was claimed before anything was sent"
     );
 }
@@ -22,9 +22,9 @@ fn given_two_requests_when_the_rate_is_shown_then_it_is_over_both_not_the_last()
     // says the two halves, and a third number saying the same thing as a ratio
     // is one the human has to divide before it means anything.
     assert!(
-        !g.describe(128_000).contains("cache"),
+        !g.describe(128_000, None).contains("cache"),
         "the row still carries a rate of its own: {}",
-        g.describe(128_000)
+        g.describe(128_000, None)
     );
 }
 

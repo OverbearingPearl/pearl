@@ -4,7 +4,7 @@
 //! The human is owed the fill of the window and the fact that history folded,
 //! while they are looking at the queue rather than after they quit.
 
-use pearl_core::Gauge;
+use pearl_core::{Gauge, TaskId};
 use rstest::rstest;
 
 #[rstest]
@@ -18,18 +18,38 @@ fn given_a_shared_gauge_when_the_runner_reports_a_cost_then_the_surface_sees_it(
 #[rstest]
 fn given_a_fold_when_it_is_recorded_then_the_count_rises() {
     let gauge = Gauge::new();
-    assert_eq!(gauge.folds(), 0);
-    gauge.folded();
-    gauge.folded();
-    assert_eq!(gauge.folds(), 2);
+    let id = TaskId::new();
+    assert_eq!(gauge.folds(id), 0);
+    gauge.folded(id);
+    gauge.folded(id);
+    assert_eq!(gauge.folds(id), 2);
+}
+
+/// A fold is one line's own history written down, so it belongs to that line
+/// and to no other. A directory-wide count told the human the row under the
+/// cursor had folded when a different row had, and told them nothing about
+/// which row gave its history up.
+#[rstest]
+fn given_folds_on_two_rows_when_each_row_is_read_then_each_counts_its_own() {
+    let gauge = Gauge::new();
+    let (one, two) = (TaskId::new(), TaskId::new());
+    gauge.folded(one);
+    gauge.folded(two);
+    gauge.folded(two);
+    assert_eq!(gauge.folds(one), 1);
+    assert_eq!(gauge.folds(two), 2);
+    assert_eq!(gauge.beside(Some(one)), vec![String::from("folded 1x")]);
+    // A row that never folded says nothing, rather than the directory's total.
+    assert!(gauge.beside(Some(TaskId::new())).is_empty());
 }
 
 #[rstest]
 fn given_a_gauge_and_a_window_when_it_is_described_then_it_reads_as_fill_and_folds() {
     let gauge = Gauge::new();
+    let id = TaskId::new();
     gauge.spent(48_000);
-    gauge.folded();
-    let line = gauge.describe(128_000);
+    gauge.folded(id);
+    let line = gauge.describe(128_000, Some(id));
     assert!(line.contains("48"), "{line}");
     assert!(line.contains("128"), "{line}");
     assert!(line.contains("folded 1x"), "{line}");
@@ -38,7 +58,7 @@ fn given_a_gauge_and_a_window_when_it_is_described_then_it_reads_as_fill_and_fol
 #[rstest]
 fn given_no_cost_yet_when_it_is_described_then_it_says_nothing_is_measured() {
     let gauge = Gauge::new();
-    let line = gauge.describe(128_000);
+    let line = gauge.describe(128_000, None);
     assert!(line.contains("ctx"), "{line}");
     assert!(
         !line.contains("folded"),

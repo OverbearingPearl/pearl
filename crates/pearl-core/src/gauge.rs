@@ -5,12 +5,19 @@
 //! reads the same handle, so the fill of the window is on the screen while the
 //! work runs rather than in a log afterwards.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use crate::TaskId;
 
 #[derive(Debug, Default)]
 struct Reading {
     prompt_tokens: u32,
-    folds: u32,
+    /// Folds, counted against the line whose history was folded. One count
+    /// for the whole directory said "something folded" about a row the human
+    /// was looking at and never folded, and said nothing about which line
+    /// gave its history up.
+    folds: HashMap<TaskId, u32>,
     cost: crate::Cost,
     /// Cumulative, because a per-request rate jumps with every round and the
     /// figure worth watching is what the log has saved so far.
@@ -71,13 +78,14 @@ impl Gauge {
         self.reading().cost
     }
 
-    /// History folded once more.
-    pub fn folded(&self) {
-        self.reading().folds += 1;
+    /// `id`'s own history folded once more.
+    pub fn folded(&self, id: TaskId) {
+        *self.reading().folds.entry(id).or_insert(0) += 1;
     }
 
-    pub fn folds(&self) -> u32 {
-        self.reading().folds
+    /// How often `id`'s own history has folded.
+    pub fn folds(&self, id: TaskId) -> u32 {
+        self.reading().folds.get(&id).copied().unwrap_or(0)
     }
 
     /// How full the window is, on its own. Thousands, because a token count to
@@ -112,19 +120,20 @@ impl Gauge {
     /// `↑1.2k+7.4k` says what was new and what came back, in the two numbers
     /// the bill was made of, where a rate was a third number the human had to
     /// divide before it meant anything. One row, one spelling.
-    pub fn beside(&self) -> Vec<String> {
-        let r = self.reading();
-        let mut out = Vec::new();
-        if r.folds > 0 {
-            out.push(format!("folded {}x", r.folds));
+    pub fn beside(&self, id: Option<TaskId>) -> Vec<String> {
+        let Some(id) = id else {
+            return Vec::new();
+        };
+        match self.folds(id) {
+            0 => Vec::new(),
+            n => vec![format!("folded {n}x")],
         }
-        out
     }
 
     /// The whole reading as one line, for the surfaces that have one line.
-    pub fn describe(&self, window: u32) -> String {
+    pub fn describe(&self, window: u32, id: Option<TaskId>) -> String {
         let mut line = self.fill(window);
-        for part in self.beside() {
+        for part in self.beside(id) {
             line = format!("{line} | {part}");
         }
         line
