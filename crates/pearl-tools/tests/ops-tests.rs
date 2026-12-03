@@ -2,7 +2,7 @@
 //! together, an id is never shared between two writers, and a file touched
 //! since the row wrote it is left alone.
 
-use pearl_tools::Ops;
+use pearl_tools::{Baseline, Ops};
 use rstest::rstest;
 use tempfile::TempDir;
 
@@ -124,6 +124,45 @@ fn given_two_tasks_on_one_ledger_when_one_is_asked_what_it_touched_then_it_names
     assert!(!said.contains("theirs.txt"), "{said}");
     assert!(said.contains("1 file(s)"), "{said}");
     assert_eq!(ops.report("task-c"), None);
+}
+
+/// The ledger counts what it can name; the report counts what the tree did.
+/// A screen that printed one number as if it were the other sent a person to
+/// look for files a shell command had written without naming them.
+#[rstest]
+fn given_a_row_that_wrote_a_file_and_ran_a_command_when_it_read_what_it_touched_then_the_count_names_its_own_measure()
+ {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("a.txt");
+    std::fs::write(&path, "before").unwrap();
+    let ops = Ops::new();
+    let first = ops.next_op();
+    std::fs::write(&path, "after").unwrap();
+    ops.record_file(
+        first,
+        "task-a",
+        "edit a.txt",
+        path,
+        Some(b"before".to_vec()),
+        b"after".to_vec(),
+    );
+    ops.record(
+        ops.next_op(),
+        "task-a",
+        "make a change",
+        Baseline::capture(dir.path()).unwrap(),
+    );
+
+    let said = ops.report("task-a").unwrap();
+
+    assert!(
+        said.contains("1 file(s) written by name, 1 command(s)"),
+        "the count did not say what it measures:\n{said}"
+    );
+    assert!(
+        said.contains("the report says how many paths the tree actually changed"),
+        "the screen did not point at the tree's own count:\n{said}"
+    );
 }
 
 #[rstest]

@@ -294,6 +294,8 @@ impl Ops {
     /// What one task touched, as words a screen can show: its files by op,
     /// oldest first, and how many commands it ran whose writes are only
     /// visible as a whole-tree image (ADR 28 leaves those unlisted per file).
+    /// The count says what it measures and points at the report's tree count,
+    /// which is the one that includes those writes.
     pub fn report(&self, task: &str) -> Option<String> {
         let ledger = self.ledger();
         let mut ops: Vec<(u64, &Entry)> = ledger
@@ -336,7 +338,14 @@ impl Ops {
                 Entry::Shell { .. } => 0,
             })
             .sum();
-        out.push_str(&format!("\n{files} file(s), {commands} command(s)\n"));
+        let commands_said = match commands {
+            0 => String::from("no commands"),
+            _ => format!("{commands} command(s) that may have written anywhere"),
+        };
+        out.push_str(&format!(
+            "\n{files} file(s) written by name, {commands_said}\n"
+        ));
+        out.push_str("the report says how many paths the tree actually changed\n");
         Some(out)
     }
 
