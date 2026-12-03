@@ -46,9 +46,12 @@ pub fn cursor() -> Style {
 
 /// The words a mark has chosen, in the terminal's own two colours swapped: a
 /// run of them reads as one thing, and the caret inside it is still the caret.
-/// This is the only reverse the surface owns: a reverse on a mark the human did
-/// not reach for is a block of the terminal's other colour on a page they are
-/// reading, and the glyph already says what it means.
+///
+/// This is one of the two reverses the surface owns; the other is `marked()`,
+/// the row a picker's hand is on. Both sit where the human's own press put
+/// them. A reverse on a mark they did not reach for is a block of the
+/// terminal's other colour on a page they are reading, and the glyph already
+/// says what it means, so there is no third.
 pub fn chosen() -> Style {
     Style::default().add_modifier(Modifier::REVERSED)
 }

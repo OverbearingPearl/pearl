@@ -36,11 +36,15 @@ had already coloured a failed badge red on a theme whose errors are orange.
 
 ## Decision
 
-The surface names no colour. `crates/pearl-tui/src/style.rs` owns three styles
-and the whole crate draws through them: `dim()` for furniture (rules, hints,
-keys, the chrome around the work), `strong()` for emphasis (a topic, a notice,
-the badge of a task that wants a look), `marked()` for the row a picker's hand
-is on, in the terminal's own two colours swapped.
+The surface names no colour. `crates/pearl-tui/src/style.rs` owns every style
+the crate draws through: `dim()` for furniture (rules, hints, keys, the chrome
+around the work), `strong()` for emphasis (a topic, a notice, the badge of a
+task that wants a look), `typed()` for the part of an example the human writes
+(added by [ADR 44](0044-why-an-example-underlines-the-part-the-human-types.md)),
+`cursor()` for the queue's cursor row (weight only, see
+[ADR 51](superseded/0051-why-the-cursor-is-weight-and-a-glyph-of-its-own.md)),
+and two reverses: `chosen()` for the words a mark has selected in a draft, and
+`marked()` for the row a picker's hand is on.
 
 Meaning that would once have been a colour is carried by a glyph or by the
 words already present: `▶ ✓ ✗ ‖ ⊘` say which state a task is in, and the notice
@@ -59,10 +63,12 @@ The surface is legible in a palette we have never seen, including a
 black-and-white terminal, and it cannot drift back: a colour sneaks in once and
 the cell story fails. Emphasis has to be spent carefully, because weight and
 dimness are fewer tools than colour and hue: three levels of meaning is the
-budget, and a fourth asks for a glyph instead. Reverse is kept for exactly one
-job, the row the human has walked to in a list being chosen from: it is the
+budget, and a fourth asks for a glyph instead. Reverse is kept for exactly two
+jobs, and both are places the human's own key press walked to: the row a
+picker's hand is on, and the words a mark has selected in a draft. It is the
 terminal's own two colours swapped, not a background we chose, and it sits
-where the press that got there put their attention.
+where the press that got there put their attention. A third is refused for the
+reason the `Failed` badge lost it -- see below.
 
 A `Failed` badge used to be the second job, and is not any more. The block of
 the terminal's other colour landed on a row in a list read line by line, on

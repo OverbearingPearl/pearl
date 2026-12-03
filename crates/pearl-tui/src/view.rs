@@ -53,8 +53,8 @@ pub fn badge_of(node: &pearl_core::TaskNode) -> &'static str {
 
 /// How a badge is drawn when the only palette we may trust is the human's:
 /// the glyph carries the state, and the weight says how much of a look it asks
-/// for. The three styles are all the surface owns (see `style`), so a state
-/// that needed a colour would be a state that needed a better glyph.
+/// for. The styles in `style` are all the surface owns, so a state that needed
+/// a colour would be a state that needed a better glyph.
 ///
 /// A held queued row is drawn dim, like a paused one: both are rows the human
 /// has stopped, and a row that asks for nothing should not carry the weight of
