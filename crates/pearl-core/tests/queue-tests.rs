@@ -436,6 +436,98 @@ fn given_running_task_when_taken_then_it_is_stopped_where_it_was(running: (Queue
 }
 
 #[rstest]
+fn given_a_running_task_when_it_is_lifted_and_put_down_then_it_goes_on(
+    running: (Queue, pearl_core::TaskId),
+) {
+    // A move is a detour, not a stop. The carry has to stop the row -- nothing
+    // writes entries for a row that is off the list -- but the landing is where
+    // the detour ends, and a row that ends every move stopped is a row the
+    // human has to start again with a second key they were not asked for.
+    let (q, id) = running;
+    q.note(id, "reading the file").unwrap();
+    q.take(id).unwrap();
+
+    let events = q.place_node(id, Position::Last).unwrap();
+
+    assert_eq!(
+        q.get(id).unwrap().state,
+        NodeState::Queued,
+        "the row was left stopped by a move that only passed through the list"
+    );
+    assert!(
+        q.get(id).unwrap().frame.is_some(),
+        "the row goes on from where it stopped, so the frame has to survive"
+    );
+    assert!(
+        events.iter().any(|e| matches!(e, Event::Resumed { id: i } if *i == id)),
+        "the landing did not say the row goes on: {events:?}"
+    );
+}
+
+#[rstest]
+fn given_a_running_task_when_the_lift_is_given_back_then_it_goes_on(
+    running: (Queue, pearl_core::TaskId),
+) {
+    // `t` then `␛` is one move half made and then unmade, and an undo that
+    // gives back a stopped row has not undone anything: the row it took was
+    // working.
+    let (q, id) = running;
+    q.take(id).unwrap();
+
+    let events = q.put_back(id).unwrap();
+
+    assert_eq!(
+        q.get(id).unwrap().state,
+        NodeState::Queued,
+        "the row came back stopped, so the mis-pressed key cost a run"
+    );
+    assert!(
+        events.iter().any(|e| matches!(e, Event::Resumed { id: i } if *i == id)),
+        "the hand said nothing about the run it gave back: {events:?}"
+    );
+}
+
+#[rstest]
+fn given_a_paused_task_when_it_is_moved_then_it_stays_stopped(
+    running: (Queue, pearl_core::TaskId),
+) {
+    // The rule is "a move does not change whether the row runs", and that holds
+    // in both directions: a row the human stopped on purpose is not started by
+    // being put somewhere else.
+    let (q, id) = running;
+    q.hold(id, "").unwrap();
+    q.take(id).unwrap();
+
+    q.place_node(id, Position::Last).unwrap();
+
+    assert_eq!(
+        q.get(id).unwrap().state,
+        NodeState::Paused,
+        "a move started a row the human had stopped"
+    );
+}
+
+#[rstest]
+fn given_a_running_task_when_the_move_is_taken_back_then_it_goes_on(
+    running: (Queue, pearl_core::TaskId),
+) {
+    // `Z` undoes a move, and the move stopped the row: taking the move back has
+    // to take the stop back too, or the key that repairs the wrong level leaves
+    // the row waiting for a run the human never asked for.
+    let (q, id) = running;
+    q.take(id).unwrap();
+    q.place_node(id, Position::Last).unwrap();
+
+    q.undo_move().unwrap();
+
+    assert_eq!(
+        q.get(id).unwrap().state,
+        NodeState::Queued,
+        "the row came back from the wrong level stopped"
+    );
+}
+
+#[rstest]
 fn given_a_running_task_when_the_environment_says_what_it_did_then_the_line_names_its_round_and_survives_the_answer(
     running: (Queue, pearl_core::TaskId),
 ) {

@@ -64,6 +64,10 @@ fn given_a_running_task_when_take_is_pressed_then_the_row_is_stopped_and_the_lin
         notice.contains("stopped") && notice.contains("where it was"),
         "the row was stopped in silence: {notice:?}"
     );
+    assert!(
+        notice.contains("goes on"),
+        "the line left the stop looking like the end of the run: {notice:?}"
+    );
 }
 
 #[rstest]

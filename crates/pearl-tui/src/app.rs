@@ -1277,6 +1277,18 @@ impl App {
             .unwrap_or_else(|| String::from("that row"))
     }
 
+    /// Whether the events of a move say its row went back to work.
+    ///
+    /// A row that was running when it was lifted goes on when it lands, so the
+    /// line that reports a move has to say so: a row that keeps working after
+    /// being moved is a different thing from a row the move left stopped, and
+    /// the human is the one who has to know which they got.
+    fn resumed(events: &[pearl_core::Event]) -> bool {
+        events
+            .iter()
+            .any(|e| matches!(e, pearl_core::Event::Resumed { .. }))
+    }
+
     /// Step the words out of the row the cursor stands on, and say where they
     /// went: this is the one level the screen cannot show by itself.
     fn step_out(&mut self) {
@@ -1744,6 +1756,19 @@ impl App {
         // exactly one destination -- wherever it already stood. Motion answers
         // first; every other key is refused with the four roads that finish or
         // undo the move.
+        // A merge is a question the last `a` asked, and any key that is not the
+        // answer ends it -- in the hand as well as out of it, because the
+        // question is drawn on the same line either way. A question whose words
+        // have been wiped by another key but whose answer still counts is a
+        // merge nobody confirmed.
+        let answers_merge = match key.code {
+            KeyCode::Char('a') => true,
+            KeyCode::Char('i') => self.hand.is_some(),
+            _ => false,
+        };
+        if !answers_merge {
+            self.merge_asked = None;
+        }
         let finishing = matches!(
             key.code,
             KeyCode::Char('a')
@@ -1778,11 +1803,6 @@ impl App {
             return;
         }
         self.notice = None;
-        // A merge is a question the last `a` asked, and any other key is an
-        // answer of a different kind: the row is not going in after all.
-        if !matches!(key.code, KeyCode::Char('a')) {
-            self.merge_asked = None;
-        }
         if self.handle_motion(key) {
             return;
         }
@@ -1827,8 +1847,12 @@ impl App {
                     ));
                     return;
                 }
-                if self.did("put back", self.queue.undo_move()).is_some() {
-                    self.notice = Some(String::from("the row is back where it was"));
+                if let Some(events) = self.did("put back", self.queue.undo_move()) {
+                    self.notice = Some(if Self::resumed(&events) {
+                        String::from("the row is back where it was, and goes on")
+                    } else {
+                        String::from("the row is back where it was")
+                    });
                 }
             }
             KeyCode::Char('S') => self.save_requested = true,
@@ -1881,8 +1905,12 @@ impl App {
                     // by being the neighbour of one that does not.
                     if let Some(id) = self.hand.take() {
                         let outcome = self.queue.put_back(id);
-                        if self.did("put back", outcome).is_some() {
-                            self.notice = Some(String::from("the task is back where it was"));
+                        if let Some(events) = self.did("put back", outcome) {
+                            self.notice = Some(if Self::resumed(&events) {
+                                String::from("the task is back where it was, and goes on")
+                            } else {
+                                String::from("the task is back where it was")
+                            });
                         }
                     }
                     self.aside = None;
@@ -2067,8 +2095,14 @@ impl App {
                     if let Some((lifted, _)) = self.did("take", outcome) {
                         self.hand = Some(lifted);
                         if moving {
+                            // The stop is not the point of the key and it is
+                            // not the end of the run: the row goes on when it
+                            // is put down, and a line that only said "stopped"
+                            // would leave the human reaching for `␠` after the
+                            // move -- which would pause the row they just
+                            // started.
                             self.notice = Some(format!(
-                                "stopped \"{}\" where it was; a places it, ␛ puts it back",
+                                "stopped \"{}\" where it was; it goes on when you put it down",
                                 self.title_of(id)
                             ));
                         }
@@ -3265,26 +3299,32 @@ impl App {
             .get(id)
             .is_some_and(|n| n.state == NodeState::Paused || n.held);
         let outcome = self.queue.place_node(id, position);
-        if self.did("place", outcome).is_none() {
+        match self.did("place", outcome) {
             // A refused placement must not swallow the hand: the node stays
             // lifted, and it is still theirs to put somewhere else.
-            self.hand = Some(id);
-        } else {
-            // A move is the one act on this list with a key that takes it
-            // back, and the key is off the rule on a narrow window -- so the
-            // line that says where the row went is also the line that says
-            // how to undo that, said once, where the act was.
-            let mut line = self.landed("placed", host, if stopped { None } else { woke });
-            if stopped {
-                line.push_str("; the row is stopped, ␠ runs it");
+            None => self.hand = Some(id),
+            Some(events) => {
+                // A move is a detour: the carry stopped the row, and the
+                // landing gives the run back. Where it went, whether it woke
+                // the row it landed in, and whether it is going on -- three
+                // things the human cannot read off the list, said once, where
+                // the act was.
+                let resumed = Self::resumed(&events);
+                let mut line =
+                    self.landed("placed", host, if stopped && !resumed { None } else { woke });
+                if resumed {
+                    line.push_str("; it goes on");
+                } else if stopped {
+                    line.push_str("; the row is stopped, ␠ runs it");
+                }
+                if settled && woke.is_some() {
+                    line.push_str("; the row had already finished");
+                }
+                if self.queue.can_undo_move() {
+                    line.push_str("; Z puts it back");
+                }
+                self.notice = Some(line);
             }
-            if settled && woke.is_some() {
-                line.push_str("; the row had already finished");
-            }
-            if self.queue.can_undo_move() {
-                line.push_str("; Z puts it back");
-            }
-            self.notice = Some(line);
         }
     }
 
@@ -3739,6 +3779,56 @@ impl App {
                 _ => "",
             };
             let held = format!("in hand: {mark}{}", short(&title, 20));
+            // Where it is going, in the words the prompt uses, because a lift
+            // is a move half made and the half that is missing is the place.
+            // A topic dropped on a topic is a merge rather than a level, and
+            // the row says which of the two `a` will be.
+            let level = self.queue.level();
+            let host_topic = level.filter(|id| {
+                self.queue
+                    .get(*id)
+                    .is_some_and(|n| n.form == Form::Topic)
+            });
+            // A topic with nothing in it has nothing to merge, and a topic
+            // cannot stand inside a topic: `a` here is refused, so the row
+            // asks for the key that answers instead of offering the one that
+            // does not. A row is the keyboard that answers now.
+            let nothing_to_merge = self.hand.is_some_and(|id| {
+                self.queue
+                    .get(id)
+                    .is_some_and(|n| n.form == Form::Topic && n.children.is_empty())
+            });
+            if host_topic.is_some() && nothing_to_merge {
+                return [
+                    held.as_str(),
+                    "a topic is a root",
+                    "u steps out",
+                    "␛ put back",
+                    rename,
+                ]
+                .into_iter()
+                .filter(|item| !item.is_empty())
+                .map(String::from)
+                .collect();
+            }
+            let aim = match level {
+                Some(id) => {
+                    // Two topics in one place is a merge, not a level: the
+                    // held row's name goes and its parts move in.
+                    let arrow = if self.hand_form() == Some(Form::Topic) {
+                        "→ into"
+                    } else {
+                        "→ in"
+                    };
+                    format!("{arrow} \"{}\"", short(&self.title_of(id), 16))
+                }
+                None => String::from("→ at the root"),
+            };
+            let place = if host_topic.is_some() && self.hand_form() == Some(Form::Topic) {
+                "a merge"
+            } else {
+                "a place"
+            };
             // A key that cannot act on what is in the hand is not on the row:
             // a topic cannot be made a topic, and the row is the set of
             // keys that answer *now*.
@@ -3749,11 +3839,12 @@ impl App {
             };
             return [
                 held.as_str(),
-                "a place here",
-                "i place first",
+                aim.as_str(),
+                place,
+                "␛ put back",
+                "i first",
                 topic,
                 rename,
-                "␛ put back",
             ]
             .into_iter()
             .filter(|item| !item.is_empty())

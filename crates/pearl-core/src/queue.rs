@@ -117,6 +117,12 @@ struct Restore {
     // it back must put back the row, not a row that kept a topic it was
     // given while it was in the hand: `t`, `A`, `␛` must leave what it found.
     form: crate::node::Form,
+    // Whether the row was working when it was lifted. A carry stops a running
+    // row -- it must not be writing entries while it is off the list -- but a
+    // move is a detour and not a stop: the row goes on where it lands. Without
+    // this flag every move would end with a stopped row and a second key, and
+    // `␛` would give back a row that is not the row it took.
+    running: bool,
 }
 
 impl Queue {
@@ -264,7 +270,7 @@ impl Queue {
     /// keystroke away from the place it left, and looking for it by hand is
     /// the list asking the human to remember what it could have kept.
     pub fn undo_move(&self) -> Result<Vec<Event>> {
-        self.tree().undo_move().map(|event| vec![event])
+        self.tree().undo_move()
     }
 
     /// Whether a row has been put down somewhere it could be put back from.
@@ -1046,6 +1052,7 @@ impl Tree {
             parent: level,
             index: was.unwrap_or(0),
             form,
+            running: found == NodeState::Running,
         });
         // The hand reads its own place, not the row it was handed: the next row
         // on the level can be a topic, and a topic means inside it.
@@ -1195,10 +1202,36 @@ impl Tree {
         self.aim = Aim::Cursor;
         self.moved = from;
         self.focus = Some(id);
-        Ok(vec![Event::Appended {
+        let mut events = vec![Event::Appended {
             id,
             title: node.title,
-        }])
+        }];
+        // A row that was working when it was lifted goes on where it lands: the
+        // carry is a detour around the list, not a decision to stop, and the
+        // human who moved a row asked for a place and not for a pause.
+        events.extend(self.resume_if_carried(from)?);
+        Ok(events)
+    }
+
+    /// Put a row back in line when it was working before the carry.
+    ///
+    /// The move stopped it -- nothing writes entries for a row that is off the
+    /// list -- so the one place that ends a move is the place that gives the
+    /// run back. A row the human had stopped before lifting it stays stopped:
+    /// a move does not change whether the row runs, in either direction.
+    fn resume_if_carried(&mut self, from: Option<Restore>) -> Result<Vec<Event>> {
+        let Some(r) = from else {
+            return Ok(Vec::new());
+        };
+        let still_stopped = self
+            .nodes
+            .get(&r.id)
+            .is_some_and(|n| n.state == NodeState::Paused);
+        if r.running && still_stopped {
+            self.run(r.id)
+        } else {
+            Ok(Vec::new())
+        }
     }
 
     fn retitle(&mut self, id: TaskId, title: impl Into<String>) -> Result<Vec<Event>> {
@@ -1239,14 +1272,18 @@ impl Tree {
             }
         }
         self.focus = Some(id);
-        Ok(vec![Event::Appended {
+        let mut events = vec![Event::Appended {
             id,
             title: self
                 .nodes
                 .get(&id)
                 .map(|n| n.title.clone())
                 .unwrap_or_default(),
-        }])
+        }];
+        // A lift that is given back is not a stop: the row goes on where it
+        // stood, because `t` and `␛` are one move half made and then unmade.
+        events.extend(self.resume_if_carried(Some(restore))?);
+        Ok(events)
     }
 
     /// Put the last placed row back where it stood before it was moved.
@@ -1255,7 +1292,7 @@ impl Tree {
     /// the level it landed on and put back where the lift found it. A row that
     /// has since left the list in another way is not a row this key can help
     /// with, and it says so rather than moving something else.
-    fn undo_move(&mut self) -> Result<Event> {
+    fn undo_move(&mut self) -> Result<Vec<Event>> {
         let moved = self.moved.ok_or(QueueError::NothingToPutBack)?;
         let title = self.node(moved.id)?.title.clone();
         self.detach(moved.id);
@@ -1270,10 +1307,14 @@ impl Tree {
         self.moved = None;
         self.focus = Some(moved.id);
         self.aim = Aim::Cursor;
-        Ok(Event::Appended {
+        let mut events = vec![Event::Appended {
             id: moved.id,
             title,
-        })
+        }];
+        // A move that is taken back is not a stop either: the row is where it
+        // was, and it is doing what it was doing.
+        events.extend(self.resume_if_carried(Some(moved))?);
+        Ok(events)
     }
 
     fn append(&mut self, title: impl Into<String>) -> (TaskId, Vec<Event>) {

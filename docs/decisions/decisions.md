@@ -68,4 +68,5 @@
 | 0069 | [Why a topic's row wears no style of its own](0069-why-a-topic-s-row-wears-no-style-of-its-own.md) |  |
 | 0070 | [Why the level is said as well as read](0070-why-the-level-is-said-as-well-as-read.md) |  |
 | 0071 | [Why the key that moves a row also stops it](0071-why-the-key-that-moves-a-row-also-stops-it.md) |  |
+| 0072 | [Why a move gives the run back](0072-why-a-move-gives-the-run-back.md) |  |
 

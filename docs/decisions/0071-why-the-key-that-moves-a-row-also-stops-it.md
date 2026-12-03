@@ -4,7 +4,9 @@ Date: 2026-12-04
 
 ## Status
 
-Accepted
+Accepted, amended by [72](0072-why-a-move-gives-the-run-back.md)
+on what happens after the stop: the row goes on where it lands, so a move
+is a detour and not a decision to stop.
 
 ## Context
 

@@ -97,14 +97,103 @@ fn given_a_root_that_holds_only_topics_when_the_human_steps_out_and_appends_then
 }
 
 #[rstest]
-fn given_the_cursor_on_a_topic_when_the_list_is_drawn_then_its_rule_names_the_level_the_words_land_on() {
+fn given_the_cursor_on_a_topic_when_the_list_is_drawn_then_its_rule_points_at_the_level_the_words_land_on() {
+    // The list is the root and the words aim inside the topic: two different
+    // places, and the rule says both. `in "parser"` alone would have claimed
+    // the rows themselves were parser's, and `→ in "parser"` says the arrow's
+    // part -- where `a` goes.
     let (app, _) = topic_with_a_part();
 
     let drawn = screen(&app, 80, 24);
 
     assert!(
-        drawn.contains("in \"parser\""),
-        "the list did not say which level the words land on:\n{drawn}"
+        drawn.contains("→ in \"parser\""),
+        "the list did not point at the level the words land on:\n{drawn}"
+    );
+}
+
+#[rstest]
+fn given_the_view_narrowed_into_a_topic_when_the_rule_is_drawn_then_it_names_the_level_once() {
+    // Inside the topic the view and the aim are the same place, and saying it
+    // twice -- `in "parser" → in "parser"` -- would read as two levels.
+    let (mut app, topic) = topic_with_a_part();
+    app.queue.narrow(topic).unwrap();
+
+    let drawn = screen(&app, 80, 24);
+
+    assert!(
+        drawn.contains("in \"parser\"") && !drawn.contains("→"),
+        "the rule said one level in two ways:\n{drawn}"
+    );
+}
+
+#[rstest]
+fn given_a_task_in_the_hand_over_a_topic_when_the_row_is_read_then_it_names_the_place_it_would_land() {
+    // A lift is a move half made, and the missing half is the place. The list
+    // rule can say it, but the row the human is looking at while choosing is
+    // the one that has to answer, because that is where the keys are.
+    let queue = Queue::new();
+    let (topic, _) = queue.topic("parser").unwrap();
+    queue.add_child(topic, "the lexer").unwrap();
+    let (row, _) = queue.append("read the notes");
+    let mut app = App::new(queue);
+    app.queue.focus_on(row).unwrap();
+    app.handle_key(key(KeyCode::Char('t')));
+    app.queue.focus_on(topic).unwrap();
+
+    let said = app.key_items().join(" · ");
+
+    assert!(
+        said.contains("→ in \"parser\""),
+        "the hand's row did not say where a would put it: {said}"
+    );
+}
+
+#[rstest]
+fn given_a_running_row_when_the_lift_is_given_back_then_the_line_says_it_goes_on() {
+    // `t` then `␛` is a move unmade, and a row that was working has to be
+    // working again -- otherwise the key that repairs a mis-press costs the run
+    // it was supposed to leave alone.
+    let queue = Queue::new();
+    let (row, _) = queue.append("read the notes");
+    queue.start(row).unwrap();
+    let mut app = App::new(queue);
+    app.queue.focus_on(row).unwrap();
+
+    app.handle_key(key(KeyCode::Char('t')));
+    app.handle_key(key(KeyCode::Esc));
+
+    let said = app.notice.clone().unwrap_or_default();
+    assert!(
+        said.contains("back where it was") && said.contains("goes on"),
+        "the line did not say the run came back: {said:?}"
+    );
+    assert_eq!(
+        app.queue.get(row).unwrap().state,
+        pearl_core::NodeState::Queued,
+        "the row came back stopped"
+    );
+}
+
+#[rstest]
+fn given_a_running_row_when_it_is_placed_then_the_line_says_it_goes_on() {
+    // A move is a detour around the list: the carry stops the row so it is not
+    // writing off the list, and the landing gives the run back. The line is the
+    // only place that says the row is working again.
+    let queue = Queue::new();
+    let (row, _) = queue.append("read the notes");
+    queue.append("other");
+    queue.start(row).unwrap();
+    let mut app = App::new(queue);
+    app.queue.focus_on(row).unwrap();
+
+    app.handle_key(key(KeyCode::Char('t')));
+    app.handle_key(key(KeyCode::Char('a')));
+
+    let said = app.notice.clone().unwrap_or_default();
+    assert!(
+        said.contains("goes on"),
+        "the line did not say the moved row is working again: {said:?}"
     );
 }
 
@@ -359,6 +448,63 @@ fn given_a_stopped_row_put_into_a_stopped_topic_when_it_lands_then_the_line_does
     assert!(
         said.contains("stopped") && said.contains("runs it"),
         "the line did not say the row is waiting for a hand: {said:?}"
+    );
+}
+
+#[rstest]
+fn given_an_empty_topic_in_the_hand_over_a_topic_when_the_row_is_read_then_it_asks_for_the_key_that_answers() {
+    // Nothing to merge and no place inside: `a` is refused here. The row is
+    // the keyboard that answers now, so it says `u` rather than offering a key
+    // whose only answer is a sentence about the key it should have been.
+    let queue = Queue::new();
+    let (held, _) = queue.topic("printer").unwrap();
+    let (host, _) = queue.topic("parser").unwrap();
+    let mut app = App::new(queue);
+    app.queue.focus_on(held).unwrap();
+    app.handle_key(key(KeyCode::Char('t')));
+    app.queue.focus_on(host).unwrap();
+
+    let said = app.key_items().join(" · ");
+
+    assert!(
+        said.contains("u steps out"),
+        "the row did not ask for the key that answers: {said}"
+    );
+    for refused in ["a merge", "a place", "i first"] {
+        assert!(
+            !said.contains(refused),
+            "the row offered {refused} where a is refused: {said}"
+        );
+    }
+}
+
+#[rstest]
+fn given_a_merge_asked_and_then_another_key_when_a_is_pressed_again_then_it_asks_again() {
+    // The second press is the answer to the question the first one drew. A key
+    // in between is a different answer, and the question is off the screen --
+    // so a merge that still counted would be one nobody read.
+    let queue = Queue::new();
+    let (parser, _) = queue.topic("parser").unwrap();
+    queue.add_child(parser, "the lexer").unwrap();
+    let (printer, _) = queue.topic("printer").unwrap();
+    queue.add_child(printer, "lay out pages").unwrap();
+    let mut app = App::new(queue);
+    app.queue.focus_on(printer).unwrap();
+    app.handle_key(key(KeyCode::Char('t')));
+    app.queue.focus_on(parser).unwrap();
+    app.handle_key(key(KeyCode::Char('a')));
+
+    app.handle_key(key(KeyCode::Down));
+    app.handle_key(key(KeyCode::Char('a')));
+
+    assert!(
+        app.queue.get(printer).is_some(),
+        "a question the screen had already dropped was answered by a later key"
+    );
+    let said = app.notice.clone().unwrap_or_default();
+    assert!(
+        said.contains("a again"),
+        "the second press did not ask again: {said:?}"
     );
 }
 

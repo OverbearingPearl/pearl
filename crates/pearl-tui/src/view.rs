@@ -963,14 +963,26 @@ fn render_list(app: &App, frame: &mut Frame, area: Rect) {
             )
         }
     };
-    // A level is a place, so the level the cursor's row stands on names it --
-    // the same reading the queue places by, so the header and `a` cannot
-    // disagree about where the words go. A part drawn at the root stands in
-    // its topic, not in the root it is drawn among; a row that is a task
-    // stands in the level it is drawn on, which is the root here.
-    let shown = match queue.place_level().and_then(|id| queue.get(id)) {
+    // Two questions, and the header used to answer one with the other: the
+    // list is a level (`in "parser"` while it is narrowed into one), and the
+    // words are aimed at a level, which is the cursor's reading and can be a
+    // topic the list is not inside. So the view names itself, and the aim is
+    // added only when it is not the same place -- `→ in "parser"` on a list of
+    // roots says `a` goes in there, which `in "parser"` alone would have said
+    // about the rows themselves.
+    let view = queue.scope();
+    let shown = match view.and_then(|id| queue.get(id)) {
         Some(parent) => format!("{shown}in \"{}\" ", parent.title),
         None => shown,
+    };
+    let aim = queue.place_level();
+    let shown = if aim == view {
+        shown
+    } else {
+        match aim.and_then(|id| queue.get(id)) {
+            Some(parent) => format!("{shown}→ in \"{}\" ", parent.title),
+            None => format!("{shown}→ at the root "),
+        }
     };
     let (motions, _) = app.motion_hints();
     let block = headed(shown.clone(), hint_that_fits(area, &shown, motions));

@@ -761,21 +761,40 @@ a word is the same key costing money in silence. So does a landing that carries
 a row which had already finished into a topic that is reopening: a settled
 answer inside a line that starts again is the human's call, not the list's.
 
+The rule answers two questions and used to answer them with one phrase. The list
+is a level: `in "parser"` while the view is inside it. The words are aimed at a
+level, which is the cursor's reading and can be a topic the list is not inside.
+So the rule names the view, and adds the aim only when the two are different:
+`queue 1-1 of 1 → in "parser"` on a list of roots says `a` goes in there, where
+`in "parser"` alone would have claimed the rows themselves were parser's. The
+hand's row says the same place while a row is carried, in the same words: `in
+hand: one · → at the root · a place · ␛ put back …`, or `→ into "parser"` when
+the drop is a merge.
+
 A move is also a thing that can be taken back: `Z` puts the row just moved back
 where it came from, and the line that reports the move names the key, because
 the rule drops it on a narrow window. A merge is not, because it spends a
 title, so dropping a topic on a topic asks twice and the second press is the one
 that does it.
 
+A move is a detour and not a stop. The carry has to stop a working row -- nothing
+writes entries for a row that is off the list -- but the stop lasts exactly as
+long as the carry does: the landing puts the row back in line, `␛` does too, and
+`Z` does too, so `t` then `␛` leaves the queue as it found it and a move costs no
+run. A row the human had stopped before lifting it stays stopped, in either
+direction: a move does not change whether a row runs. The line says which of the
+two happened -- `; it goes on` or `; the row is stopped, ␠ runs it` -- because a
+stopped row and a row at work look the same on a rule that only names the place.
+
 ### The screen goes where the attention is
 
 Two panes, a rule under each rather than a box around each: the sides of the
 screen hold text. The list windows around the cursor and says where the window
 sits in the whole (`queue 33-40 of 40`), so a long queue never hides the task
-being worked. It also names the level the cursor's row stands on when that
-level is a topic (`in "parser"`), because that is the level the words go to:
-a part drawn at the root is inside its topic, and a header that said only
-"queue" would name a place nothing lands in. The report follows the newest line, and `PgUp`/`PgDn` hold it back
+being worked. It names the view when the view is a topic (`in "parser"`), and
+points at the level the words are aimed at when that is somewhere else
+(`→ in "parser"`): a part drawn at the root is inside its topic, and a header
+that said only "queue" would name a place nothing lands in. The report follows the newest line, and `PgUp`/`PgDn` hold it back
 to read; moving the cursor resumes following, because a new task's answer should
 not arrive behind a scroll offset from the last one. The cursor is the
 attention, so the queue moves it and never the other way round: `a` and `i` put

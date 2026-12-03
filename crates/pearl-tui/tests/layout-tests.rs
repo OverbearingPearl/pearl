@@ -258,7 +258,7 @@ fn given_a_very_long_task_in_hand_when_the_row_is_read_then_the_keys_are_still_t
     app.handle_key(key(KeyCode::Char('t')));
 
     let row = app.key_items().join(" · ");
-    let held = row.split(" · a place here").next().unwrap_or_default();
+    let held = row.split(" · → at the root").next().unwrap_or_default();
     assert!(
         held.chars().count() <= 33,
         "the held words were not cut: {held:?}"
@@ -316,11 +316,11 @@ fn given_a_task_in_hand_when_the_bottom_row_is_read_then_it_says_how_to_put_it_b
     // and says the three things that finish or undo the move.
     let row = app.key_items().join(" · ");
     assert!(
-        row.contains("a place here"),
+        row.contains("→ at the root"),
         "the row does not say where it goes: {row}"
     );
     assert!(
-        row.contains("i place first"),
+        row.contains("i first"),
         "the row does not say how to lead: {row}"
     );
     assert!(
@@ -344,7 +344,7 @@ fn given_a_task_in_hand_when_the_bottom_row_is_read_then_it_says_how_to_put_it_b
         "the screen does not say what is held: {screen:?}"
     );
     assert!(
-        screen.contains("a place here"),
+        screen.contains("→ at the root"),
         "the screen does not say where it goes"
     );
 }
@@ -1773,7 +1773,7 @@ fn given_a_task_in_hand_when_the_window_keys_arrive_then_queue_and_report_still_
     app.handle_key(key(KeyCode::Char('t')));
     let row = app.key_items().join(" · ");
     assert!(
-        row.contains("a place here"),
+        row.contains("→ at the root"),
         "the row is not the hand's: {row}"
     );
 
