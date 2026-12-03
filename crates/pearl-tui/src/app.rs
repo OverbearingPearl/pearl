@@ -4047,6 +4047,7 @@ fn reason(why: &QueueError) -> String {
         QueueError::Unknown(_) => String::from("no such task"),
         QueueError::SteeringNeedsTarget => String::from("steering needs a task to aim at"),
         QueueError::Empty => String::from("a task needs a word"),
+        QueueError::NothingToPutBack => String::from("no row has been moved since the last one stayed"),
     }
 }
 

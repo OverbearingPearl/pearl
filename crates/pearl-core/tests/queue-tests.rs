@@ -546,12 +546,17 @@ fn given_a_task_still_running_when_it_is_restored_then_it_reads_as_waiting_not_a
 }
 
 #[rstest]
-fn given_a_narrowed_topic_when_a_task_is_appended_then_it_lands_inside_the_topic() {
+fn given_a_narrowed_topic_when_a_task_is_placed_then_it_lands_inside_the_topic() {
     let q = Queue::new();
     let (topic, _) = q.append("parser");
     q.narrow(topic).unwrap();
 
-    let (id, _) = q.append("write the lexer");
+    // `place` is the door a human's words come through; `append` is the
+    // convenience for a caller with a title in hand, and it always means the
+    // end of the root whatever the cursor is reading.
+    let (id, _) = q
+        .place(pearl_core::Request::task("write the lexer"), Position::Last)
+        .unwrap();
 
     let inside: Vec<_> = q.view().iter().map(|n| n.title.clone()).collect();
     assert_eq!(

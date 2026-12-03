@@ -47,6 +47,8 @@ pub enum QueueError {
     SteeringNeedsTarget,
     #[error("a task needs a word: an empty title is not work")]
     Empty,
+    #[error("no row has been put down since the last one stayed")]
+    NothingToPutBack,
 }
 
 type Result<T> = std::result::Result<T, QueueError>;
@@ -74,11 +76,32 @@ struct Tree {
     /// Narrow-to-subtree: `None` shows the top level, `Some(id)` shows that
     /// node's children. The view is flat either way.
     scope: Option<TaskId>,
+    /// The level the human has said their next words go on, when they have
+    /// said it: `u` steps out of the row the cursor is on, which is the one
+    /// thing the cursor cannot say by itself. Nothing said is the cursor's
+    /// reading, which is what keeps the common case free of a mode.
+    #[serde(skip)]
+    aim: Aim,
     /// Where the row in the hand was taken from, so a lift can be undone. A
     /// snapshot carries no hand -- a restart opens with nothing lifted -- so
     /// the place is not written to the log either.
     #[serde(skip)]
     restore: Option<Restore>,
+    /// Where the last placed row came from, so a move made to the wrong level
+    /// can be put back after the hand is empty. The hand's own escape covers
+    /// the move half made; this covers the one already made.
+    #[serde(skip)]
+    moved: Option<Restore>,
+}
+
+/// The level the human's words land on.
+#[derive(Clone, Copy, Debug, Default)]
+enum Aim {
+    /// Nothing said: the row under the cursor decides.
+    #[default]
+    Cursor,
+    /// Said by a step out: this level, whatever the cursor goes on to do.
+    Level(Option<TaskId>),
 }
 
 /// A place a lifted row can be given back: the side it came from, and how far
@@ -231,6 +254,14 @@ impl Queue {
     /// taken from, and gives it back.
     pub fn put_back(&self, id: TaskId) -> Result<Vec<Event>> {
         self.tree().put_back(id)
+    }
+
+    /// Put the last placed row back where it came from: the move that is over,
+    /// not the one in the hand. A row put down one level too deep is a
+    /// keystroke away from the place it left, and looking for it by hand is
+    /// the list asking the human to remember what it could have kept.
+    pub fn undo_move(&self) -> Result<Vec<Event>> {
+        self.tree().undo_move().map(|event| vec![event])
     }
 
     // --- conveniences over place -------------------------------------------
@@ -441,7 +472,7 @@ impl Queue {
 
     /// A new topic at the end of the roots: a topic for a line of work.
     pub fn topic(&self, title: impl Into<String>) -> Result<(TaskId, Vec<Event>)> {
-        self.tree().place(Request::topic(title), Position::Last)
+        self.tree().place(Request::topic(title), Position::Root)
     }
 
     /// Rewrite a live task in place: replace its objective and preserve the
@@ -636,6 +667,18 @@ impl Queue {
         self.tree().unnarrow()
     }
 
+    /// Step the words out of the row the cursor stands on, leaving the view
+    /// where it can: a row that holds work means inside it, so the level beside
+    /// it is a thing only the human can say.
+    pub fn step_out(&self) {
+        self.tree().step_out()
+    }
+
+    /// The level the human's next words land on, as the screen should say it.
+    pub fn level(&self) -> Option<TaskId> {
+        self.tree().place_level()
+    }
+
     /// The flat list at the current level: the roots, or the scoped node's
     /// children. This is what the surface renders and the human edits.
     pub fn view(&self) -> Vec<TaskNode> {
@@ -807,13 +850,18 @@ impl Tree {
                     }
                     _ => {
                         // A place is a place on the screen, and the screen is
-                        // one list: the level the human is looking at is the
+                        // one list: the level the human is aiming at is the
                         // level their words land on. Before this, `a` and `i`
                         // wrote to the roots whatever the screen showed, so a
                         // task typed on a part of a topic drawn at the root
                         // arrived at the root's end, outside the topic whose
                         // rows it was standing among.
-                        let level = self.place_level();
+                        // A topic is a root by nature, so `Root` names its
+                        // level outright instead of asking the cursor.
+                        let level = match position {
+                            Position::Root => None,
+                            _ => self.place_level(),
+                        };
                         if let Some(level) = level {
                             // Words put under a topic the human had stopped are
                             // work they want run, whether they named the topic
@@ -829,7 +877,7 @@ impl Tree {
                         let side = self.side(level)?;
                         match position {
                             Position::Now => side.insert(0, id),
-                            Position::Last => side.push(id),
+                            Position::Last | Position::Root => side.push(id),
                             // After the cursor's row. A cursor that is not a
                             // row of this level -- none at all, or one lifted
                             // out of it -- has no "after" to stand on, and the
@@ -848,6 +896,10 @@ impl Tree {
                 if self.focus.is_none() {
                     self.focus = Some(id);
                 }
+                // The level was said for the words just placed, not for the
+                // next ones: the row that landed is where the human is now
+                // looking, and it answers for itself.
+                self.aim = Aim::Cursor;
                 Ok((id, vec![Event::Appended { id, title }]))
             }
         }
@@ -873,19 +925,31 @@ impl Tree {
         Ok(())
     }
 
-    /// The level a typed task lands on: the level of the row under the cursor.
+    /// The level a typed task lands on: where the human is aiming.
     ///
-    /// One rule for every way into a level. A cursor on a row means that row's
-    /// level, whether the human stepped into the topic or is reading a part the
-    /// list drew at the root; a cursor on no row -- an empty topic, an empty
-    /// queue -- falls back to the level they are looking at, because that is
-    /// the only place left to mean. The surface asks this before it decides
-    /// whether a new topic has a root to start on, so the answer it reads and
-    /// the answer `place` uses are the same answer.
+    /// One rule for every way into a level. A row that holds work -- a topic,
+    /// or a task with steps of its own -- is a place the words can go into:
+    /// naming a topic is how a human opens it, and the level beside it is what
+    /// `u` says. Any other row means its own level, whether the human stepped
+    /// into the topic or is reading a part the list drew at the root; a cursor
+    /// on no row -- an empty topic, an empty queue -- falls back to the level
+    /// they are looking at, because that is the only place left to mean.
+    ///
+    /// A step out is the one reading the cursor cannot express: standing on a
+    /// topic means inside it, so the level beside it has to be said. `step_out`
+    /// says it, and it holds until the cursor moves.
+    ///
+    /// The surface asks this before it decides whether a new topic has a root
+    /// to start on, so the answer it reads and the answer `place` uses are the
+    /// same answer.
     fn place_level(&self) -> Option<TaskId> {
-        match self.focus.and_then(|f| self.nodes.get(&f)) {
-            Some(node) => node.parent,
-            None => self.scope,
+        match self.aim {
+            Aim::Level(level) => level,
+            Aim::Cursor => match self.focus.and_then(|f| self.nodes.get(&f)) {
+                Some(node) if node.form == Form::Topic => Some(node.id),
+                Some(node) => node.parent,
+                None => self.scope,
+            },
         }
     }
 
@@ -954,6 +1018,12 @@ impl Tree {
             index: was.unwrap_or(0),
             form,
         });
+        // The hand reads its own place, not the row it was handed: the next row
+        // on the level can be a topic, and a topic means inside it.
+        self.aim = Aim::Level(level);
+        // A move already made stops being the last one the moment another
+        // begins: `Z` puts back the move that is over, not the one in hand.
+        self.moved = None;
         self.detach(id);
         let side = self.side(level)?;
         let at = was.unwrap_or(0).min(side.len().saturating_sub(1));
@@ -997,10 +1067,10 @@ impl Tree {
         // The move is finished the moment the row lands: the hole it left was
         // only ever a way of seeing where it would go, and a hole that stays
         // after the landing is drawn on top of whatever took the place.
-        // Read the hole before it is cleared: lifting the only part of a topic
-        // leaves no row under the cursor, and the hole is then the only place
-        // the hand can be pointing.
-        let hole = self.restore.as_ref().map(|r| r.parent);
+        // The place it came from is kept for `Z`: a row put down on the wrong
+        // level is a move that is over, and the hand's own escape is for the
+        // one still in it.
+        let from = self.restore.filter(|r| r.id == id);
         self.restore = self.restore.take().filter(|r| r.id != id);
         let node = self.node(id)?.clone();
         // Where the node goes is the caller's to say: a place is read from the
@@ -1055,16 +1125,15 @@ impl Tree {
                 }
             }
             None => {
-                // The same rule as `place`: the row under the cursor decides
-                // the level, not the level on screen. Taking the node moved the
-                // cursor to the row that took the hole, so this asks where the
-                // human is pointing now -- and a hand put down "after" a part
-                // rejoins that part's topic instead of falling to the root.
-                // When the lifted row was the only one on its level the cursor
-                // is on nothing, and the hole it left is the place it means.
-                let level = match self.focus.and_then(|f| self.nodes.get(&f)) {
-                    Some(node) => node.parent,
-                    None => hole.flatten().or(self.scope),
+                // The level the hand lands on is the one the human is aiming
+                // at, which is the level the row was lifted from until they
+                // say otherwise with `u`: the lift hands the cursor to the row
+                // that took the hole, and that row can be a topic -- read from
+                // it alone, a row taken off the root would come back inside a
+                // line of work it was never in.
+                let level = match position {
+                    Position::Root => None,
+                    _ => self.place_level(),
                 };
                 if let Some(level) = level {
                     // A hand put into a stopped topic is the same promise as a
@@ -1078,7 +1147,7 @@ impl Tree {
                 }
                 let at = match position {
                     Position::Now => 0,
-                    Position::Last => usize::MAX,
+                    Position::Last | Position::Root => usize::MAX,
                     _ => self
                         .focus
                         .and_then(|f| {
@@ -1092,6 +1161,10 @@ impl Tree {
                 side.insert(at.min(side.len()), id);
             }
         }
+        // The level was said for the hand, and the hand is empty: the row that
+        // landed answers for itself from here.
+        self.aim = Aim::Cursor;
+        self.moved = from;
         self.focus = Some(id);
         Ok(vec![Event::Appended {
             id,
@@ -1147,6 +1220,33 @@ impl Tree {
         }])
     }
 
+    /// Put the last placed row back where it stood before it was moved.
+    ///
+    /// The row is on the list -- it is not in the hand -- so it is taken off
+    /// the level it landed on and put back where the lift found it. A row that
+    /// has since left the list in another way is not a row this key can help
+    /// with, and it says so rather than moving something else.
+    fn undo_move(&mut self) -> Result<Event> {
+        let moved = self.moved.ok_or(QueueError::NothingToPutBack)?;
+        let title = self.node(moved.id)?.title.clone();
+        self.detach(moved.id);
+        if let Some(node) = self.nodes.get_mut(&moved.id) {
+            node.parent = moved.parent;
+        }
+        let at = {
+            let side = self.side(moved.parent)?;
+            moved.index.min(side.len())
+        };
+        self.side(moved.parent)?.insert(at, moved.id);
+        self.moved = None;
+        self.focus = Some(moved.id);
+        self.aim = Aim::Cursor;
+        Ok(Event::Appended {
+            id: moved.id,
+            title,
+        })
+    }
+
     fn append(&mut self, title: impl Into<String>) -> (TaskId, Vec<Event>) {
         // The convenience is for a title somebody wrote down, so an empty
         // one is a mistake in the caller rather than a thing a human typed:
@@ -1154,8 +1254,9 @@ impl Tree {
         // refused there.
         // Append means the end of the line, not "after whatever has the
         // cursor": the cursor is a place to *look*, and reading a row must not
-        // decide where the next one lands.
-        self.place(Request::task(title), Position::Last)
+        // decide where the next one lands. `Root` is the level that says so
+        // without reading the cursor at all.
+        self.place(Request::task(title), Position::Root)
             .expect("a task has a word")
     }
 
@@ -1811,13 +1912,36 @@ impl Tree {
     fn focus_on(&mut self, id: TaskId) -> Result<()> {
         self.node(id)?;
         self.focus = Some(id);
+        // Pointing somewhere else is aiming somewhere else: a level said for
+        // the row the human left behind is not a level they still mean.
+        self.aim = Aim::Cursor;
         Ok(())
+    }
+
+    /// Step the words out of the row the cursor stands on.
+    ///
+    /// Two moves, because a narrowed level is the view's and the words' at
+    /// once: leaving the view is how the row stepped out of is drawn at all,
+    /// and moving the words out is what the key means. The level the words
+    /// leave is read before the view changes -- after it, the row under the
+    /// cursor is the one they just stepped out of, and the level it stands on
+    /// is the one they were leaving.
+    fn step_out(&mut self) {
+        let level = self.place_level();
+        let out = level.and_then(|l| self.nodes.get(&l).and_then(|n| n.parent));
+        if self.scope.is_some() {
+            self.unnarrow();
+        }
+        self.aim = Aim::Level(out);
     }
 
     fn narrow(&mut self, id: TaskId) -> Result<()> {
         self.node(id)?;
         self.scope = Some(id);
         self.focus = self.node(id)?.children.first().copied();
+        // The view is the level now, so a level said before it is stale: the
+        // words go where the human just walked.
+        self.aim = Aim::Cursor;
         Ok(())
     }
 
@@ -1827,6 +1951,7 @@ impl Tree {
             Some(id) => self.nodes.get(&id).and_then(|n| n.parent),
             None => None,
         };
+        self.aim = Aim::Cursor;
         // The row the human stepped out of is a row of the level they stepped
         // out onto, so it is where the cursor belongs when it is standing
         // nowhere. Stepping into a topic with nothing in it left the cursor on

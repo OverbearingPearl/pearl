@@ -10,22 +10,32 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::TaskId;
 
-/// Where a request is placed relative to the current focus.
+/// Where a request is placed relative to the level the human is aiming at.
+///
+/// The level is the queue's, not the variant's: `After`, `Last` and `Now` all
+/// answer "somewhere on the level the human named", and `Into` is the one that
+/// names a level of its own. `Root` names one too, because a topic is a root by
+/// nature and a topic started while the cursor stands on another must not be
+/// read as its part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Position {
     /// After the focused task: do it after this one. The deliberate move a
     /// taken request is placed with.
     After,
-    /// At the end of the queue: do it last. What append means.
+    /// At the end of the level: do it last. What append means.
     Last,
-    /// Before everything: do it now. The urgent insert.
+    /// Before everything on the level: do it now. The urgent insert.
     Now,
     /// Into this parent, last: a part inside a topic. The parent is named
     /// rather than read from the cursor, for a caller that is not the surface
     /// -- the surface places at the level the cursor stands on, which is what
     /// makes `a` and `i` one place seen from its two ends.
     Into(TaskId),
+    /// At the end of the roots, whatever level the cursor is aimed at. A topic
+    /// is a root by nature: starting one over another topic's row is starting a
+    /// line of work beside it, never a part of it.
+    Root,
 }
 
 /// The form a request takes when placed.
