@@ -1,11 +1,10 @@
 //! Stories for what a row says its work will cost before it spends it.
 //!
-//! The human's attention is the scarce thing: a question asked before the
-//! spend is one key, and a wall after it is a person deciding what the machine
-//! should try next. So the first message of a row is the estimate, the preset
-//! decides whether it runs at once, and every round after it reads how far the
-//! plan has run -- the number that makes a loop converge instead of being
-//! stopped.
+//! The human's attention is the scarce thing: a wall after the spend is a
+//! person deciding what the machine should try next. So the first message of a
+//! row is the estimate and the round after it is the work; what the price buys
+//! is not a gate but a promise the row, its report and the rows after it are
+//! read against.
 
 use pearl_core::{NodeState, Queue, Settings};
 use pearl_log::Store;
@@ -19,9 +18,6 @@ use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
 const SMALL: &str = "one edit in one file.\n\n```plan\nrounds: 2\ntokens: 20k\nminutes: 1\n```";
-
-const LARGE: &str =
-    "a rewrite across the view.\n\n```plan\nrounds: 40\ntokens: 300000\nminutes: 20\n```";
 
 /// One round of a scripted conversation: words, or the calls it asks for.
 enum Step {

@@ -114,40 +114,6 @@ async fn given_a_write_that_climbs_out_of_the_workspace_when_it_is_refused_then_
     );
 }
 
-/// A model that tries an absolute name, then repeats what the refusal told it.
-struct Reporter {
-    calls: AtomicUsize,
-    args: String,
-    heard: std::sync::Arc<std::sync::Mutex<String>>,
-}
-
-impl Provider for Reporter {
-    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
-        if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
-            return Ok(Completion {
-                content: String::new(),
-                reasoning: None,
-                model: "mock".into(),
-                tool_calls: vec![ToolCall {
-                    id: "1".into(),
-                    kind: "function".into(),
-                    function: Function {
-                        name: "write".into(),
-                        arguments: self.args.clone(),
-                    },
-                }],
-                usage: Default::default(),
-            });
-        }
-        let mut heard = self.heard.lock().unwrap();
-        for message in &request.messages {
-            heard.push_str(&message.content);
-            heard.push('\n');
-        }
-        Ok(Completion::text("done", "mock"))
-    }
-}
-
 #[rstest]
 #[tokio::test]
 async fn given_a_write_named_by_the_absolute_path_of_a_file_outside_when_it_is_refused_then_the_row_says_so()

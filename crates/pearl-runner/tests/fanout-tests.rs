@@ -6,7 +6,6 @@
 //! their answers back in the same round.
 
 use pearl_core::{NodeState, Queue, Settings, TaskId};
-use pearl_gwt::gwt;
 use pearl_log::Store;
 use pearl_provider::{
     Completion, CompletionRequest, Function, Provider, ProviderError, Role, ToolCall, Usage,
