@@ -757,7 +757,9 @@ came from, so the hand is not re-read through a topic it was handed. The prompt
 says which level it is while the words are typed (`append in "parser": `,
 `append at the root: `), the row that lands says where it went, and a landing
 that woke a stopped topic says so -- a topic that starts spending again without
-a word is the same key costing money in silence.
+a word is the same key costing money in silence. So does a landing that carries
+a row which had already finished into a topic that is reopening: a settled
+answer inside a line that starts again is the human's call, not the list's.
 
 A move is also a thing that can be taken back: `Z` puts the row just moved back
 where it came from, and the line that reports the move names the key, because

@@ -3240,6 +3240,11 @@ impl App {
             return;
         }
         let woke = self.host_wakes(host);
+        // Read before the move: a finished row put inside a topic that comes
+        // back to life is a settled answer in a line that is starting again,
+        // and the human is the one who can tell whether that is what they
+        // meant.
+        let settled = self.queue.get(id).is_some_and(|n| n.is_settled());
         let outcome = self.queue.place_node(id, position);
         if self.did("place", outcome).is_none() {
             // A refused placement must not swallow the hand: the node stays
@@ -3251,6 +3256,9 @@ impl App {
             // line that says where the row went is also the line that says
             // how to undo that, said once, where the act was.
             let mut line = self.landed("placed", host, woke);
+            if settled && woke.is_some() {
+                line.push_str("; the row had already finished");
+            }
             if self.queue.can_undo_move() {
                 line.push_str("; Z puts it back");
             }

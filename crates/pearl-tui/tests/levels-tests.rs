@@ -304,6 +304,35 @@ fn given_a_row_moved_when_it_lands_then_the_line_says_where_it_went_and_how_to_t
     );
 }
 
+#[rstest]
+fn given_a_finished_row_in_the_hand_and_a_stopped_topic_when_it_is_put_there_then_the_line_names_both_facts()
+{
+    // A settled answer carried into a topic that comes back to life is a
+    // finished report inside a line that is starting again. The list is the
+    // human's to rearrange, so the move is allowed -- but it is not allowed to
+    // happen without saying what it costs and what it carried.
+    let queue = Queue::new();
+    let (topic, _) = queue.topic("parser").unwrap();
+    queue.start(topic).unwrap();
+    queue.complete(topic, "the parser is done").unwrap();
+    let (row, _) = queue.append("the lexer");
+    queue.start(row).unwrap();
+    queue.complete(row, "the lexer is done").unwrap();
+    let mut app = App::new(queue);
+    app.queue.focus_on(row).unwrap();
+    app.handle_key(key(KeyCode::Char('t')));
+    app.queue.focus_on(topic).unwrap();
+
+    app.handle_key(key(KeyCode::Char('a')));
+
+    let said = app.notice.clone().unwrap_or_default();
+    assert!(
+        said.contains("runs again") && said.contains("already finished"),
+        "the move happened without naming what it woke or what it carried: {said:?}"
+    );
+    assert_eq!(app.queue.get(row).unwrap().parent, Some(topic));
+}
+
 fn legend(app: &App) -> String {
     app.key_groups()
         .into_iter()
