@@ -246,7 +246,7 @@ interpreted against a mode the human cannot see. A cycle
 (`Tab`, `C-x o`) was tried and removed: it makes the next key's meaning depend on
 how many times you pressed the last one.
 
-### One order of keys, grouped, in the row and in help
+### One table of keys, one order for help, the row's own order
 
 `VERBS` is the single table: **start** (a add, A make the row a topic), **look**
 (`1|2|3` panes, then `v` read, which help names and the row leaves out; the
@@ -257,10 +257,22 @@ y copy, z undo), **ask** (/ btw, T reason), **set** (m/M model, e/E effort, w/W
 window, `\\` keyboard, S save, `:`, q quit). The table names the plain key;
 `styled_key()` gives vim its own spelling where a bare letter is already a
 motion, so files is `F` there and `f|b` still page. `key_groups()` and
-`help_groups()` both read it, so the bottom row and `?` are one order and one
-membership: a key named in one and missing from the other was a bug the two
+`help_groups()` both read it, so the row and `?` are one membership and one set
+of words: a key named in one and missing from the other was a bug the two
 tables made possible. A row may be help-only --
 `v`, `n`, `X` and the knobs carry no words for the row.
+
+The order is two orders, and the difference is how each is read. Help keeps the
+table's, because there a group is a page and pages are found by scrolling to
+them. The row has its own (`ROW_GROUPS`: start, work, record, ask, set, look),
+because the row is fitted from its end -- `fit` drops whole items from the
+right -- so the group that rides last is the group a narrow terminal gives up.
+The table's order put `1|2|3 panes` at the front: a key that decides which
+windows exist, pressed once a session, outlived `␠ run`, the key a row that has
+just landed asks for, on any terminal under a hundred and ten columns. The row
+now leads with the keys that make a row work, then the keys that say what it
+did, then the knobs, and yields the screen's key first. Only the order moved:
+the words are the table's in both places, which is the part that must not drift.
 
 The row is the keyboard of the task in front of the cursor; help is the list of
 every key. `pearl_core::Verb` is the table both sides read when they ask whether
@@ -367,8 +379,8 @@ tree. The layout keys do not: they decide which windows exist, so they belong to
 the surface, and the surface's own line is the row. A rule that named them would
 say a key moves the queue when it moves everything.
 
-`?` is `help_groups()`: the same order, and every row carries its sentence in
-both languages. The row has room for a name; a name without its meaning is a key
+`?` is `help_groups()`: the same words in the table's order, and every row
+carries its sentence in both languages. The row has room for a name; a name without its meaning is a key
 nobody presses. The look group is a line per window rather than a line per
 motion kind -- `queue  ⇧⇩ one task · PgUp|PgDn one screen · Home|End the first
 task and the last` -- because the keys are what the eye is scanning for, and a

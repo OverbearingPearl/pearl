@@ -5,7 +5,9 @@ Date: 2026-12-04
 ## Status
 
 Accepted, and it takes back the premise of [72](0072-why-a-move-gives-the-run-back.md)
-that rows land running.
+that rows land running. Amended by
+[74](0074-why-the-row-leads-with-the-rows-keys.md) on the cost below: the legend
+now keeps the key this decision's landing line names.
 
 ## Context
 
@@ -90,10 +92,13 @@ a request or stalls a line, and only the story that exercises the door says
 which it got.
 
 Cost: on a narrow terminal the row's own keys are the ones the legend drops.
-A hundred columns shows `a add · A topic · 1|2|3 panes · f files · z undo · y
-copy · i first · t take…`, so `␠ run` is off the line for a row the human comes
+A hundred columns showed `a add · A topic · 1|2|3 panes · f files · z undo · y
+copy · i first · t take…`, so `␠ run` was off the line for a row the human comes
 back to. The landing line names the key at the moment the row is written, which
-is when it is needed, and `◇` plus the help carry it after that. The fix is to
-put the keys that act on the row before the keys that move a window, and the
-help's page order is read from the same table, so that is a change of its own
-and not one to hide inside this.
+is when it is needed, and `◇` plus the help carry it after that.
+
+**Settled by [74](0074-why-the-row-leads-with-the-rows-keys.md):** the row now
+has its own order of groups, `ROW_GROUPS`, with the keys that act on the row
+before the one key that reshapes the screen -- so the same hundred columns keep
+`␠ run` and yield `1|2|3 panes`. Help keeps the table's order, because there a
+group is a page; the words are the table's in both places.

@@ -544,7 +544,7 @@ fn given_one_key_row_when_it_is_read_then_every_action_is_named() {
     // places a key is met read the same way. The motions are gone from this
     // row -- they are on the windows -- and what is left needs this width.
     let app = app_with(2);
-    let screen = screen(&app, 176, 12);
+    let screen = screen(&app, 192, 12);
     let row = screen.lines().last().unwrap_or_default();
     for named in [
         "a add",

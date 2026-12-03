@@ -563,6 +563,23 @@ const VERBS: &[Verb] = &[
     },
 ];
 
+/// The row's own order of groups: the keyboard of the row in front of the
+/// cursor, from the keys that make a row work, through the keys that say what
+/// it did, to the one key that reshapes the screen.
+///
+/// It is not the table's order, and the difference is how a row is fitted: it
+/// is cut from its end, so whatever rides last is what a narrow terminal yields
+/// first. A hundred columns used to keep `1|2|3 panes` -- which decides which
+/// windows exist, and is pressed once a session -- and drop `␠ run`, the key a
+/// row that has just landed asks for, while `f files`, `z undo` and `y copy`
+/// sat ahead of the keys that start and stop work.
+///
+/// Help keeps the table's own order, because there a group is a page: pages
+/// are found by scrolling to them, and a reference read in the order it is
+/// written is worth more than one read in the order a hand moves. The words
+/// are the table's in both places, which is the part that has to agree.
+const ROW_GROUPS: [&str; 6] = ["start", "work", "record", "ask", "set", "look"];
+
 /// The setting a list is choosing. One rule for all three: lowercase steps,
 /// uppercase chooses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3450,13 +3467,6 @@ impl App {
         .find(|verb| self.queue.can(id, *verb))
     }
 
-    /// The keys in the order a hand reaches for them, grouped by what the hand
-    /// is doing. One order serves both the row and help: a legend read in a
-    /// different order than it is written is two things to learn.
-    ///
-    /// The knobs M, E and W are not here. The header already prints each with
-    /// its key beside the reading it changes, which is a better place to learn
-    /// it than a list of letters.
     /// What the row calls this key, given the task the cursor is on.
     ///
     /// The row is the keyboard of one task: a key that the queue would refuse
@@ -3542,18 +3552,27 @@ impl App {
         label.map(spell)
     }
 
+    /// The keys in the order a hand reaches for them, grouped by what the hand
+    /// is doing. The order is the row's own (`ROW_GROUPS`), not the table's:
+    /// the row is fitted from its end, so the group that rides last is the
+    /// group a narrow window yields first.
+    ///
+    /// The knobs M, E and W are not here. The header already prints each with
+    /// its key beside the reading it changes, which is a better place to learn
+    /// it than a list of letters.
     pub fn key_groups(&self) -> Vec<(&'static str, Vec<String>)> {
         let mut groups: Vec<(&'static str, Vec<String>)> = Vec::new();
-        for verb in VERBS.iter().filter(|v| !v.tail) {
+        for group in ROW_GROUPS {
             // The row carries what acts on the queue; what moves a window is
             // written on that window's own rule, so the look seat here is only
-            // whatever verbs the row has room for (today, none).
-            let Some(label) = self.row_label(verb) else {
-                continue;
-            };
-            match groups.iter_mut().find(|(name, _)| *name == verb.group) {
-                Some((_, items)) => items.push(label),
-                None => groups.push((verb.group, vec![label])),
+            // whatever verbs the row has room for (today, the panes key).
+            let items: Vec<String> = VERBS
+                .iter()
+                .filter(|verb| !verb.tail && verb.group == group)
+                .filter_map(|verb| self.row_label(verb))
+                .collect();
+            if !items.is_empty() {
+                groups.push((group, items));
             }
         }
         groups
@@ -3581,10 +3600,12 @@ impl App {
         items
     }
 
-    /// The same groups in the same order as the row, each key given the
+    /// The same groups as the row, in the table's order, each key given the
     /// sentence that says what it does -- in both languages, because the
     /// screen can be read in either and a translation invented at draw time
-    /// is a translation that drifts.
+    /// is a translation that drifts. The order is the table's and not the
+    /// row's (`ROW_GROUPS`) because here a group is a page, and a page is
+    /// found by scrolling rather than by being early.
     ///
     /// The English is written for someone who has never read this repository,
     /// and the Chinese is written for someone who has never read it in

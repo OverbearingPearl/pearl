@@ -1250,7 +1250,7 @@ fn given_vim_keys_when_the_help_is_read_then_files_names_capital_f() {
 fn given_vim_keys_when_the_queue_is_drawn_then_the_row_names_capital_f() {
     let app = app_with(1, Keys::Vim);
 
-    let drawn = screen(&app, 120, 20);
+    let drawn = screen(&app, 140, 20);
     assert!(drawn.contains("F files"), "the vim row did not name F:\n{drawn}");
     assert!(
         !drawn.lines().any(|line| line.trim_start().starts_with("f files")),
@@ -1515,10 +1515,18 @@ fn given_a_row_written_by_a_human_when_the_screen_is_drawn_then_it_says_the_row_
         drawn.contains("◇"),
         "the row does not say it is the human's to start:\n{drawn}"
     );
+    // The legend is fitted from its end, so a hundred columns keeps the keys
+    // that act on the row and yields the one that reshapes the screen: the
+    // landing line names `␠`, and the row has to still name it after the line
+    // is gone.
+    let row = drawn.lines().last().unwrap_or_default();
     assert!(
-        app.key_items().iter().any(|item| item == "␠ run"),
-        "the row does not offer the key that starts it: {:?}",
-        app.key_items()
+        row.contains("␠ run"),
+        "a hundred columns dropped the key that starts the row: {row}"
+    );
+    assert!(
+        !row.contains("1|2|3"),
+        "the panes key outlived the row's own keys: {row}"
     );
     let said = app.notice.clone().unwrap_or_default();
     assert!(

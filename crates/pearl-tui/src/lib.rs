@@ -930,8 +930,9 @@ fn draw_help(app: &App, frame: &mut ratatui::Frame, area: Rect) {
         app.help_lang.header(app.settings.keys()),
         style::strong(),
     )];
-    // The same groups in the same order as the row, so help is the row with
-    // room rather than a second list to learn.
+    // The same groups and the same words as the row, in the table's order:
+    // here a group is a page, found by scrolling, and a page that moved with
+    // the row's fitting would be a list to learn twice.
     for (en, zh, entries) in app.help_groups() {
         let name = match lang {
             Lang::En => en,

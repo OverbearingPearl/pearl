@@ -70,4 +70,5 @@
 | 0071 | [Why the key that moves a row also stops it](0071-why-the-key-that-moves-a-row-also-stops-it.md) |  |
 | 0072 | [Why a move gives the run back](0072-why-a-move-gives-the-run-back.md) |  |
 | 0073 | [Why a row a human writes waits](0073-why-a-row-a-human-writes-waits.md) |  |
+| 0074 | [Why the row leads with the row's keys](0074-why-the-row-leads-with-the-rows-keys.md) |  |
 
