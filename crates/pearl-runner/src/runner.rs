@@ -586,19 +586,18 @@ impl<P: Provider + Sync> Runner<P> {
         &self.provider
     }
 
-    /// The conversation this task may read: the rows at or above it on its
-    /// own line. A row written below it is a plan the human has not asked
-    /// about, and a row on another line is another conversation.
-    fn view_for_task(&self) -> Result<Vec<pearl_log::Entry>, StoreError> {
-        let owners = self.queue.owners();
-        let allowed = self.task.map(|id| self.queue.context_tasks(id));
-        self.store
-            .read_view_scoped(self.topic.as_deref(), &owners, allowed.as_ref())
-    }
-
-    /// The conversation as it would go on the wire: everything the log holds
-    /// except what a summary already stands in for.
-    fn messages(&self) -> Result<Vec<ChatMessage>, StoreError> {
+    /// The conversation this task will carry, as the request will carry it:
+    /// the rows at or above it on its own line, except what a summary already
+    /// stands in for and except the rounds a settled row left a line for.
+    ///
+    /// A row written below it is a plan the human has not asked about, and a
+    /// row on another line is another conversation. The rows above it are its
+    /// history, and what it pays for them is the handover each left, not the
+    /// rounds that handover stands in for -- so this is also the view the room
+    /// is measured on. A room measured on the rounds would price a request
+    /// that is not being sent, and tell the row to fold a conversation it is
+    /// not carrying.
+    fn view_for_request(&self) -> Result<Vec<pearl_log::Entry>, StoreError> {
         let owners = self.queue.owners();
         let allowed = self.task.map(|id| self.queue.context_tasks(id));
         // The turns of the human a fold stands in for come back with the view,
@@ -647,7 +646,13 @@ impl<P: Provider + Sync> Runner<P> {
             view.insert(at, entry);
             at += 1;
         }
-        let mut messages = replay(&view);
+        Ok(view)
+    }
+
+    /// The conversation as it would go on the wire: the view this request
+    /// carries, replayed, and the queue's digest under it.
+    fn messages(&self) -> Result<Vec<ChatMessage>, StoreError> {
+        let mut messages = replay(&self.view_for_request()?);
         // A heading with nothing under it is not context: a lone task's digest
         // is empty, and the sentence that introduced it talked about rows and
         // their owners to a conversation that has one row and no owner. The
@@ -711,7 +716,7 @@ impl<P: Provider + Sync> Runner<P> {
         self.read = None;
         self.read_view = self
             .meter
-            .total(self.view_for_task()?.iter().flat_map(|e| e.weighed()));
+            .total(self.view_for_request()?.iter().flat_map(|e| e.weighed()));
         // A fold that happens silently is indistinguishable from a model that
         // forgot: the row says how much of its own history it wrote down.
         let _ = self.noticed(
@@ -1016,7 +1021,7 @@ impl<P: Provider + Sync> Runner<P> {
         // carries the line's history, not nothing: a row asked for on top of
         // thirty rounds inherits most of the window.
         self.read_view = self
-            .view_for_task()
+            .view_for_request()
             .map(|view| self.meter.total(view.iter().flat_map(|e| e.weighed())))
             .unwrap_or(0);
         self.stubbed.set(0);
@@ -1288,7 +1293,7 @@ impl<P: Provider + Sync> Runner<P> {
                     // the only reading of the endpoint's window that is not a
                     // guess. Taken before the ask, so the room the next round
                     // reads is the one the endpoint just refused.
-                    let shown = self.view_for_task()?;
+                    let shown = self.view_for_request()?;
                     let sent = self.meter.total(shown.iter().flat_map(|e| e.weighed()));
                     let learned = self.ceiling.map_or(sent, |seen| seen.min(sent));
                     self.ceiling = Some(learned);
