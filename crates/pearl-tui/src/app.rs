@@ -1688,7 +1688,7 @@ impl App {
                 _ => {}
             }
             self.notice = Some(String::from(
-                "in hand: ⏎ goes in, u comes out, a places it, i puts it first, r renames it, A makes it a topic, ␛ puts it back",
+                "in hand: ⏎ goes in, u comes out, a places it, i puts it first, A makes it a topic, ␛ puts it back",
             ));
             return;
         }
@@ -3379,8 +3379,8 @@ impl App {
                 ),
                 row(
                     "hand",
-                    "the row being moved: `a` places it after this row, `i` first on this level, `⏎` renames it, `␛` puts it back",
-                    "hand：正在搬动的那一行；`a` 放在这一行之后，`i` 放到本层最前，`⏎` 改名，`␛` 丢弃",
+                    "the row being moved: `a` places it after this row, `i` first on this level, `⏎` goes into a topic, `␛` puts it back",
+                    "hand：正在搬动的那一行；`a` 放在这一行之后，`i` 放到本层最前，`⏎` 进入 topic，`␛` 丢弃",
                 ),
             ],
         ));

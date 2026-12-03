@@ -1410,7 +1410,7 @@ a request with no question in it and reads as nothing on the next run: Enter
 on an empty prompt keeps the queue as it was and says what is missing. There is
 no separate draft type; the request is the disassembled node. The hand holds one
 request at a time, so attention stays single-thread (ADR 11). `t` takes, `Enter`
-edits what is held, `a`/`i` place it.
+steps into a topic, `a`/`i` place it.
 
 Moving a task is not the only way to change its words. `r` rewrites the
 objective where it stands, queued or running: the node keeps its place in the
