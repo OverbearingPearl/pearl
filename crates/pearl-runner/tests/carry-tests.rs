@@ -75,7 +75,35 @@ fn said(request: &CompletionRequest) -> String {
         .join("\n")
 }
 
-fn setup(dir: &TempDir, provider: Paging) -> Runner<Paging> {
+/// A provider that answers its first round with a page and nothing else: no
+/// tool call, so the round is the one that settles the row. What it says after
+/// the page is the answer the person asked for.
+struct FoldsFirst {
+    asked: Arc<Mutex<Vec<CompletionRequest>>>,
+    round: AtomicUsize,
+}
+
+impl FoldsFirst {
+    fn new() -> Self {
+        Self {
+            asked: Arc::new(Mutex::new(Vec::new())),
+            round: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl Provider for FoldsFirst {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        self.asked.lock().unwrap().push(request);
+        let n = self.round.fetch_add(1, Ordering::SeqCst);
+        if n == 0 {
+            return Ok(Completion::text(PAGE, "mock"));
+        }
+        Ok(Completion::text("the answer is a.txt", "mock"))
+    }
+}
+
+fn setup<P: Provider + Sync>(dir: &TempDir, provider: P) -> Runner<P> {
     std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
     std::fs::write(dir.path().join("b.txt"), "bravo\n").unwrap();
     std::fs::write(dir.path().join("c.txt"), "charlie\n").unwrap();
@@ -83,6 +111,43 @@ fn setup(dir: &TempDir, provider: Paging) -> Runner<Paging> {
     Runner::new(Queue::new(), provider, store, "mock")
         .with_settings(Settings::new("mock"))
         .with_tools(dir.path(), Policy::WorkspaceWrite)
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_round_that_answers_with_only_a_page_when_no_tool_ran_then_the_page_is_folded_and_the_answer_is_read()
+ {
+    let dir = TempDir::new().unwrap();
+    let provider = FoldsFirst::new();
+    let asked = provider.asked.clone();
+    let mut a = setup(&dir, provider);
+    let (id, _) = a.queue.append("read it");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Done);
+    assert_eq!(
+        row.result.as_deref(),
+        Some("the answer is a.txt"),
+        "the page stood where the answer belongs: the request was settled by a round that said nothing"
+    );
+
+    let asked = asked.lock().unwrap();
+    assert_eq!(
+        asked.len(),
+        2,
+        "the row settled on the page instead of reading on"
+    );
+    let after = said(&asked[1]);
+    assert!(
+        after.contains("PAGE: a.txt and b.txt were read"),
+        "the page was not carried after the round that wrote it: {after}"
+    );
+    assert!(
+        row.notices.iter().any(|n| n.contains("folded")),
+        "the person was not told the round was folded: {:?}",
+        row.notices
+    );
 }
 
 #[rstest]

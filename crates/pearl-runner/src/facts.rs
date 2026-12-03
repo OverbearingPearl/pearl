@@ -89,13 +89,43 @@ pub fn carry(said: &str) -> Option<String> {
             }
             page.push_str(line);
             page.push('\n');
-        } else if let Some(tag) = line.trim_start().strip_prefix("```")
-            && tag.trim() == "carry"
-        {
+        } else if opens_a_page(line) {
             inside = true;
         }
     }
     None
+}
+
+/// Whether the line is the fence that opens a page.
+fn opens_a_page(line: &str) -> bool {
+    line.trim_start()
+        .strip_prefix("```")
+        .is_some_and(|tag| tag.trim() == "carry")
+}
+
+/// The round's words with the page taken out.
+///
+/// A round may answer and fold in the same message: the block is the page the
+/// next request carries, and what the human reads is what is left of the
+/// answer beside it (ADR 68). A page alone leaves nothing, which is how the
+/// loop knows the row has folded and not yet answered.
+pub fn without_page(said: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    let mut inside = false;
+    for line in said.lines() {
+        if inside {
+            if line.trim_start().starts_with("```") {
+                inside = false;
+            }
+            continue;
+        }
+        if opens_a_page(line) {
+            inside = true;
+            continue;
+        }
+        out.push(line);
+    }
+    out.join("\n").trim().to_string()
 }
 
 /// The line a page must carry: what the rows on this line promised and have

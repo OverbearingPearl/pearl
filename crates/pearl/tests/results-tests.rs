@@ -10,7 +10,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use pearl_core::{Queue, Settings};
+use pearl_core::{NodeState, Queue, Settings};
 use pearl_log::Store;
 use pearl_provider::{Completion, CompletionRequest, Provider, ProviderError, Usage};
 use pearl_runner::{Policy, Runner};
@@ -348,5 +348,64 @@ async fn given_a_row_that_reads_drunk_when_the_report_is_read_then_the_work_is_a
     assert!(
         screen.contains("finish the cursor glyph in view.rs"),
         "the work it left is not on the screen as a row: {screen}"
+    );
+}
+
+/// A row that says what it did and what is left, and then answers the human.
+/// The page comes first and no tool runs with it: the model folded because the
+/// room line asked, not after a round of work.
+struct FoldsThenAnswers {
+    asked: Mutex<Vec<CompletionRequest>>,
+    page: &'static str,
+}
+
+impl Provider for FoldsThenAnswers {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let n = self.asked.lock().unwrap().len();
+        self.asked.lock().unwrap().push(request);
+        if n == 0 {
+            return Ok(Completion::text(self.page, "mock"));
+        }
+        Ok(Completion::text("the answer is alpha", "mock"))
+    }
+}
+
+// A round may answer with a page, and the page is worth keeping -- but it
+// stands in for the rounds above it, not for the answer. The row that settled
+// on its own page showed the human a bill where their question's answer
+// belonged, and nothing in the log said otherwise.
+#[rstest]
+#[tokio::test]
+async fn given_a_round_that_writes_a_page_and_answers_nothing_when_the_report_is_read_then_the_person_reads_the_answer_and_what_the_page_replaced()
+ {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let queue = Queue::new();
+    let provider = FoldsThenAnswers {
+        asked: Mutex::new(Vec::new()),
+        page: "```carry\nread work.txt;\nstill owed: the answer.\n```\n",
+    };
+    let mut runner = Runner::new(queue.clone(), provider, store, "mock")
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (id, _) = queue.append("what does work.txt say?");
+
+    runner.run().await.unwrap();
+
+    let row = runner.queue.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Done);
+    let app = pearl_tui::App::new(queue);
+    let report = rows_text!(pearl_tui::report_lines(&app, 100)).replace('\n', "");
+    assert!(
+        report.contains("the answer is alpha"),
+        "the person was shown a bill where the answer belongs:\n{report}"
+    );
+    assert!(
+        !report.contains("still owed: the answer"),
+        "the page stands on the screen as if it were the answer:\n{report}"
+    );
+    assert!(
+        report.contains("folded"),
+        "the person was not told a page replaced the rounds above it:\n{report}"
     );
 }

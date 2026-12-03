@@ -1616,6 +1616,28 @@ impl<P: Provider + Sync> Runner<P> {
             if let (Some(began_with), Some(now)) = (began_with.as_ref(), now) {
                 self.queue.changed_to(id, moved(began_with, &now))?;
             }
+            // The page is taken out of the answer even on the round that
+            // answers: a row that fills its window while answering writes the
+            // page in that same message, and what the human reads is the
+            // answer beside it (ADR 68). A round that said only the page has
+            // answered nothing yet -- the fold is recorded and the row goes
+            // on, because a page standing where the answer belongs is exactly
+            // how a request gets settled without being done.
+            let wrote_a_page = facts::carry(&completion.content).is_some();
+            let folded = if wrote_a_page {
+                self.take_page(id, rounds, &completion.content)?
+            } else {
+                false
+            };
+            let said = if folded {
+                facts::without_page(&completion.content)
+            } else {
+                completion.content.clone()
+            };
+            if folded && said.trim().is_empty() {
+                messages = self.messages()?;
+                continue;
+            }
             // A row that read drunk was asked for words and has answered in
             // them, so the work is not finished -- it is out of this row's
             // hands. The moves it would have offered are not offered here: a
@@ -1625,13 +1647,13 @@ impl<P: Provider + Sync> Runner<P> {
             // and goes on at once; the words that would have offered the
             // moves are not the answer, so the answer is what is left of it.
             let answered = if drunk {
-                let (words, moves) = pearl_core::next::split(&completion.content);
+                let (words, moves) = pearl_core::next::split(&said);
                 if let Some(the_move) = moves.first() {
                     self.queue.continue_after(id, the_move.clone())?;
                 }
                 words.to_string()
             } else {
-                completion.content.clone()
+                said
             };
             self.queue.complete(id, answered)?;
             return Ok(Some(id));
