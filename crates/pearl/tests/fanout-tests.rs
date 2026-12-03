@@ -16,6 +16,11 @@ use pearl_runner::{Policy, Runner};
 use rstest::rstest;
 use tempfile::TempDir;
 
+// Fan-out stories measure the fan-in and the landing, not the sandbox.
+// Some macOS hosts refuse `sandbox_apply` outright, so a WorkspaceWrite
+// policy here would fail every child shell before the story began; the
+// sandbox has its own tests in pearl-tools.
+
 /// The shell's own way of printing a file. `cat` on Windows is an MSYS
 /// program, and the sandbox cannot start one (ADR 19), so a story that asks
 /// for it there measures the cage instead of the feature it names.
@@ -117,7 +122,7 @@ async fn given_a_wide_search_sent_to_a_child_when_the_parent_asks_again_then_its
     let queue = Queue::new();
     let mut runner = Runner::new(queue.clone(), Searcher::new(), store, "mock")
         .with_settings(Settings::new("mock"))
-        .with_tools(dir.path(), Policy::WorkspaceWrite);
+        .with_tools(dir.path(), Policy::Full);
     queue.append("find where the answer lives");
 
     runner.run().await.unwrap();
@@ -240,7 +245,7 @@ async fn given_a_child_working_beside_its_parent_when_the_screen_is_read_then_it
         "mock",
     )
     .with_settings(Settings::new("mock"))
-    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    .with_tools(dir.path(), Policy::Full);
     let (_stop, stop_rx) = tokio::sync::watch::channel(false);
     let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
 
@@ -313,7 +318,7 @@ async fn given_a_child_the_human_stopped_when_the_product_is_opened_again_then_s
         "mock",
     )
     .with_settings(Settings::new("mock"))
-    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    .with_tools(dir.path(), Policy::Full);
     let (stop, stop_rx) = tokio::sync::watch::channel(false);
     let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
 
@@ -401,7 +406,7 @@ async fn given_a_child_the_human_stopped_when_the_product_is_opened_again_then_s
         "mock",
     )
     .with_settings(Settings::new("mock"))
-    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    .with_tools(dir.path(), Policy::Full);
     let (_stop, stop_rx) = tokio::sync::watch::channel(false);
     let serving = tokio::spawn(async move { runner.serve(stop_rx).await });
     app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
