@@ -214,7 +214,7 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
     pearl::watch_queue(queue.clone(), store.clone());
     // The aside reads the log; it never appends, so a clone of the store is a
     // second reader rather than a second writer.
-    let mut aside = Runner::new(
+    let aside = Runner::new(
         queue.clone(),
         houses(&settings),
         store.clone(),
@@ -249,11 +249,36 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
             })
             .map_err(|e| e.to_string())
     };
-    let answer = move |question: &str| -> Result<String, String> {
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(aside.btw(question))
-        })
-        .map_err(|e| e.to_string())
+    // The aside waits off the loop. Called here, `btw` held every key and every
+    // frame behind one round trip, which is the freeze a side question is meant
+    // not to cause; called from a task, the loop keeps drawing the countdown and
+    // Esc keeps meaning something. The channel is the contract -- the asker
+    // hands back where the answer will land, and the loop polls it once a frame
+    // -- and the task's own handle is the rest of it: dropping the reply aborts
+    // the task, so Escape recalls the ask instead of only ending the wait.
+    //
+    // Shared rather than moved, because the runner is the same reader between
+    // questions; a lock is enough since the surface allows one aside at a time.
+    // An aborted task drops its guard where it stood, so the next question never
+    // waits on a lock held by a task that is gone.
+    let aside = std::sync::Arc::new(tokio::sync::Mutex::new(aside));
+    let answer = move |question: &str| -> Result<pearl_tui::Reply, String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let aside = aside.clone();
+        let question = question.to_string();
+        let task = tokio::spawn(async move {
+            let asked = {
+                let mut aside = aside.lock().await;
+                aside.btw(&question).await.map_err(|e| e.to_string())
+            };
+            // A closed receiver is Escape: nobody is waiting, and the answer is
+            // thrown away rather than shown against a question that is gone.
+            let _ = tx.send(asked.map(|(text, cost)| pearl_tui::Answered {
+                text,
+                cost: Some(cost),
+            }));
+        });
+        Ok(pearl_tui::Reply::new(rx, move || task.abort()))
     };
     let saved = settings.clone();
     let save = move || {
