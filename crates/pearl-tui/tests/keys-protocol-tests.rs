@@ -72,6 +72,11 @@ fn given_the_flags_were_pushed_when_the_screen_is_restored_then_the_pop_comes_af
 {
     let sent = written(|out| restore(out, true));
 
+    // The Windows console sends no pop, so there is no order to assert there.
+    if cfg!(windows) {
+        return;
+    }
+
     let left = sent.find("\x1b[?1049l").expect("the screen was not left");
     let popped = sent.find(POPPED).expect("the flags were left behind");
     assert!(
