@@ -718,7 +718,7 @@ fn given_empty_surface_when_a_capital_a_is_typed_then_a_topic_heads_the_list(mut
 }
 
 #[rstest]
-fn given_a_task_in_hand_and_a_topic_under_the_cursor_when_p_arrives_then_it_lands_beside_it(
+fn given_a_task_in_hand_and_a_topic_under_the_cursor_when_the_hand_is_placed_then_it_lands_beside_it(
     one_queued: App,
 ) {
     let mut surface = one_queued;
@@ -751,7 +751,7 @@ fn given_a_task_in_hand_and_a_topic_under_the_cursor_when_p_arrives_then_it_land
 }
 
 #[rstest]
-fn given_a_topic_entered_and_a_task_in_hand_when_p_arrives_then_it_goes_inside(
+fn given_a_topic_entered_and_a_task_in_hand_when_the_hand_is_placed_then_it_goes_inside(
     one_queued: App,
 ) {
     let mut surface = one_queued;
