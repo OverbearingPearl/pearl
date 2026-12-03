@@ -217,11 +217,71 @@ pub fn run(app: App) -> io::Result<()> {
     )
 }
 
+/// What came back from a side question: the words, and the bill.
+#[derive(Debug, Clone)]
+pub struct Answered {
+    /// The words the model answered with.
+    pub text: String,
+    /// What this one round was billed. Carried back because an aside is charged
+    /// like any other round and enters no record: the frame its answer lands on
+    /// is the only place that charge is ever visible.
+    pub cost: Option<pearl_core::Cost>,
+}
+
+/// A question that went out: the channel its answer will come back on, and the
+/// handle that takes the ask back.
+///
+/// The loop is handed this instead of a finished answer: a call that sits
+/// waiting for the model freezes every key, every frame and the aside's own
+/// countdown behind it, and an aside nobody can interrupt is indistinguishable
+/// from a hang. The wire is a plain channel because the loop polls it once a
+/// frame and never blocks on it.
+pub struct Reply {
+    /// Where the answer lands.
+    wire: std::sync::mpsc::Receiver<Result<Answered, String>>,
+    /// How to stop the ask. Boxed and never called by the surface, so that the
+    /// one act of giving up on a question -- dropping the reply, which is what
+    /// dismissing an aside already does -- is also the act that recalls it.
+    stop: Option<Box<dyn FnOnce() + Send + 'static>>,
+}
+
+impl Reply {
+    /// A reply that will land on `wire`, and that `stop` takes back.
+    pub fn new(
+        wire: std::sync::mpsc::Receiver<Result<Answered, String>>,
+        stop: impl FnOnce() + Send + 'static,
+    ) -> Self {
+        Self {
+            wire,
+            stop: Some(Box::new(stop)),
+        }
+    }
+
+    /// The answer, if it has landed. Never blocks: the loop asks once a frame.
+    pub fn try_recv(&self) -> Result<Result<Answered, String>, std::sync::mpsc::TryRecvError> {
+        self.wire.try_recv()
+    }
+}
+
+impl Drop for Reply {
+    /// Dropped is dismissed. Escape stops holding the reply, and this is what
+    /// turns that into a request the task stops making. Aborting a task that has
+    /// already answered does nothing, so the landing path is unchanged by it.
+    fn drop(&mut self) {
+        // Taken out of the `Option` first so the boxed callable is owned here
+        // and can be consumed: a `dyn FnOnce` cannot be called through a
+        // reference, because calling it by value is the whole of what it is.
+        if let Some(stop) = self.stop.take() {
+            stop();
+        }
+    }
+}
+
 /// Run the live surface with an answerer for side questions. When an aside is
 /// asking, the loop hands its question to `answer` and settles the aside with
 /// the result. The answerer is the caller's bridge to the model; the surface
 /// itself stays pure.
-pub fn run_with(app: App, answer: impl FnMut(&str) -> Result<String, String>) -> io::Result<()> {
+pub fn run_with(app: App, answer: impl FnMut(&str) -> Result<Reply, String>) -> io::Result<()> {
     run_with_hooks(app, answer, |_| Err(String::from("no workspace attached")))
 }
 
@@ -230,7 +290,7 @@ pub fn run_with(app: App, answer: impl FnMut(&str) -> Result<String, String>) ->
 /// model and the workspace, acts and reports back what happened.
 pub fn run_with_hooks(
     app: App,
-    answer: impl FnMut(&str) -> Result<String, String>,
+    answer: impl FnMut(&str) -> Result<Reply, String>,
     undo: impl FnMut(TaskId) -> Result<String, String>,
 ) -> io::Result<()> {
     run_with_save(app, answer, undo, || {
@@ -242,7 +302,7 @@ pub fn run_with_hooks(
 /// questions, an undo for the last write, and a save for the knobs.
 pub fn run_with_save(
     mut app: App,
-    mut answer: impl FnMut(&str) -> Result<String, String>,
+    mut answer: impl FnMut(&str) -> Result<Reply, String>,
     mut undo: impl FnMut(TaskId) -> Result<String, String>,
     mut save: impl FnMut() -> Result<String, String>,
 ) -> io::Result<()> {
@@ -255,7 +315,7 @@ pub fn run_with_save(
 /// side questions, an undo, a save, and the ledger of what a task touched.
 pub fn run_with_files(
     app: &mut App,
-    mut answer: impl FnMut(&str) -> Result<String, String>,
+    mut answer: impl FnMut(&str) -> Result<Reply, String>,
     mut undo: impl FnMut(TaskId) -> Result<String, String>,
     mut save: impl FnMut() -> Result<String, String>,
     mut files: impl FnMut(&str) -> Result<String, String>,
@@ -276,7 +336,7 @@ pub fn run_with_files(
 /// holds the app after the loop has finished.
 pub fn run_with_usage(
     app: &mut App,
-    mut answer: impl FnMut(&str) -> Result<String, String>,
+    mut answer: impl FnMut(&str) -> Result<Reply, String>,
     mut undo: impl FnMut(TaskId) -> Result<String, String>,
     mut save: impl FnMut() -> Result<String, String>,
     mut files: impl FnMut(&str) -> Result<String, String>,
@@ -966,12 +1026,16 @@ fn event_loop(
     terminal: &mut Terminal<CrosstermBackend<Stdout>>,
     app: &mut App,
     log: &mut Option<std::fs::File>,
-    answer: &mut impl FnMut(&str) -> Result<String, String>,
+    answer: &mut impl FnMut(&str) -> Result<Reply, String>,
     undo: &mut impl FnMut(TaskId) -> Result<String, String>,
     save: &mut impl FnMut() -> Result<String, String>,
     files: &mut impl FnMut(&str) -> Result<String, String>,
 ) -> io::Result<()> {
     let mut last_git = std::time::Instant::now() - Duration::from_secs(3);
+    // The one question that is out, and the channel its answer will land on.
+    // The app owns what the human sees; this loop owns the wire, so a dismissed
+    // aside takes its pending reply with it.
+    let mut sent: Option<(String, Reply)> = None;
     while !app.quit {
         // The kernel's own figure, refreshed each frame: an estimate on a
         // status line invites trust in a number nobody measured.
@@ -1051,19 +1115,73 @@ fn event_loop(
             app.read = true;
             app.read_at = 0;
         }
-        // Settle an asking aside through the answerer; the surface shows it.
-        if let Some(aside) = &mut app.aside
-            && aside.state == pearl_core::AsideState::Asking {
-                let question = aside.question.clone();
-                match answer(&question) {
-                    Ok(text) => {
-                        let _ = aside.answer(text);
+        // A reply nobody is waiting on is dropped: Esc lets the question go,
+        // and an answer that arrives afterwards is for a question the surface
+        // has stopped showing. Dropping it is also what recalls the ask -- the
+        // reply's own Drop aborts the task -- so Escape ends the round trip
+        // rather than only ending the wait for it. What has already been
+        // billed by the endpoint stays billed; what it saves is the rest of
+        // the wait and the answer nobody will read.
+        if let Some((sent_question, _)) = &sent {
+            let still = app
+                .aside
+                .as_ref()
+                .is_some_and(|aside| aside.is_asking() && aside.question == *sent_question);
+            if !still {
+                sent = None;
+            }
+        }
+        // Hand the question out once, through the caller who owns the model.
+        // The frame above has already drawn `asking`, so the wait is visible
+        // from its first second instead of only from the answer's arrival.
+        if sent.is_none()
+            && let Some(question) = app
+                .aside
+                .as_ref()
+                .filter(|aside| aside.is_asking())
+                .map(|aside| aside.question.clone())
+        {
+            match answer(&question) {
+                Ok(reply) => sent = Some((question, reply)),
+                Err(why) => {
+                    if let Some(aside) = &mut app.aside {
+                        let _ = aside.fail(why);
+                    }
+                }
+            }
+        }
+        // And settle it the frame it lands. A frame that finds nothing has
+        // spent nothing but the check.
+        if let Some((question, reply)) = sent.take() {
+            let landed = match reply.try_recv() {
+                Ok(outcome) => Some(outcome),
+                // Still out: put it back and look again next frame.
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    sent = Some((question, reply));
+                    None
+                }
+                // The task that held the sending end went away without a word.
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Some(Err(String::from("the answerer went away")))
+                }
+            };
+            if let Some(outcome) = landed
+                && let Some(aside) = &mut app.aside
+                && aside.is_asking()
+            {
+                match outcome {
+                    Ok(answered) => {
+                        let _ = aside.answer(answered.text);
+                        // The bill rides with the words: this frame is the one
+                        // time a charge that entered no record is shown.
+                        aside.cost = answered.cost;
                     }
                     Err(why) => {
                         let _ = aside.fail(why);
                     }
                 }
             }
+        }
     }
     Ok(())
 }

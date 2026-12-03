@@ -24,6 +24,21 @@ fn given_an_answered_aside_when_answered_again_then_rejected() {
 }
 
 #[rstest]
+fn given_a_fresh_aside_then_it_is_asking_and_the_wait_can_be_counted() {
+    let aside = Aside::new("q");
+    assert!(aside.is_asking());
+    let elapsed = aside.elapsed().expect("a fresh aside keeps its moment");
+    assert!(elapsed.as_secs_f64() >= 0.0);
+}
+
+#[rstest]
+fn given_an_answered_aside_then_the_wait_is_over() {
+    let mut aside = Aside::new("q");
+    aside.answer("a").unwrap();
+    assert!(!aside.is_asking());
+}
+
+#[rstest]
 fn given_a_fresh_aside_when_failed_then_settled_with_the_reason() {
     let mut aside = Aside::new("q");
     aside.fail("provider unreachable").unwrap();

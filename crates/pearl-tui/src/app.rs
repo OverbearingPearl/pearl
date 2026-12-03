@@ -1753,10 +1753,20 @@ impl App {
             }
             KeyCode::Char('y') => self.yank_document("copy"),
             KeyCode::Esc => {
-                // A draft that lost the caret is still the human's words, so
-                // Escape is how they are let go; nothing else on the surface
-                // throws them away.
-                if matches!(self.mode, Mode::Input(_)) {
+                // A question still out is a wait, and a wait is the one thing
+                // here the human can end without losing anything: nothing was
+                // queued, so nothing is thrown away. It comes before the
+                // draft's meaning, but not while words are being typed, where
+                // Escape is already the key that lets a sentence go.
+                if matches!(self.mode, Mode::Normal)
+                    && self.aside.as_ref().is_some_and(|a| a.is_asking())
+                {
+                    self.aside = None;
+                    self.notice = Some(String::from("not waiting any more"));
+                } else if matches!(self.mode, Mode::Input(_)) {
+                    // A draft that lost the caret is still the human's words,
+                    // so Escape is how they are let go; nothing else on the
+                    // surface throws them away.
                     self.mode = Mode::Normal;
                     self.aside = None;
                     self.notice = Some(String::from("the draft was dropped"));
@@ -2939,7 +2949,17 @@ impl App {
                 }
             }
             InputKind::Aside => {
-                self.aside = Some(Aside::new(text));
+                // One aside at a time. A second slot for a question still out
+                // would be a queue in disguise, and the aside is the one move
+                // on this surface that promises it is never a queue.
+                if self.aside.as_ref().is_some_and(|a| a.is_asking()) {
+                    self.notice = Some(String::from(
+                        "still waiting on the last one -- Esc drops it",
+                    ));
+                    self.keep_draft(InputKind::Aside, text);
+                } else {
+                    self.aside = Some(Aside::new(text));
+                }
             }
             InputKind::Config => match self.settings.apply(&text) {
                 Ok(said) => self.notice = Some(said),
@@ -3744,12 +3764,30 @@ impl App {
             // no queue entry, no report and no keys, so there is nothing the
             // keys could take. The words are the whole of what can be shown;
             // the block would be a fence the human reads and cannot press.
-            Some(text) => format!(
-                "btw: {} -- {}",
-                aside.question,
-                pearl_core::next::split(text).0
-            ),
-            None => format!("btw: {} (asking...)", aside.question),
+            // The bill is the aside's only ledger entry: it entered no log, so
+            // the line that shows the answer is the one place the money can be
+            // read as money. Without it the total holds a charge with no story.
+            Some(text) => match &aside.cost {
+                Some(cost) => format!(
+                    "btw: {} -- {} {}",
+                    aside.question,
+                    pearl_core::next::split(text).0,
+                    cost.describe()
+                ),
+                None => format!(
+                    "btw: {} -- {}",
+                    aside.question,
+                    pearl_core::next::split(text).0
+                ),
+            },
+            // The count is the proof the surface is still turning: a line
+            // that only says `asking` looks the same as one that froze.
+            None => match aside.elapsed() {
+                Some(elapsed) => {
+                    format!("btw: {} (asking...) {}s", aside.question, elapsed.as_secs())
+                }
+                None => format!("btw: {} (asking...)", aside.question),
+            },
         })
     }
 

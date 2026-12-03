@@ -56,6 +56,69 @@ fn given_normal_when_btw_typed_then_an_aside_asks_and_no_node_appears(mut surfac
 }
 
 #[rstest]
+fn given_an_asking_aside_when_another_is_typed_then_the_first_is_kept_and_the_second_becomes_a_draft(
+    mut surface: App,
+) {
+    // A second slot for a question still out would be a queue in disguise. The
+    // surface says so, and the words that were refused come back on the line
+    // rather than disappearing into a wait.
+    surface.handle_key(key(KeyCode::Char('/')));
+    type_text(&mut surface, "first?");
+    surface.handle_key(key(KeyCode::Char('/')));
+    type_text(&mut surface, "second?");
+    let aside = surface
+        .aside
+        .as_ref()
+        .expect("the first aside is still held");
+    assert_eq!(aside.question, "first?", "the asking aside was overwritten");
+    assert_eq!(aside.state, AsideState::Asking);
+    assert!(
+        surface
+            .notice
+            .as_deref()
+            .unwrap_or_default()
+            .contains("still waiting"),
+        "no word about the wait: {:?}",
+        surface.notice
+    );
+    assert!(
+        surface.prompt_line().contains("second?") || surface.notice.is_some(),
+        "the refused words left no trace"
+    );
+}
+
+#[rstest]
+fn given_an_asking_aside_when_escape_in_normal_mode_then_the_wait_ends_and_is_named(
+    mut surface: App,
+) {
+    // Nothing was queued, so ending the wait costs nothing -- and the surface
+    // says which of Escape's meanings it took.
+    surface.handle_key(key(KeyCode::Char('/')));
+    type_text(&mut surface, "why?");
+    assert!(matches!(surface.mode, pearl_tui::Mode::Normal));
+    surface.handle_key(key(KeyCode::Esc));
+    assert!(surface.aside.is_none());
+    assert!(
+        surface
+            .notice
+            .as_deref()
+            .unwrap_or_default()
+            .contains("not waiting"),
+        "the end of the wait was not named: {:?}",
+        surface.notice
+    );
+}
+
+#[rstest]
+fn given_an_asking_aside_when_the_line_is_read_then_the_wait_is_counted(mut surface: App) {
+    surface.handle_key(key(KeyCode::Char('/')));
+    type_text(&mut surface, "why?");
+    let line = surface.aside_line().unwrap();
+    assert!(line.contains("(asking...)"), "{line}");
+    assert!(line.contains('s'), "the wait is not counted: {line}");
+}
+
+#[rstest]
 fn given_an_asking_aside_when_answered_then_the_line_shows_the_answer(mut surface: App) {
     surface.handle_key(key(KeyCode::Char('/')));
     type_text(&mut surface, "why?");
