@@ -1217,6 +1217,47 @@ fn given_emacs_keys_when_the_read_screen_is_open_then_its_own_keys_scroll_it() {
     );
 }
 
+/// Under vim `f` is the queue's page key. The files key needs a spelling the
+/// hand can actually press, and the key the hand presses is the key the row
+/// and the help have to name.
+#[rstest]
+fn given_vim_keys_when_capital_f_is_pressed_then_the_loop_is_asked_for_the_files() {
+    let mut app = app_with(1, Keys::Vim);
+    let id = app.queue.view()[0].id;
+
+    app.handle_key(key(KeyCode::Char('F')));
+
+    assert_eq!(app.files_requested, Some(id), "F did not ask for the files");
+}
+
+#[rstest]
+fn given_vim_keys_when_the_help_is_read_then_files_names_capital_f() {
+    let mut app = app_with(1, Keys::Vim);
+    app.handle_key(key(KeyCode::Char('?')));
+
+    let drawn = screen(&app, 100, 60);
+    assert!(
+        drawn.lines().any(|line| line.trim_start().starts_with("F ")),
+        "the vim help did not name F:\n{drawn}"
+    );
+    assert!(
+        !drawn.lines().any(|line| line.trim_start().starts_with("f ")),
+        "the vim help still offers the page key for files:\n{drawn}"
+    );
+}
+
+#[rstest]
+fn given_vim_keys_when_the_queue_is_drawn_then_the_row_names_capital_f() {
+    let app = app_with(1, Keys::Vim);
+
+    let drawn = screen(&app, 120, 20);
+    assert!(drawn.contains("F files"), "the vim row did not name F:\n{drawn}");
+    assert!(
+        !drawn.lines().any(|line| line.trim_start().starts_with("f files")),
+        "the vim row still offers the page key for files:\n{drawn}"
+    );
+}
+
 /// A files screen is a read screen with different words. Once it is closed the
 /// next `v` owes the human the task's request, not the last file list they
 /// happened to ask for: `read_text` is the words, `read` is only the door.

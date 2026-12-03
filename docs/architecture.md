@@ -254,7 +254,9 @@ style's motions live on the windows themselves), **work** (i first, t take,
 r rewrite, s steer, n nest, ␠ pause, R retry, ! start here, c cancel, and the two readings
 the same key takes elsewhere -- `c dissolve` and `c drop`), **record** (f files,
 y copy, z undo), **ask** (/ btw, T reason), **set** (m/M model, e/E effort, w/W
-window, `\\` keyboard, S save, `:`, q quit). `key_groups()` and
+window, `\\` keyboard, S save, `:`, q quit). The table names the plain key;
+`styled_key()` gives vim its own spelling where a bare letter is already a
+motion, so files is `F` there and `f|b` still page. `key_groups()` and
 `help_groups()` both read it, so the bottom row and `?` are one order and one
 membership: a key named in one and missing from the other was a bug the two
 tables made possible. A row may be help-only --

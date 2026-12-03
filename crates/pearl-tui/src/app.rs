@@ -201,7 +201,7 @@ pub fn offered_keys(style: Keys, capable: bool) -> Vec<(&'static str, String)> {
         // Through `counted`, because a verb's row is written for a hand too:
         // `Alt+1|2|3` is the screen's way of saying the three keys the log
         // counts as `M-1`, `M-2`, `M-3`, and `--usage` reads the log.
-        for name in counted(verb.keys) {
+        for name in counted(styled_key(verb, style)) {
             offered.push((group, name));
         }
     }
@@ -231,10 +231,22 @@ pub fn offered_keys(style: Keys, capable: bool) -> Vec<(&'static str, String)> {
 /// and says `Alt`. It is one code either way, so this is only which letters the
 /// screen uses -- and the row must use the same ones the report does, or the
 /// help would teach a key the pane beside it spells differently.
+/// The key a style actually gives this verb. Vim keeps bare `f` and `b` for
+/// paging the queue, so files is reached with `F`. Every place that prints a
+/// key has to print this one: a legend that still said `f` would teach a hand
+/// to page the list when it asked for the files.
+fn styled_key(verb: &Verb, style: Keys) -> &'static str {
+    match (verb.keys, style) {
+        ("f", Keys::Vim) => "F",
+        _ => verb.keys,
+    }
+}
+
 fn verb_keys(verb: &Verb, style: Keys) -> String {
-    match (style, verb.keys.starts_with("Alt+")) {
-        (Keys::Plain, _) | (_, false) => String::from(verb.keys),
-        (_, true) => counted(verb.keys).join("|"),
+    let keys = styled_key(verb, style);
+    match (style, keys.starts_with("Alt+")) {
+        (Keys::Plain, _) | (_, false) => String::from(keys),
+        (_, true) => counted(keys).join("|"),
     }
 }
 
@@ -1895,7 +1907,10 @@ impl App {
             }
             // The row cuts a long request where the glass ends; the whole of
             // it is one key away rather than nowhere.
-            KeyCode::Char('f') => {
+            // Vim's `f` pages the queue, so the same verb is also reachable
+            // with `F` there. The help and the row name whichever key the
+            // style can actually press.
+            KeyCode::Char('f') | KeyCode::Char('F') => {
                 if let Some(id) = self.target("files") {
                     self.files_requested = Some(id);
                 }
@@ -3230,12 +3245,20 @@ impl App {
     fn row_label(&self, verb: &Verb) -> Option<String> {
         use pearl_core::{NodeState, Verb as Act};
         let Some(row) = verb.row else { return None };
+        let key = styled_key(verb, self.settings.keys());
+        let spell = |said: &str| -> String {
+            if key == verb.keys {
+                String::from(said)
+            } else {
+                said.replacen(verb.keys, key, 1)
+            }
+        };
         let Some(id) = self.focused() else {
             // Nothing is focused, so the row shows the shape a queued task
             // offers: the keys a list with work in it answers to.
             return match verb.keys {
                 "R" => None,
-                _ => Some(String::from(row)),
+                _ => Some(spell(row)),
             };
         };
         let found = self.queue.get(id);
@@ -3268,7 +3291,7 @@ impl App {
             "!" => self.queue.can(id, Act::Start).then_some(row),
             _ => Some(row),
         };
-        label.map(String::from)
+        label.map(spell)
     }
 
     pub fn key_groups(&self) -> Vec<(&'static str, Vec<String>)> {
