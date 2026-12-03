@@ -222,6 +222,52 @@ fn names_a_write(command: &str) -> bool {
     false
 }
 
+/// The line a row is given when it reads a range of a workspace file with
+/// `sed -n 'A,Bp'` instead of `read`. The read tool takes `offset` and `limit`,
+/// so the range is one call; the shell command pays a workspace baseline and
+/// names no file to the loop's cache. A stream through sed is not this: read
+/// cannot reach a pipe, so the loop says nothing about what it cannot offer.
+fn sed_range_nudge(command: &str) -> Option<String> {
+    let mut parts = command.trim().splitn(2, char::is_whitespace);
+    if parts.next() != Some("sed") {
+        return None;
+    }
+    let rest = parts.next()?;
+    if !rest.starts_with("-n") {
+        return None;
+    }
+    let after_flag = rest[2..].trim_start();
+    // The expression must be a single `A,Bp` range. A pipe here means the
+    // input is a stream, not a file the read tool can open.
+    if after_flag.contains('|') {
+        return None;
+    }
+    let (expr, path) = match after_flag.strip_prefix('\'') {
+        Some(quoted) => {
+            let (inside, tail) = quoted.split_once('\'')?;
+            (inside.trim(), tail.trim())
+        }
+        None => {
+            let (inside, tail) = after_flag.split_once(char::is_whitespace)?;
+            (inside.trim(), tail.trim())
+        }
+    };
+    if path.is_empty() || path.starts_with('|') || path.contains('|') {
+        return None;
+    }
+    let range = expr.strip_suffix('p')?.split_once(',')?;
+    let start: usize = range.0.parse().ok()?;
+    let end: usize = range.1.parse().ok()?;
+    if start == 0 || end < start {
+        return None;
+    }
+    Some(format!(
+        "read this with the read tool: offset {start}, limit {} -- it names the file and skips \
+         the baseline every shell command pays",
+        end - start + 1
+    ))
+}
+
 /// How a child's run ended.
 enum Ending {
     Answered(String),
@@ -1554,6 +1600,15 @@ impl<P: Provider + Sync> Runner<P> {
                                      asked for one call; the calls you already know you \
                                      need belong in one message]"
                                 ));
+                            }
+                            if call.function.name == "bash" {
+                                if let Ok(args) = serde_json::from_str::<Value>(&call.function.arguments) {
+                                    if let Some(command) = args.get("command").and_then(Value::as_str) {
+                                        if let Some(nudge) = sed_range_nudge(command) {
+                                            said.push_str(&format!("\n[the loop: {nudge}]"));
+                                        }
+                                    }
+                                }
                             }
                             said.push_str(&format!("\n[round {rounds}]"));
                             messages.push(ChatMessage::tool_result(call.id.clone(), said));
