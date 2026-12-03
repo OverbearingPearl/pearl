@@ -47,6 +47,16 @@ tree (ADR 17).
 One task in the queue, with a state, a steering log, an optional frame, an
 optional question, and children. A parent finishes only when its children settle.
 
+### Handover
+
+The one line a node carries for whoever takes the row after it: what it
+established, and what the next row must not do over again. Written by a row
+that settles and read before a queued row is priced (`leave(id, handover)`,
+`handover_of`, `handovers`); it lives on the node rather than in an entry, so
+what a row hands on is one line and not a second conversation. It is why a
+row that reads `drunk` can open its named move as an ordinary row instead of
+restarting from nothing (ADR 67).
+
 ### Steering
 
 An annotation on a queued or running node, drained at the round boundary. The
@@ -118,13 +128,12 @@ running restores the frame. One key toggles between them, because which of the
 two a press means is the node's state, not the human's to remember. Preempt is
 hold plus an urgent node pushed ahead.
 
-### Start from here
-
-The human's answer to a held list: `!` on the focused row lets that row and the
-ones after it on the row go, opens the place it sits in, and leaves earlier rows
-held. It starts no round itself; it only says which rows the runner may pick up.
-A paused row returns to line with its frame, and a row left waiting on a question
-from a process that ended returns with the answer still on it.
+The other half is the human's answer to a held list, `!`: on the focused row
+it lets that row and the ones after it go, opens the place it sits in, and
+leaves earlier rows held. It starts no round itself; it only says which rows
+the runner may pick up. A paused row returns to line with its frame, and
+a row left waiting on a question from a process that ended returns with
+the answer still on it.
 
 ### Preempt
 
@@ -156,6 +165,41 @@ is still whole in the window. It travels on the wire only -- the log keeps the
 answer as the tool gave it, so a replay does not inherit the loop's voice
 (ADR 58).
 
+### Sober
+
+How a row reads from outside, in one word and the fact that earned it
+(`facts::sober`). `tipsy` after four rounds in a row that changed nothing in
+the tree, or -- from the fifth round on -- when under a quarter of the row's
+own bill is new, the rest being the same conversation sent again. `drunk`
+after eight such rounds: the tools are withheld for that round, so the round
+it answers in is the round it stops in, and the move it named opens as the row
+after it, queued (ADR 67). The word is the loop's own -- kept in `facts.rs`
+and spoken to the model, never printed on the surface: the human sees the same
+fact as rounds that changed nothing, in the tree.
+
+Observations and never controls: nothing is stopped by the word and the effort
+sent to the endpoint does not change, because a row that reads `drunk` is
+still the one that knows what it was asked. The thresholds are magic numbers
+kept in this one place so the next person can argue with them instead of
+hunting them across the loop.
+
+### Carry
+
+What a request hands the model, and the page it writes back.
+
+The first is the `carried` figure on the room line: every message `replay`
+builds, measured. So a round's line -- `[the room: 16% of the point, 24.3k of
+150.0k]` -- is the same number the meter was charged for, not a second
+estimate.
+
+The second is the carry block: the words a row owes when the window is nearly
+full -- what this row has established, what it tried and what it learned,
+closed by a line that starts `still owed:` naming what any row on this line
+promised and has not done, or `still owed: none`. The block is the content,
+the fold is the entry that records it, and the page is what the block becomes
+(ADR 68). An entry is carried only when it is a message (ADR 36), which is
+why a snapshot and a bill never reach the wire while a page does.
+
 ### Fold
 
 The act, the entry and the only word for a shorter context: the rest of the
@@ -182,10 +226,27 @@ characters one for one — a character count divided by four underestimates them
 by up to four times — and divides the rest by four, then scales by the ratio it
 observed between its estimate and the billed `prompt_tokens`.
 
+### Room line
+
+The first line of every round after the first: `[the room: 16% of the point,
+24.3k of 150.0k]`, the share against the point and the numbers behind it.
+The point is the human's trigger and the tip is four fifths of it
+(`TIP = 0.8`); the rest of the room is what a round of tool output needs.
+Above the tip the line grows into the instruction to fold now, so the model
+sees the wall before it is against it rather than after.
+
 ### Single-focus
 
 The view discipline: one cursor for attention, many badges for awareness. The
 human tends one focus while execution runs in parallel (ADR 11).
+
+### Badge
+
+Awareness without attention: the state of a row the cursor is not on, drawn as a
+mark rather than a line. It is the other half of single-focus -- the focus is
+where the keys go, a badge is everything the human must be able to see without
+moving the cursor there. A settled task's badge says it settled; the report says
+what came of it.
 
 ### Subagent
 
@@ -204,12 +265,6 @@ changed land in the trunk as one op, and a file the trunk changed meanwhile
 refuses the landing rather than being overwritten (ADR 15, ADR 48, ADR 49). The
 image the landing is a diff against is written beside the child's log, so the
 copy can be landed after the launch that made it is gone (ADR 61).
-
-### Flow void
-
-The idle waiting during agent generation that breaks the human's flow. The
-editable queue is the answer: a continuous single-thread role while the agent
-works.
 
 ### ADE
 
@@ -235,6 +290,7 @@ children without root. The Linux sandbox.
 ### Seatbelt
 
 The macOS sandbox, driven by `sandbox-exec` with a profile. The macOS sandbox.
+
 ### Baseline
 
 A before-image of every work file in the workspace, captured before a shell
@@ -264,13 +320,6 @@ A search shows at most 200 hits and 32 KiB and counts the rest; no hits at all
 says how many files were searched, so an empty answer cannot be mistaken for a
 tool that did not work.
 
-### Before-image store
-
-The directory in the system's temporary space where a run's captured bytes
-wait, named by what they are. Opened on the first capture, shared by every op,
-removed when the run ends. A blob the system cleaned away makes that op's
-revert refuse with words rather than restore half a tree (ADR 32).
-
 ### Mark
 
 What a file looked like when the last capture read it: its modification time,
@@ -280,16 +329,27 @@ is asked in -- a filesystem that stamps whole seconds cannot tell two writes in
 one second apart, and an undo built on that mark would restore the wrong bytes
 in silence (ADR 35).
 
-### Copy
+### Yank
 
 `y`, handing the focused task to the terminal as an OSC 52 clipboard write: its
 words, its notices and its answer, without the bills the report adds. A
 terminal that refuses gets the text in a file whose path the notice names.
 
+Unrelated to a workspace copy: one hands text to another program, the
+other gives a child a tree of its own.
+
 ### Op id
 
 The number a shell op reports, naming its baseline. `revert_bash(op)` restores
 that op's before-image; each op's baseline is independent of every other's.
+
+### Lane
+
+A line of work that runs in a copy of its own: a child under a subagent, or a
+branch. The trunk is the tree the human's directory is. A lane's files reach
+it only by landing, and only when the landing is one revertible op, so a
+lane's work never arrives as a pile of edits nobody can undo together (ADR
+48).
 
 ### Landing
 
@@ -341,6 +401,15 @@ One model call and the tools it asked for. A row may spend 64 of them without an
 answer; then it stops where it stands, says how many it spent and that `␣` gives
 it another 64. The count is the loop's bound on a model that keeps asking, and
 it is the human's to pass rather than a wall.
+
+### Plan
+
+What a row says it will spend before it spends it: `rounds`, `tokens` and
+`minutes`, the three numbers a request's fenced `plan` block names. It is
+checked and not obeyed -- every round after it reads how far the row has run
+against the numbers it named, and the ledger prints both halves as `~3r/44.0k
+-> 6r/104.8k` for the rows on this tree. A plan that runs out means the next
+message is the change or the reason there is none.
 
 ### Cost
 
@@ -398,14 +467,6 @@ variable or an authinfo line naming the endpoint's machine -- `~/.authinfo`, or
 
 The motion style — plain, vim or emacs — cycled with `K` and saved with the
 other defaults. Actions keep their letters in every style.
-
-### Cache hit rate
-
-The share of the log's prompt tokens the provider served from its cache,
-accumulated over requests rather than read from the last one. A cached token
-costs a tenth of an uncached one on DeepSeek. The status row does not print it
-as a rate: the money's `↑6.8k+77.8k` is the same fact in the two numbers the
-bill was made of.
 
 ### Gauge
 
