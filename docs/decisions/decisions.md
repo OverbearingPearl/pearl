@@ -67,4 +67,5 @@
 | 0068 | [Why the row writes the page that replaces it](0068-why-the-row-writes-the-page-that-replaces-it.md) |  |
 | 0069 | [Why a topic's row wears no style of its own](0069-why-a-topic-s-row-wears-no-style-of-its-own.md) |  |
 | 0070 | [Why the level is said as well as read](0070-why-the-level-is-said-as-well-as-read.md) |  |
+| 0071 | [Why the key that moves a row also stops it](0071-why-the-key-that-moves-a-row-also-stops-it.md) |  |
 

@@ -333,6 +333,35 @@ fn given_a_finished_row_in_the_hand_and_a_stopped_topic_when_it_is_put_there_the
     assert_eq!(app.queue.get(row).unwrap().parent, Some(topic));
 }
 
+#[rstest]
+fn given_a_stopped_row_put_into_a_stopped_topic_when_it_lands_then_the_line_does_not_promise_a_run() {
+    // The topic reopens, but nothing under it will run: a stopped row is a row
+    // waiting for a hand, and a line that said "runs again" would be a screen
+    // promising work the queue has been told not to do.
+    let queue = Queue::new();
+    let (topic, _) = queue.topic("parser").unwrap();
+    queue.start(topic).unwrap();
+    queue.complete(topic, "the parser is done").unwrap();
+    let (row, _) = queue.append("the lexer");
+    queue.hold(row, "").unwrap();
+    let mut app = App::new(queue);
+    app.queue.focus_on(row).unwrap();
+    app.handle_key(key(KeyCode::Char('t')));
+    app.queue.focus_on(topic).unwrap();
+
+    app.handle_key(key(KeyCode::Char('a')));
+
+    let said = app.notice.clone().unwrap_or_default();
+    assert!(
+        !said.contains("runs again"),
+        "the line promised a run the queue will not make: {said:?}"
+    );
+    assert!(
+        said.contains("stopped") && said.contains("runs it"),
+        "the line did not say the row is waiting for a hand: {said:?}"
+    );
+}
+
 fn legend(app: &App) -> String {
     app.key_groups()
         .into_iter()

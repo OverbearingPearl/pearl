@@ -383,8 +383,8 @@ const VERBS: &[Verb] = &[
         keys: "t",
         row: Some("t take"),
         tail: false,
-        en: "pick a task up without running it, so you can put it back somewhere else; r retypes it while it is in your hand, and ␛ gives it back where it was",
-        zh: "把任务取到手上但不执行，之后放回队列的另一个位置；拿在手上时按 ⏎ 可以改写它，按 ␛ 丢掉它",
+        en: "pick a row up so you can put it back somewhere else: taking a running one stops it where it was, and ␠ lets it go on once it is down; r retypes it in your hand, and ␛ gives it back where it was",
+        zh: "把一行取到手上，好放回别的层级：取一行正在跑的会先停在原处，放下后按 ␠ 接着跑；拿在手上时按 r 改写它，按 ␛ 原样放回",
     },
     Verb {
         group: "work",
@@ -2056,9 +2056,22 @@ impl App {
                     return;
                 }
                 if let Some(id) = self.target("take") {
+                    // Read before the lift: taking work in flight stops it, and
+                    // the line has to say so -- the row is now a row that will
+                    // not run until the human says it may.
+                    let moving = matches!(
+                        self.queue.get(id).map(|n| n.state),
+                        Some(NodeState::Running)
+                    );
                     let outcome = self.queue.take(id);
                     if let Some((lifted, _)) = self.did("take", outcome) {
                         self.hand = Some(lifted);
+                        if moving {
+                            self.notice = Some(format!(
+                                "stopped \"{}\" where it was; a places it, ␛ puts it back",
+                                self.title_of(id)
+                            ));
+                        }
                     }
                 }
             }
@@ -3243,8 +3256,14 @@ impl App {
         // Read before the move: a finished row put inside a topic that comes
         // back to life is a settled answer in a line that is starting again,
         // and the human is the one who can tell whether that is what they
-        // meant.
+        // meant. A stopped row is the other half of the same question: the
+        // topic opens, nothing in it runs, and the line must not promise a run
+        // it will not start.
         let settled = self.queue.get(id).is_some_and(|n| n.is_settled());
+        let stopped = self
+            .queue
+            .get(id)
+            .is_some_and(|n| n.state == NodeState::Paused || n.held);
         let outcome = self.queue.place_node(id, position);
         if self.did("place", outcome).is_none() {
             // A refused placement must not swallow the hand: the node stays
@@ -3255,7 +3274,10 @@ impl App {
             // back, and the key is off the rule on a narrow window -- so the
             // line that says where the row went is also the line that says
             // how to undo that, said once, where the act was.
-            let mut line = self.landed("placed", host, woke);
+            let mut line = self.landed("placed", host, if stopped { None } else { woke });
+            if stopped {
+                line.push_str("; the row is stopped, ␠ runs it");
+            }
             if settled && woke.is_some() {
                 line.push_str("; the row had already finished");
             }
@@ -4209,6 +4231,9 @@ fn reason(why: &QueueError) -> String {
         QueueError::SteeringNeedsTarget => String::from("steering needs a task to aim at"),
         QueueError::Empty => String::from("a task needs a word"),
         QueueError::NothingToPutBack => String::from("no row has been moved since the last one stayed"),
+        QueueError::WorkInFlight(_) => String::from(
+            "a part of it is still running; ␠ on that part stops it, and then this row can move",
+        ),
     }
 }
 

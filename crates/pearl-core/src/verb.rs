@@ -87,9 +87,12 @@ impl Verb {
         }
         match self {
             // A finished row can be moved and dropped: the list is the human's
-            // to rearrange, and a task that ran is still a row on it. Only a
-            // task in flight is untouchable, because something is using it.
-            Verb::Take => !matches!(state, Running | AwaitingInput),
+            // to rearrange, and a task that ran is still a row on it. Work in
+            // flight is lifted too, because taking it stops it first -- a row
+            // that has just been typed is running before the human can reach
+            // the key that pauses it. A question standing is the one state
+            // that is not lifted: the answer is what that row wants.
+            Verb::Take => !matches!(state, AwaitingInput),
             Verb::Steer => matches!(state, Queued | Running | Paused | AwaitingInput),
             Verb::Rewrite => matches!(state, Queued | Running | Paused | AwaitingInput),
             // A topic takes parts too: nesting under one is how a line of
@@ -118,7 +121,7 @@ impl Verb {
     /// queue's own error are then the same sentence about the same rule.
     pub fn expected(self) -> &'static str {
         match self {
-            Verb::Take => "a queued, paused or finished row",
+            Verb::Take => "a row that is not waiting on you",
             Verb::Steer => "a queued, running, paused or waiting row",
             Verb::Rewrite => "a queued, running, paused or waiting row",
             Verb::Nest => "a task that is not waiting on you",

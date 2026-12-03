@@ -49,6 +49,8 @@ pub enum QueueError {
     Empty,
     #[error("no row has been put down since the last one stayed")]
     NothingToPutBack,
+    #[error("task {0} has a part that is still running")]
+    WorkInFlight(TaskId),
 }
 
 type Result<T> = std::result::Result<T, QueueError>;
@@ -221,13 +223,14 @@ impl Queue {
         self.tree().place(request, position)
     }
 
-    /// Lift an unexecuted node off the queue, keeping the node whole.
+    /// Lift a node off the queue, keeping the node whole.
     ///
     /// The hand holds the node, not a request: a topic taken out of the list
     /// keeps its parts, and putting it back puts the whole line of work back.
-    /// Only a `Queued` node can be taken, and not while something inside it is
-    /// running -- work in flight is not moved. One that has started is steered
-    /// or held instead.
+    /// A row that is working is stopped where it was and lifted stopped, so a
+    /// lift is always a row nobody is working on (ADR 71). Refused for a row
+    /// waiting on an answer, and for one with a part still running: neither is
+    /// a row the human named.
     pub fn take(&self, id: TaskId) -> Result<(TaskId, Vec<Event>)> {
         self.tree().take(id)
     }
@@ -986,23 +989,39 @@ impl Tree {
 
     fn take(&mut self, id: TaskId) -> Result<(TaskId, Vec<Event>)> {
         // A finished row can be lifted: the list is the human's to rearrange,
-        // and a task that ran is still a row on it. Only work in flight is
-        // untouchable, because something is using it.
+        // and a task that ran is still a row on it. Work in flight is stopped
+        // rather than refused, because the row a human has just typed is
+        // running before they can reach `space`: a move that needs a second,
+        // hidden key first is a move nobody finds, and the row it refuses is
+        // the one they are looking at. A question standing is the one thing
+        // that is not lifted -- the answer is the key that row wants, and a
+        // lifted row would leave the loop waiting on nobody.
         let found = self.node(id)?.state;
-        if matches!(found, NodeState::Running | NodeState::AwaitingInput) {
+        if found == NodeState::AwaitingInput {
             return Err(Verb::Take.wrong_state(id, found));
         }
+        // The row itself is the one just handled: what is left is the work
+        // under it, and a row with something running inside it is a shape the
+        // runner is in the middle of answering.
         let flying = self
             .descendants(id)
             .into_iter()
+            .filter(|d| *d != id)
             .filter_map(|d| self.nodes.get(&d))
             .any(|d| matches!(d.state, NodeState::Running | NodeState::AwaitingInput));
         if flying {
-            return Err(QueueError::WrongState {
-                id,
-                found,
-                expected: "a topic with nothing in flight",
-            });
+            // The row itself can be lifted -- taking it stops it -- but a part
+            // is not the row the human pressed the key on, and stopping work
+            // they did not name is not what the key means.
+            return Err(QueueError::WorkInFlight(id));
+        }
+        let mut events = Vec::new();
+        if found == NodeState::Running {
+            // Stopped where it was, frame and all: the work it did is kept,
+            // and the row goes on from there when the human runs it again.
+            // The stop comes after every refusal, so a take that is refused
+            // leaves the queue exactly as it was.
+            events.extend(self.hold(id, "")?);
         }
         // The node stays in `nodes`, and keeps its parent: a lifted topic is
         // still the topic of its parts, and putting it back is hanging the
@@ -1041,7 +1060,7 @@ impl Tree {
         if self.focus == Some(id) {
             self.focus = next;
         }
-        Ok((id, vec![Event::Withdrawn { id }]))
+        Ok((id, events.into_iter().chain([Event::Withdrawn { id }]).collect()))
     }
 
     /// Take a node out of the order it sits in, leaving the node itself alone.

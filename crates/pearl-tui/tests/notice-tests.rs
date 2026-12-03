@@ -47,15 +47,23 @@ fn given_a_settled_task_when_pause_is_pressed_then_the_surface_says_why_not() {
 }
 
 #[rstest]
-fn given_a_running_task_when_take_is_pressed_then_the_surface_says_why_not() {
+fn given_a_running_task_when_take_is_pressed_then_the_row_is_stopped_and_the_line_says_so() {
+    // A row is running before the human can reach `space`, so the key that
+    // moves a row stops it: the alternative is a refusal on the row they are
+    // standing on, which sends them looking for a second key.
     let mut app = App::new(one(NodeState::Running));
     press(&mut app, 't');
+
+    assert!(
+        app.hand.is_some(),
+        "a running row could not be picked up: {:?}",
+        app.notice
+    );
     let notice = app.notice.clone().unwrap_or_default();
     assert!(
-        notice.contains("take"),
-        "take did nothing and said nothing: {notice:?}"
+        notice.contains("stopped") && notice.contains("where it was"),
+        "the row was stopped in silence: {notice:?}"
     );
-    assert!(app.hand.is_none());
 }
 
 #[rstest]
@@ -71,7 +79,7 @@ fn given_an_empty_queue_when_take_is_pressed_then_the_surface_says_there_is_noth
 
 #[rstest]
 fn given_a_finished_task_when_take_is_pressed_then_it_lifts_from_the_list() {
-    // A finished row can be moved: only work in flight is untouchable.
+    // A finished row can be moved: the list is the human's to rearrange.
     let mut app = App::new(one(NodeState::Done));
     press(&mut app, 't');
     assert!(
@@ -82,17 +90,21 @@ fn given_a_finished_task_when_take_is_pressed_then_it_lifts_from_the_list() {
 }
 
 #[rstest]
-fn given_a_running_task_when_take_is_pressed_then_the_surface_says_which_state_it_needed() {
-    let mut app = App::new(one(NodeState::Running));
+fn given_a_task_waiting_on_an_answer_when_take_is_pressed_then_the_key_names_the_state_it_needed() {
+    // A question standing is the one thing a lift cannot take: the answer is
+    // what that row wants, and a lifted row leaves the loop waiting on nobody.
+    let queue = Queue::new();
+    let (id, _) = queue.append("the task");
+    queue.start(id).unwrap();
+    queue.ask(id, "which one?").unwrap();
+    let mut app = App::new(queue);
     press(&mut app, 't');
+
+    assert!(app.hand.is_none(), "the waiting row was lifted anyway");
     let notice = app.notice.clone().unwrap_or_default();
     assert!(
-        notice.contains("take"),
-        "a running task swallowed the key: {notice:?}"
-    );
-    assert!(
-        notice.contains("finished"),
-        "the refusal does not name the state: {notice:?}"
+        notice.contains("take") && notice.contains("waiting"),
+        "the refusal does not say what the row needed: {notice:?}"
     );
 }
 

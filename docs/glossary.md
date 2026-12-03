@@ -80,7 +80,9 @@ rewrite changes a live task's objective without taking it out of the list.
 The lifted node: `t` takes a row off the list and keeps it whole, parts and all.
 `a` puts it back where the cursor is, `i` at the front, `r` renames it, and
 `␛` gives it back the place it came from -- a lift is a move half made, not a
-discard. A topic with something in flight cannot be lifted.
+discard. Taking a row that is working stops it first, where it was, so a lifted
+row is always one nobody is working on and `␠` is what lets it go on; a row with
+a part still running cannot be lifted.
 
 ### Topic
 

@@ -1018,7 +1018,10 @@ fn row_of(state: &str) -> String {
 #[rstest]
 #[case::queued("queued", &["t take", "r rewrite", "s steer", "␠ pause", "c cancel"], &["R retry", "c drop", "s answer"])]
 #[case::held("held", &["t take", "r rewrite", "s steer", "␠ run", "c cancel"], &["␠ pause"])]
-#[case::running("running", &["r rewrite", "s steer", "␠ pause", "c cancel"], &["t take", "R retry"])]
+// A running row offers `t take` because taking it stops it first: the row is
+// the human's to move, and a row they have just typed is running before they
+// can reach `space`.
+#[case::running("running", &["t take", "r rewrite", "s steer", "␠ pause", "c cancel"], &["R retry", "c drop"])]
 #[case::awaiting("awaiting", &["s answer", "r rewrite", "c cancel"], &["t take", "␠ pause", "R retry"])]
 #[case::paused("paused", &["t take", "r rewrite", "s steer", "␠ run", "c cancel"], &["␠ pause"])]
 #[case::done("done", &["t take", "R retry", "c drop"], &["r rewrite", "s steer", "␠ pause"])]

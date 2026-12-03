@@ -296,6 +296,9 @@ fn given_a_taken_topic_when_it_is_placed_at_the_end_then_the_whole_line_moves() 
 
 #[rstest]
 fn given_a_topic_with_a_part_running_when_take_arrives_then_it_is_refused() {
+    // A row can be lifted while it runs -- taking it stops it -- but a part is
+    // not the row the key was pressed on, so stopping it is not the queue's to
+    // decide.
     let q = Queue::new();
     let (topic, _) = q.topic("parser").unwrap();
     let (part, _) = q.add_child(topic, "lexer").unwrap();
@@ -304,8 +307,13 @@ fn given_a_topic_with_a_part_running_when_take_arrives_then_it_is_refused() {
     let refused = q.take(topic).unwrap_err();
 
     assert!(
-        format!("{refused}").contains("nothing in flight"),
+        matches!(refused, QueueError::WorkInFlight(id) if id == topic),
         "{refused}"
+    );
+    assert_eq!(
+        q.get(part).unwrap().state,
+        NodeState::Running,
+        "the refusal stopped a part anyway"
     );
 }
 
@@ -401,11 +409,29 @@ fn given_queue_when_placed_now_then_it_jumps_the_front(empty: Queue) {
 }
 
 #[rstest]
-fn given_running_task_when_taken_then_rejected(running: (Queue, pearl_core::TaskId)) {
+fn given_running_task_when_taken_then_it_is_stopped_where_it_was(running: (Queue, pearl_core::TaskId)) {
+    // The key that moves a row is the key that stops it. A human who has just
+    // typed the row is standing on it while it runs, and a refusal here sends
+    // them looking for a second key before the one they meant.
     let (q, id) = running;
-    let err = q.take(id).unwrap_err();
+    q.note(id, "reading the file").unwrap();
+
+    let (lifted, events) = q.take(id).unwrap();
+
+    assert_eq!(lifted, id);
+    let node = q.get(id).unwrap();
+    assert_eq!(node.state, NodeState::Paused, "the row kept running");
     assert!(
-        matches!(err, QueueError::WrongState { id: i, found: NodeState::Running, .. } if i == id)
+        node.frame.is_some(),
+        "the row was stopped without leaving where it was"
+    );
+    assert!(
+        !q.view().iter().any(|n| n.id == id),
+        "the lifted row is still on the list"
+    );
+    assert!(
+        events.iter().any(|e| matches!(e, Event::Withdrawn { id: i } if *i == id)),
+        "the lift said nothing: {events:?}"
     );
 }
 
