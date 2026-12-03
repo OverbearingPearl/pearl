@@ -1561,12 +1561,13 @@ budget affords, never inside one.
 
 Every op lands as it happens and is taken back by its own before-image, so no
 step waits for a confirmation. A second writer is not opened by isolation
-alone: a lane's work may land only when the landing is one revertible op -- the
-log records the base commit and the commits the lane brought, so one undo puts
-the trunk back -- and a conflict or a red test stops the landing and names the
-files instead of asking the human to judge a diff. Tests are the only automatic
-gate; the report is what the human reads (ADR 48). This is why `Runner::step`
-still takes one task at a time: a revertible landing does not exist yet.
+alone: a [lane](glossary.md#lane)'s work may land only when the landing is one
+revertible op -- the log records the base commit and the commits the lane
+brought, so one undo puts the [trunk](glossary.md#lane) back -- and a conflict
+or a red test stops the landing and names the files instead of asking the
+human to judge a diff. Tests are the only automatic gate; the report is what
+the human reads (ADR 48). This is why `Runner::step` still takes one task at a
+time: a revertible landing does not exist yet.
 
 ### An aside is not work
 

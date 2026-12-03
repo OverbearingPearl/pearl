@@ -353,9 +353,9 @@ lane's work never arrives as a pile of edits nobody can undo together (ADR
 
 ### Landing
 
-The one op by which a lane's work reaches the trunk: a merge recorded with its
-base commit and the commits it brought, so one undo puts the trunk back as a
-whole. Not an approval -- a gate the human cannot perform is a reading they
+The one op by which a [lane](#lane)'s work reaches the trunk: a merge recorded
+with its base commit and the commits it brought, so one undo puts the trunk
+back as a whole. Not an approval -- a gate the human cannot perform is a reading they
 will not do -- and a landing that cannot be undone as one op is refused
 (ADR 48).
 
