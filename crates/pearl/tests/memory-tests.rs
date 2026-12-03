@@ -112,7 +112,10 @@ async fn given_a_large_work_file_when_many_shell_ops_run_then_the_process_holds_
     // file. Nothing here is build output, so a baseline keeps every byte.
     fs::write(dir.path().join("big.bin"), vec![b'x'; 8 * MIB as usize]).unwrap();
     fs::write(dir.path().join("work.txt"), "original").unwrap();
-    let mut tools = ToolRegistry::new(dir.path(), Policy::WorkspaceWrite);
+    // This measures what the ledger holds, not what the sandbox allows. A
+    // host that refuses `sandbox_apply` fails every shell before the test can
+    // count a byte, so the ledger is given a plain shell to work with.
+    let mut tools = ToolRegistry::new(dir.path(), Policy::Full);
 
     let before = held();
     for i in 0..12 {

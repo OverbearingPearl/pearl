@@ -106,7 +106,7 @@ async fn given_a_night_of_reading_one_file_when_the_report_is_read_then_the_olde
     let queue = Queue::new();
     let mut runner = Runner::new(queue.clone(), Printer::new(30), store, "mock")
         .with_settings(Settings::new("mock"))
-        .with_tools(dir.path(), Policy::WorkspaceWrite);
+        .with_tools(dir.path(), Policy::Full);
     // Thirty reads of one file are also thirty rounds that only looked, which
     // no longer stops a row: the story is about a folded output's words.
     queue.append("read work.txt until you are sure");
