@@ -4,7 +4,8 @@ Date: 2026-12-04
 
 ## Status
 
-Accepted, amended by [73](0073-why-a-row-a-human-writes-waits.md) on its
+Superseded by [77](0077-why-a-kept-row-stays-stopped.md): a landed row keeps
+the stop it was lifted with. Amended by [73](0073-why-a-row-a-human-writes-waits.md) on its
 premise: rows no longer land running, so the row a human moves is usually one
 that was waiting to be started.
 

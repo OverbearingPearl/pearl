@@ -1018,10 +1018,9 @@ fn row_of(state: &str) -> String {
 #[rstest]
 #[case::queued("queued", &["t take", "r rewrite", "s steer", "␠ pause", "c cancel"], &["R retry", "c drop", "s answer"])]
 #[case::held("held", &["t take", "r rewrite", "s steer", "␠ run", "c cancel"], &["␠ pause"])]
-// A running row offers `t take` because taking it stops it first: the row is
-// the human's to move, and a row they have just typed is running before they
-// can reach `space`.
-#[case::running("running", &["t take", "r rewrite", "s steer", "␠ pause", "c cancel"], &["R retry", "c drop"])]
+// A running row offers no `t take`: work in flight is not a row the human can
+// rearrange, and the one key that stops it is `space`, on the row itself.
+#[case::running("running", &["r rewrite", "s steer", "␠ pause", "c cancel"], &["t take", "R retry", "c drop"])]
 #[case::awaiting("awaiting", &["s answer", "r rewrite", "c cancel"], &["t take", "␠ pause", "R retry"])]
 #[case::paused("paused", &["t take", "r rewrite", "s steer", "␠ run", "c cancel"], &["␠ pause"])]
 #[case::done("done", &["t take", "R retry", "c drop"], &["r rewrite", "s steer", "␠ pause"])]
@@ -1247,7 +1246,7 @@ fn given_a_topic_whose_part_finished_when_the_list_is_read_then_the_topic_says_h
         row.trim_end().ends_with("1/2"),
         "no count on the topic's row: {row:?}"
     );
-    assert!(screen.contains("⟶ · ✚ parser"), "{screen}");
+    assert!(screen.contains("⟶ ✚ parser"), "{screen}");
     let _ = idle;
 }
 
@@ -1266,9 +1265,11 @@ fn given_a_topic_whose_last_part_settled_when_the_list_is_read_then_the_topic_is
         .lines()
         .find(|l| l.contains("✚ parser"))
         .unwrap_or_else(|| panic!("no topic row:\n{screen}"));
+    // A topic has no state of its own, so it wears no badge: whether the line
+    // closed is said by the count, which is all a place can be.
     assert!(
-        row.contains("✓") && row.trim_end().ends_with("1/1"),
-        "the line of work never closed: {row:?}"
+        !row.contains('✓') && row.trim_end().ends_with("1/1"),
+        "the topic's row did not stay a place: {row:?}"
     );
 }
 
@@ -1353,28 +1354,27 @@ fn given_a_cursor_at_every_depth_when_the_list_is_drawn_then_the_cursor_holds_co
 
     // The indent still does its work behind the mark: the part steps in under
     // its topic, and the part of a part one column further, so what moved out
-    // of the indent is the hand's mark alone.
+    // of the indent is the hand's mark alone. A topic wears no badge now, so
+    // the level is read from the first thing on the row -- the mark `✚` or the
+    // step `↳` -- which is what the ear of the list draws at that column.
     queue.focus_on(inner).unwrap();
     let lines = pearl_tui::list_lines(&queue, 80);
-    let row = |title: &str| {
-        lines
+    let indent = |title: &str| {
+        let line = lines
             .iter()
             .find(|line| line.contains(title))
-            .unwrap_or_else(|| panic!("no row for {title}: {lines:?}"))
-            .chars()
-            .skip(2)
-            .collect::<String>()
+            .unwrap_or_else(|| panic!("no row for {title}: {lines:?}"));
+        line.len() - line.trim_start().len()
     };
-    let at = |title: &str| row(title).find('·').expect("no badge on the row");
     assert_eq!(
-        at("lexer"),
-        at("parser") + 2,
+        indent("lexer"),
+        indent("parser") + 2,
         "the part did not step in one level: {lines:?}"
     );
     assert_eq!(
-        at("tokens"),
-        at("parser") + 4,
-        "the part of a part did not step in two: {lines:?}"
+        indent("other"),
+        indent("parser"),
+        "the row beside the topic did not stay at its level: {lines:?}"
     );
 }
 
@@ -2322,5 +2322,32 @@ fn given_a_failed_task_when_the_list_is_drawn_then_no_cell_of_its_row_swaps_the_
     assert!(
         reversed.is_empty(),
         "the failed row swaps the terminal's colours at {reversed:?}\n{screen}"
+    );
+}
+
+/// A topic taken in hand leaves a hole of its own. The hole used to wear `·`,
+/// the badge of a row the runner is about to lift, so a place in the air said
+/// it was a queued task -- the one thing a place never is.
+#[rstest]
+fn given_a_topic_taken_in_hand_when_the_row_is_read_then_the_hole_wears_the_cross_and_no_state() {
+    let mut app = app_with(0);
+    let topic = app.queue.topic("parser").unwrap().0;
+    app.queue.add_child(topic, "lexer").unwrap();
+    app.queue.focus_on(topic).unwrap();
+
+    app.handle_key(key(KeyCode::Char('t')));
+
+    let frame = screen(&app, 90, 20);
+    let hole = frame
+        .lines()
+        .find(|line| line.contains("(in hand)"))
+        .unwrap_or_else(|| panic!("the hole left the list:\n{frame}"));
+    assert!(
+        hole.contains("✚ parser"),
+        "the hole of a place did not wear the cross:\n{frame}"
+    );
+    assert!(
+        !hole.contains('·'),
+        "the hole of a place wore a task's badge:\n{frame}"
     );
 }

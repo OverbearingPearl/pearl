@@ -6,7 +6,7 @@
 
 use crate::app::{App, Panes};
 use crate::style;
-use pearl_core::{Bill, Keys, NodeState, Queue};
+use pearl_core::{Bill, Form, Keys, NodeState, Queue};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -44,7 +44,15 @@ pub const HELD: &str = "◇";
 /// held it. A queued row that no one will pick up must not wear the badge of
 /// one that will, so the second fact is read here rather than written on the
 /// row as a trailing remark.
+///
+/// A topic wears none. It is a place, not a round: nothing starts or stops on
+/// the row itself, `␠` is a word about its parts, and a badge there was a
+/// state the human had to learn to ignore. What it does say is how far it has
+/// got, in the count at its margin.
 pub fn badge_of(node: &pearl_core::TaskNode) -> &'static str {
+    if node.form == pearl_core::Form::Topic {
+        return "";
+    }
     match (node.state, node.held) {
         (NodeState::Queued, true) => HELD,
         _ => badge(node.state),
@@ -653,11 +661,18 @@ pub fn list_rows(queue: &Queue, width: usize) -> Vec<(Option<pearl_core::TaskId>
     let Some((id, parent, index)) = queue.lifted() else {
         return rows;
     };
-    let Some(title) = queue
-        .get(id)
-        .map(|n| n.title.lines().next().unwrap_or_default().to_string())
-    else {
+    let Some(node) = queue.get(id) else {
         return rows;
+    };
+    let title = node.title.lines().next().unwrap_or_default().to_string();
+    // A hole is a row standing where its row stood, so it wears what the row
+    // wears in the first cell: the cross for a place, the state's mark for a
+    // task. A place has no state, and a hole that wore `·` said the hand held
+    // a row the runner was about to lift -- which is the one thing a place
+    // never is.
+    let mark = match node.form {
+        Form::Topic => "✚",
+        _ => "·",
     };
     // The level's own rows in drawing order, so the placeholder lands where
     // the row will go back rather than after its neighbours' children.
@@ -693,7 +708,7 @@ pub fn list_rows(queue: &Queue, width: usize) -> Vec<(Option<pearl_core::TaskId>
     // of the rows around it stand.
     let indent = "  ".repeat(depth_of(queue, parent));
     let line = format!(
-        "  {indent}· {} (in hand)",
+        "  {indent}{mark} {} (in hand)",
         crate::fit::head(&title, width.saturating_sub(16 + indent.len()))
     );
     rows.insert(at.min(rows.len()), (None, line));
@@ -766,7 +781,12 @@ fn row_text(
     // with the row moves under the hand from one row to the next, and the eye
     // looking for it has to hunt a column that changes with the depth. At
     // column 0 it is one place through the whole list.
-    let head_of_row = format!("{cursor}{indent}{} {step}", badge_of(node));
+    let badge = badge_of(node);
+    let head_of_row = if badge.is_empty() {
+        format!("{cursor}{indent}{step}")
+    } else {
+        format!("{cursor}{indent}{badge} {step}")
+    };
     // The readings stand at the right, one margin in from the edge: a column
     // of bills that floats after the words is read as part of the sentence,
     // and a column that touches the edge is read as the edge. The margin is

@@ -643,10 +643,12 @@ task that failed -- each of which the terminal
 derives from its own two colours, so all of them are legible in a black-and-white terminal and in one we
 have never seen (ADR 24). The cursor's row is weight, and it opens with a glyph
 no badge wears -- `⟶` at column 0, since `▶` is what a running task's badge
-says. A topic's row is drawn exactly as a task's row is drawn, with the cross in
-front of it and nothing else: a topic is a row of the list and not a heading
-over it, so making it heavy made it the weight of the cursor's row and left the
-glyph to say which of the two rows the hand was on. A slant came next and went
+says. A topic's row is drawn as a task's row is drawn, with the cross in front of
+it and no badge at all: a topic is a row of the list and not a heading over it,
+so making it heavy made it the weight of the cursor's row and left the glyph to
+say which of the two rows the hand was on. A place has no state of its own -- the
+cross stands where a badge would and the count `done/total` follows the title --
+because the badge would name work the row cannot act on (ADR 78). A slant came next and went
 again -- the terminal may not draw one, and the cross already said it (ADR 69).
 The cursor's mark does not step in with the row: an indent in front of it moved
 it one column right for every topic over the row, and the eye looking for the
@@ -752,8 +754,9 @@ the way back was a key you had to trust.
 The level is not only what the cursor is standing on. A row that holds work --
 a topic, or a task with steps of its own -- is a place words can go into, so
 standing on a topic means the words land inside it: `i` on a topic puts the new
-task first among its parts, and a topic that had stopped runs again for the work
-it is given. That reading alone has a hole in it. A root that holds nothing but
+task first among its parts, and a topic that had stopped is reopened for the work
+it is given -- Queued again, so the runner reads it, and still stopped, so the
+new part waits with the rest until `␠` (ADR 77). That reading alone has a hole in it. A root that holds nothing but
 topics has no row to put a root task beside, so no new root task can be written
 at all, and a part lifted out of a topic has nowhere to land that is not
 another topic. The level therefore has to be a thing that can be said as well as
@@ -789,14 +792,14 @@ the rule drops it on a narrow window. A merge is not, because it spends a
 title, so dropping a topic on a topic asks twice and the second press is the one
 that does it.
 
-A move is a detour and not a stop. The carry has to stop a working row -- nothing
-writes entries for a row that is off the list -- but the stop lasts exactly as
-long as the carry does: the landing puts the row back in line, `␛` does too, and
-`Z` does too, so `t` then `␛` leaves the queue as it found it and a move costs no
-run. A row the human had stopped before lifting it stays stopped, in either
-direction: a move does not change whether a row runs. The line says which of the
-two happened -- `; it goes on` or `; the row is stopped, ␠ runs it` -- because a
-stopped row and a row at work look the same on a rule that only names the place.
+A move is a stop. The carry stops whatever was free to start -- nothing writes
+entries for a row that is off the list -- and the landing keeps the stop, at
+every door: `a`, `␛` and `Z` all put the row down stopped, and `␠` is the one key
+that gives it back (ADR 77). Work in flight is not carried at all: `t` on a
+running row is refused, and a place holding a running part cannot be lifted
+(ADR 76), so the hand always holds something stopped and the landing never
+un-stops it. The line says what the row waits for -- `; it stays stopped, ␠ runs
+it` -- for a task, and for a topic whose parts are stopped.
 
 ### The screen goes where the attention is
 
@@ -1092,11 +1095,13 @@ the row that met it -- `window: the endpoint would not take 105.8k -- folding at
 52.9k from here` -- because a number the human set is now not the number in
 force, and the difference is theirs to fix.
 
-`min_fold_tokens` and `tail_tokens` are drawn from the same point, so a smaller
-ceiling makes a tighter fold rather than one that reclaims nothing. A window
-small enough to leave fewer than `keep_recent` entries behind it is one no fold
-can reach, and a row that asks at that size fails; that is not new, and the
-notice says which of the two happened.
+A page covers from the first entry to a boundary the loop computes, not to the
+watermark: every entry at or after the oldest of the twelve newest tool outputs
+stays readable, backed up so an exchange -- a question and its answer, a call
+and its results -- is whole on one side of the cut, and capped at a quarter of
+the fold point with the newest four entries always kept (ADR 75). Nothing else
+is drawn from the fold point, and there is no separate tail setting: a smaller
+window makes a tighter page, not a page that reclaims nothing.
 
 ### The ground is named on its own row
 

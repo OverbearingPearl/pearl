@@ -71,4 +71,8 @@
 | 0072 | [Why a move gives the run back](0072-why-a-move-gives-the-run-back.md) |  |
 | 0073 | [Why a row a human writes waits](0073-why-a-row-a-human-writes-waits.md) |  |
 | 0074 | [Why the row leads with the row's keys](0074-why-the-row-leads-with-the-rows-keys.md) |  |
+| 0075 | [Why a page leaves the last few rounds readable](0075-why-a-page-leaves-the-last-few-rounds-readable.md) |  |
+| 0076 | [Why take refuses work in flight](0076-why-take-refuses-work-in-flight.md) |  |
+| 0077 | [Why a kept row stays stopped](0077-why-a-kept-row-stays-stopped.md) |  |
+| 0078 | [Why a topic has no state of its own](0078-why-a-topic-has-no-state-of-its-own.md) |  |
 

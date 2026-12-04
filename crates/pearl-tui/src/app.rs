@@ -311,8 +311,8 @@ const VERBS: &[Verb] = &[
         keys: "a",
         row: Some("a add"),
         tail: false,
-        en: "add a task at the cursor's row: on a topic it goes inside at the end, on a task it goes right after it, on the level itself at the end; the new row waits where it landed, and ␠ starts it",
-        zh: "在光标所在行加一个任务：光标在话题上就进话题末尾，在任务上就紧跟在它后面，在层级本身上就加在末尾；新行先停在落点上，按 ␠ 才开始",
+        en: "add a task at the cursor's row: on a topic it goes inside at the end, on a task it goes right after it, on the level itself at the end; the row stands still where it lands, or joins a line that is going, and ␠ starts a row that waits",
+        zh: "在光标所在行加一个任务：光标在话题上就进话题末尾，在任务上就紧跟在它后面，在层级本身上就加在末尾；新行停在落点上，若所在的线正在跑就跟着跑，按 ␠ 才开始停着的那一行",
     },
     Verb {
         group: "start",
@@ -321,6 +321,17 @@ const VERBS: &[Verb] = &[
         tail: false,
         en: "start a line of work: name a new topic, or make the row in your hand a topic",
         zh: "开一条线：给新标题起名，或把手里的那一行变成话题",
+    },
+    // The way out of a move is the way back to where it started, so it sits
+    // with the keys that make a move and not with the settings: the row after
+    // a lift reads in the order a hand reaches for it.
+    Verb {
+        group: "start",
+        keys: "␛",
+        row: Some("␛ put back"),
+        tail: false,
+        en: "close whatever is open -- a prompt, a list, a screen, or the answer beside the work; with a row in your hand, it puts it back",
+        zh: "关掉当前打开的东西：输入行、清单、整屏，或者旁边那个回答；手上有任务时，它把任务丢掉",
     },
     Verb {
         group: "look",
@@ -383,8 +394,8 @@ const VERBS: &[Verb] = &[
         keys: "t",
         row: Some("t take"),
         tail: false,
-        en: "pick a row up so you can put it back somewhere else: taking a running one stops it where it was, and ␠ lets it go on once it is down; r retypes it in your hand, and ␛ gives it back where it was",
-        zh: "把一行取到手上，好放回别的层级：取一行正在跑的会先停在原处，放下后按 ␠ 接着跑；拿在手上时按 r 改写它，按 ␛ 原样放回",
+        en: "pick a row up so you can put it back somewhere else: the lift stops the row and everything inside it, the landing leaves it stopped, and ␠ is the one word that starts it; work in flight is refused, and r retypes it in your hand while ␛ gives it back",
+        zh: "把一行取到手上，好放回别的层级：取起时这一行和它里面的都停住，放下后仍然停着，按 ␠ 才重新开始；正在跑的行不允许取，拿在手上时按 r 改写它，按 ␛ 原样放回",
     },
     Verb {
         group: "work",
@@ -415,8 +426,8 @@ const VERBS: &[Verb] = &[
         keys: "␠",
         row: Some("␠ pause"),
         tail: false,
-        en: "one key for both ways: the row says which one this task takes -- `␠ pause` stops it where it is, `␠ run` lets a stopped one go on, or starts one that has just been written",
-        zh: "两个方向一个键，底行会按当前任务写明是哪个：`␠ pause` 就地停住，`␠ run` 让停下的接着跑，也让刚写好还没开始的那一行开始",
+        en: "one key for both ways: the row says which one this task takes -- `␠ pause` stops it where it is, `␠ run` lets a stopped one go on or starts one just written; on a topic it says one word for all its parts, and a part in flight is stopped on the part itself",
+        zh: "两个方向一个键，底行会按当前任务写明是哪个：`␠ pause` 就地停住，`␠ run` 让停下的接着跑，也让刚写好还没开始的那一行开始；在话题上它替里面所有任务说同一个词，正在跑的部件只能在它自身上停",
     },
     Verb {
         group: "work",
@@ -528,14 +539,6 @@ const VERBS: &[Verb] = &[
         tail: false,
         en: "switch the keyboard between plain, vim and emacs: the header names the one in use",
         zh: "在 plain、vim、emacs 三种按键风格之间切换：表头显示当前用的是哪种",
-    },
-    Verb {
-        group: "set",
-        keys: "␛",
-        row: None,
-        tail: false,
-        en: "close whatever is open -- a prompt, a list, a screen, or the answer beside the work; with a task in your hand, it puts it back",
-        zh: "关掉当前打开的东西：输入行、清单、整屏，或者旁边那个回答；手上有任务时，它把任务丢掉",
     },
     Verb {
         group: "set",
@@ -1048,7 +1051,7 @@ impl App {
     /// Say a key cannot act on this task, before it asks for words it cannot
     /// use: the queue's own wording, so the two refusals never disagree.
     fn refused(&mut self, said: &str, verb: pearl_core::Verb, id: TaskId, found: NodeState) {
-        self.notice = Some(format!("{said}: {}", reason(&verb.wrong_state(id, found))));
+        self.notice = Some(format!("{said}: {}", self.reason(&verb.wrong_state(id, found))));
     }
 
     fn did<T>(&mut self, verb: &str, outcome: Result<T, QueueError>) -> Option<T> {
@@ -1066,7 +1069,7 @@ impl App {
                 Some(value)
             }
             Err(why) => {
-                self.notice = Some(format!("{verb}: {}", reason(&why)));
+                self.notice = Some(format!("{verb}: {}", self.reason(&why)));
                 None
             }
         }
@@ -1308,12 +1311,6 @@ impl App {
     /// line that reports a move has to say so: a row that keeps working after
     /// being moved is a different thing from a row the move left stopped, and
     /// the human is the one who has to know which they got.
-    fn resumed(events: &[pearl_core::Event]) -> bool {
-        events
-            .iter()
-            .any(|e| matches!(e, pearl_core::Event::Resumed { .. }))
-    }
-
     /// Step the words out of the row the cursor stands on, and say where they
     /// went: this is the one level the screen cannot show by itself.
     fn step_out(&mut self) {
@@ -1856,7 +1853,7 @@ impl App {
             KeyCode::Char('q') => {
                 if self.hand.is_some() {
                     self.notice = Some(String::from(
-                        "quit: a task is in your hand; a places it, ␛ puts it back where it was",
+                        "quit: a row is in your hand; a places it, ␛ puts it back where it was",
                     ));
                     return;
                 }
@@ -1882,12 +1879,10 @@ impl App {
                     ));
                     return;
                 }
-                if let Some(events) = self.did("put back", self.queue.undo_move()) {
-                    self.notice = Some(if Self::resumed(&events) {
-                        String::from("the row is back where it was, and goes on")
-                    } else {
-                        String::from("the row is back where it was")
-                    });
+                if self.did("put back", self.queue.undo_move()).is_some() {
+                    self.notice = Some(String::from(
+                        "the row is back where it was; it stays stopped until ␠",
+                    ));
                 }
             }
             KeyCode::Char('S') => self.save_requested = true,
@@ -1940,12 +1935,10 @@ impl App {
                     // by being the neighbour of one that does not.
                     if let Some(id) = self.hand.take() {
                         let outcome = self.queue.put_back(id);
-                        if let Some(events) = self.did("put back", outcome) {
-                            self.notice = Some(if Self::resumed(&events) {
-                                String::from("the task is back where it was, and goes on")
-                            } else {
-                                String::from("the task is back where it was")
-                            });
+                        if self.did("put back", outcome).is_some() {
+                            self.notice = Some(String::from(
+                                "the task is back where it was, still stopped; ␠ runs it",
+                            ));
                         }
                     }
                     self.aside = None;
@@ -2114,33 +2107,21 @@ impl App {
                 // already left the queue: the words would be gone from both.
                 if self.hand.is_some() {
                     self.notice = Some(String::from(
-                        "take: a task is already in your hand; a places it, ␛ puts it back",
+                        "take: a row is already in your hand; a places it, ␛ puts it back",
                     ));
                     return;
                 }
                 if let Some(id) = self.target("take") {
-                    // Read before the lift: taking work in flight stops it, and
-                    // the line has to say so -- the row is now a row that will
-                    // not run until the human says it may.
-                    let moving = matches!(
-                        self.queue.get(id).map(|n| n.state),
-                        Some(NodeState::Running)
-                    );
+                    // The lift is a stop, for the row and everything inside
+                    // it, and the landing does not give the run back: the
+                    // human put the row somewhere, which is not the same act
+                    // as telling it to go. Work in flight is refused instead
+                    // of stopped -- a row that is writing is not a row the
+                    // human has finished placing, and stopping it is a key of
+                    // its own.
                     let outcome = self.queue.take(id);
                     if let Some((lifted, _)) = self.did("take", outcome) {
                         self.hand = Some(lifted);
-                        if moving {
-                            // The stop is not the point of the key and it is
-                            // not the end of the run: the row goes on when it
-                            // is put down, and a line that only said "stopped"
-                            // would leave the human reaching for `␠` after the
-                            // move -- which would pause the row they just
-                            // started.
-                            self.notice = Some(format!(
-                                "stopped \"{}\" where it was; it goes on when you put it down",
-                                self.title_of(id)
-                            ));
-                        }
                     }
                 }
             }
@@ -2152,6 +2133,27 @@ impl App {
             // and made the human read the row to know which one applied.
             KeyCode::Char(' ') => {
                 if let Some(id) = self.target("pause") {
+                    // A place has no state of its own: the key asks the work
+                    // inside it, and says one word for all of it. Work in
+                    // flight is not in that word -- a running part is stopped
+                    // on the part itself.
+                    if self.queue.get(id).is_some_and(|n| n.form == Form::Topic) {
+                        let run = self.queue.parts_can_run(id);
+                        let pause = self.queue.parts_can_pause(id);
+                        if !run && !pause {
+                            self.notice = Some(format!(
+                                "pause: nothing in \"{}\" is waiting for this key; ␠ on a running part stops it",
+                                self.title_of(id)
+                            ));
+                        } else if self.did("pause", self.queue.toggle_parts(id)).is_some() {
+                            self.notice = Some(if run {
+                                format!("\"{}\" runs its parts", self.title_of(id))
+                            } else {
+                                format!("\"{}\" stops its parts where they are", self.title_of(id))
+                            });
+                        }
+                        return;
+                    }
                     let stopped = matches!(
                         self.queue.get(id).map(|n| (n.state, n.held)),
                         Some((NodeState::Paused, _)) | Some((NodeState::Queued, true))
@@ -3253,15 +3255,25 @@ impl App {
         // Words typed here are the human's to start. A task lands waiting, so a
         // list can be composed before any of it is paid for; a topic is a place
         // and has no round to start, so it lands like a place.
-        let waits = request.form == Form::Task;
-        let outcome = if waits {
+        let outcome = if request.form == Form::Task {
             self.queue.place_held(request, position)
         } else {
             self.queue.place(request, position)
         };
-        if let Ok((id, _)) = &outcome {
-            let _ = self.queue.focus_on(*id);
+        // Whether the row actually waits is the tree's answer, not the form's:
+        // a part typed into a line that is going joins that line and starts
+        // with it, while a part typed into a stopped line stands still.
+        let landed = outcome.as_ref().ok().map(|(id, _)| *id);
+        if let Some(id) = landed {
+            let _ = self.queue.focus_on(id);
         }
+        let waits = landed
+            .and_then(|id| self.queue.get(id))
+            .is_some_and(|n| {
+                n.state == NodeState::Paused
+                    || (n.state == NodeState::Queued && n.held)
+                    || n.state == NodeState::AwaitingInput
+            });
         let said = match verb {
             "append" => "added",
             "insert" => "inserted",
@@ -3329,42 +3341,34 @@ impl App {
             }
             return;
         }
-        let woke = self.host_wakes(host);
         // Read before the move: a finished row put inside a topic that comes
         // back to life is a settled answer in a line that is starting again,
         // and the human is the one who can tell whether that is what they
-        // meant. A stopped row is the other half of the same question: the
-        // topic opens, nothing in it runs, and the line must not promise a run
-        // it will not start.
+        // meant.
         let settled = self.queue.get(id).is_some_and(|n| n.is_settled());
-        let stopped = self
-            .queue
-            .get(id)
-            .is_some_and(|n| n.state == NodeState::Paused || n.held);
+        let form = self.queue.get(id).map(|n| n.form);
         let outcome = self.queue.place_node(id, position);
         match self.did("place", outcome) {
             // A refused placement must not swallow the hand: the node stays
             // lifted, and it is still theirs to put somewhere else.
             None => self.hand = Some(id),
-            Some(events) => {
-                // A move is a detour: the carry stopped the row, and the
-                // landing gives the run back. Where it went, whether it woke
-                // the row it landed in, and whether it is going on -- three
-                // things the human cannot read off the list, said once, where
-                // the act was.
-                let resumed = Self::resumed(&events);
-                let mut line = self.landed(
-                    "placed",
-                    host,
-                    if stopped && !resumed { None } else { woke },
-                    false,
-                );
-                if resumed {
-                    line.push_str("; it goes on");
-                } else if stopped {
-                    line.push_str("; the row is stopped, ␠ runs it");
+            Some(_) => {
+                // The landing does not give the run back: the lift stopped the
+                // row, and a place is not the word that starts it. The line
+                // says where it went and the one key that is owed.
+                let mut line = self.landed("placed", host, None, false);
+                // The landing keeps the stop for a place too: the topic is a
+                // row the human put somewhere, and what is inside it waits for
+                // the same one key.
+                let waits = match form {
+                    Some(Form::Task) => true,
+                    Some(Form::Topic) => self.queue.parts_can_run(id),
+                    _ => false,
+                };
+                if waits {
+                    line.push_str("; it stays stopped, ␠ runs it");
                 }
-                if settled && woke.is_some() {
+                if settled {
                     line.push_str("; the row had already finished");
                 }
                 if self.queue.can_undo_move() {
@@ -3494,11 +3498,32 @@ impl App {
         // finish it -- and calls them what they do to the held row, because `r`
         // retypes the row in the hand and not the row under the cursor.
         if self.hand.is_some() {
+            let held_topic = self.hand_form() == Some(Form::Topic);
+            let over_topic = self.queue.level().is_some_and(|id| {
+                self.queue
+                    .get(id)
+                    .is_some_and(|n| n.form == Form::Topic)
+            });
             return match verb.keys {
+                // A topic over a topic is a merge only when it has parts to
+                // merge; an empty one has no place here and the row says so
+                // with the words it prints for `a`.
+                "a" if held_topic && over_topic => None,
                 "a" => Some(String::from("a place")),
+                // A topic cannot stand inside a topic, so a first part is not
+                // an answer over one either.
+                "i" if held_topic && over_topic => None,
                 "i" => Some(String::from("i first")),
+                // A topic cannot become a topic: the row is the keys that
+                // answer now, and this one has nothing left to say.
+                "A" if held_topic => None,
                 "A" => Some(String::from("A topic")),
-                "r" => Some(String::from("r rename")),
+                "r" if self.hand_renameable() => Some(String::from("r rename")),
+                "r" => None,
+                "␛" => Some(String::from("␛ put back")),
+                // Over a topic there is nothing to step into: the key that
+                // answers is the step out.
+                "⏎|u" if held_topic && over_topic => Some(String::from("u steps out")),
                 "⏎|u" => Some(String::from(row)),
                 _ => None,
             };
@@ -3513,6 +3538,9 @@ impl App {
         };
         let found = self.queue.get(id);
         let label = match verb.keys {
+            // The hand's own key: with nothing in it, `␛` closes something and
+            // is not one of the row's words.
+            "␛" => None,
             "t" => self.queue.can(id, Act::Take).then_some(row),
             "s" => match found.map(|n| n.state) {
                 Some(NodeState::AwaitingInput) => Some("s answer"),
@@ -3526,6 +3554,17 @@ impl App {
                 Some(_) => Some("c cancel"),
                 None => None,
             },
+            "␠" if found.is_some_and(|n| n.form == Form::Topic) => {
+                // A place has no state of its own: the word is about its
+                // parts, and the same key says it for all of them.
+                if self.queue.parts_can_run(id) {
+                    Some("␠ run")
+                } else if self.queue.parts_can_pause(id) {
+                    Some("␠ pause")
+                } else {
+                    None
+                }
+            }
             "␠" => {
                 // Run first: a stopped task is one key from going on, and a
                 // held queued task is stopped too -- hold would be a no-op.
@@ -3812,16 +3851,11 @@ impl App {
     pub fn key_items(&self) -> Vec<String> {
         // A request in hand is a move half made: the row stops being the
         // queue's keyboard and becomes the hand's, because the one thing the
-        // human needs to know is how to put it down again.
+        // human needs to know is how to put it down again. It keeps the same
+        // order as every other row -- the groups, then the table's order
+        // within them -- so the hand's keys are read where the plain row
+        // taught them, and the held row's name and aim stand in front.
         if let Some(title) = self.hand_title() {
-            let rename = if self.hand_renameable() {
-                "r rename"
-            } else {
-                ""
-            };
-            // The held row's words are the human's, and can be a paragraph:
-            // the row names them in a fixed span so the four keys that finish
-            // the move are never pushed off the screen.
             // A topic in the hand says so with the mark the list uses for
             // one, because `A` changed what the row means and a screen that
             // looked the same is a key with no answer.
@@ -3829,78 +3863,49 @@ impl App {
                 Some(Form::Topic) => "✚ ",
                 _ => "",
             };
-            let held = format!("in hand: {mark}{}", short(&title, 20));
-            // Where it is going, in the words the prompt uses, because a lift
-            // is a move half made and the half that is missing is the place.
-            // A topic dropped on a topic is a merge rather than a level, and
-            // the row says which of the two `a` will be.
+            // The held row's words are the human's, and can be a paragraph:
+            // the row names them in a fixed span so the keys that finish the
+            // move are never pushed off the screen.
+            let mut items = vec![format!("in hand: {mark}{}", short(&title, 20))];
             let level = self.queue.level();
+            // A topic with nothing in it has nothing to merge, and a topic
+            // cannot stand inside a topic: the only level that is left is the
+            // root, and the aim says so instead of naming a place `a` refuses.
+            let empty_topic = self.hand.is_some_and(|id| {
+                self.queue
+                    .get(id)
+                    .is_some_and(|n| n.form == Form::Topic && n.children.is_empty())
+            });
             let host_topic = level.filter(|id| {
                 self.queue
                     .get(*id)
                     .is_some_and(|n| n.form == Form::Topic)
             });
-            // A topic with nothing in it has nothing to merge, and a topic
-            // cannot stand inside a topic: `a` here is refused, so the row
-            // asks for the key that answers instead of offering the one that
-            // does not. A row is the keyboard that answers now.
-            let nothing_to_merge = self.hand.is_some_and(|id| {
-                self.queue
-                    .get(id)
-                    .is_some_and(|n| n.form == Form::Topic && n.children.is_empty())
-            });
-            if host_topic.is_some() && nothing_to_merge {
-                return [
-                    held.as_str(),
-                    "a topic is a root",
-                    "u steps out",
-                    "␛ put back",
-                    rename,
-                ]
-                .into_iter()
-                .filter(|item| !item.is_empty())
-                .map(String::from)
-                .collect();
+            if host_topic.is_some() && empty_topic {
+                items.push(String::from("a topic is a root"));
+            } else {
+                // Where it is going, in the words the prompt uses, because a
+                // lift is a move half made and the half that is missing is the
+                // place. A topic dropped on a topic is a merge rather than a
+                // level, and the row says which of the two `a` will be.
+                items.push(match level {
+                    Some(id) => {
+                        let arrow = if self.hand_form() == Some(Form::Topic) {
+                            "→ into"
+                        } else {
+                            "→ in"
+                        };
+                        format!("{arrow} \"{}\"", short(&self.title_of(id), 16))
+                    }
+                    None => String::from("→ at the root"),
+                });
             }
-            let aim = match level {
-                Some(id) => {
-                    // Two topics in one place is a merge, not a level: the
-                    // held row's name goes and its parts move in.
-                    let arrow = if self.hand_form() == Some(Form::Topic) {
-                        "→ into"
-                    } else {
-                        "→ in"
-                    };
-                    format!("{arrow} \"{}\"", short(&self.title_of(id), 16))
-                }
-                None => String::from("→ at the root"),
-            };
-            let place = if host_topic.is_some() && self.hand_form() == Some(Form::Topic) {
-                "a merge"
-            } else {
-                "a place"
-            };
-            // A key that cannot act on what is in the hand is not on the row:
-            // a topic cannot be made a topic, and the row is the set of
-            // keys that answer *now*.
-            let topic = if self.hand_form() == Some(Form::Topic) {
-                ""
-            } else {
-                "A topic"
-            };
-            return [
-                held.as_str(),
-                aim.as_str(),
-                place,
-                "␛ put back",
-                "i first",
-                topic,
-                rename,
-            ]
-            .into_iter()
-            .filter(|item| !item.is_empty())
-            .map(String::from)
-            .collect();
+            items.extend(
+                self.key_groups()
+                    .into_iter()
+                    .flat_map(|(_, items)| items),
+            );
+            return items;
         }
         self.key_groups()
             .into_iter()
@@ -4361,7 +4366,11 @@ pub fn steering(title: impl Into<String>, target: TaskId) -> Request {
 /// The refusal in the words the human uses. An id is a handle for the program;
 /// what the person needs is the state the task is in and the state the move
 /// wanted, both as words they can match against the badge on the screen.
-fn reason(why: &QueueError) -> String {
+impl App {
+    /// The words for a refusal, which sometimes depend on the row the human
+    /// is standing on: work in flight is refused at the row itself or at the
+    /// place that holds it, and one sentence cannot say both.
+    fn reason(&self, why: &QueueError) -> String {
     match why {
         QueueError::WrongState {
             found, expected, ..
@@ -4373,10 +4382,17 @@ fn reason(why: &QueueError) -> String {
         QueueError::SteeringNeedsTarget => String::from("steering needs a task to aim at"),
         QueueError::Empty => String::from("a task needs a word"),
         QueueError::NothingToPutBack => String::from("no row has been moved since the last one stayed"),
-        QueueError::WorkInFlight(_) => String::from(
-            "a part of it is still running; ␠ on that part stops it, and then this row can move",
-        ),
+        QueueError::WorkInFlight(id) => {
+            if self.queue.get(*id).map(|n| n.state) == Some(NodeState::Running) {
+                String::from("it is still running; ␠ stops it, and then the row can move")
+            } else {
+                String::from(
+                    "a part of it is still running; ␠ on that part stops it, and then this row can move",
+                )
+            }
+        }
     }
+}
 }
 
 fn state_word(state: pearl_core::NodeState) -> &'static str {

@@ -47,26 +47,28 @@ fn given_a_settled_task_when_pause_is_pressed_then_the_surface_says_why_not() {
 }
 
 #[rstest]
-fn given_a_running_task_when_take_is_pressed_then_the_row_is_stopped_and_the_line_says_so() {
-    // A row is running before the human can reach `space`, so the key that
-    // moves a row stops it: the alternative is a refusal on the row they are
-    // standing on, which sends them looking for a second key.
+fn given_a_running_task_when_take_is_pressed_then_it_is_refused_and_keeps_running() {
+    // Work in flight is the one thing a lift does not move: the entry is
+    // being written, and the row is not the human's to rearrange until it
+    // stops. The refusal has to say which key stops it, or the row is a dead
+    // end the human reads twice.
     let mut app = App::new(one(NodeState::Running));
     press(&mut app, 't');
 
     assert!(
-        app.hand.is_some(),
-        "a running row could not be picked up: {:?}",
+        app.hand.is_none(),
+        "a running row was picked up: {:?}",
         app.notice
     );
     let notice = app.notice.clone().unwrap_or_default();
     assert!(
-        notice.contains("stopped") && notice.contains("where it was"),
-        "the row was stopped in silence: {notice:?}"
+        notice.contains("still running") && notice.contains("␠"),
+        "the refusal did not name the key that stops it: {notice:?}"
     );
-    assert!(
-        notice.contains("goes on"),
-        "the line left the stop looking like the end of the run: {notice:?}"
+    assert_eq!(
+        app.queue.get(app.queue.focus().unwrap()).unwrap().state,
+        NodeState::Running,
+        "the refused lift stopped the run anyway"
     );
 }
 

@@ -239,3 +239,127 @@ async fn given_a_task_in_flight_when_a_key_that_does_not_apply_is_pressed_then_t
     until(&queue, id, NodeState::Done).await;
     drop(serving);
 }
+
+#[rstest]
+fn given_a_topic_whose_parts_are_all_waiting_when_space_is_pressed_then_they_all_stop() {
+    // A place has no state of its own: the key asks the work inside it. Here
+    // every part is waiting to be started, so the one word the key has is
+    // "stop" -- nothing runs until the human says so again.
+    let queue = Queue::new();
+    let (topic, _) = queue.topic("parser").unwrap();
+    let (lexer, _) = queue.add_child(topic, "the lexer").unwrap();
+    let (ast, _) = queue.add_child(topic, "the ast").unwrap();
+    let mut app = App::new(queue.clone());
+    app.queue.focus_on(topic).unwrap();
+
+    app.handle_key(key(KeyCode::Char(' ')));
+
+    for part in [lexer, ast] {
+        assert!(
+            queue.get(part).unwrap().held,
+            "a part of the topic was left free to start"
+        );
+        assert_eq!(
+            queue.get(part).unwrap().state,
+            NodeState::Queued,
+            "a part of the topic was stopped by a state of its own"
+        );
+    }
+    let screen = pearl_tui::screen(&app, 80, 20);
+    assert!(
+        screen.contains("␠ run"),
+        "the topic's row did not offer the key that starts the parts again:\n{screen}"
+    );
+}
+
+#[rstest]
+fn given_a_topic_with_one_running_part_and_one_waiting_when_space_is_pressed_then_the_waiting_one_runs_and_the_running_one_is_untouched()
+ {
+    // The key on a place never stops a part the human did not name: work in
+    // flight is stopped on the part itself. The mixed line reads "run": what
+    // is stopped goes, and what is already going keeps its round.
+    let queue = Queue::new();
+    let (topic, _) = queue.topic("parser").unwrap();
+    let (lexer, _) = queue.add_child(topic, "the lexer").unwrap();
+    let (ast, _) = queue.add_child(topic, "the ast").unwrap();
+    queue.start(lexer).unwrap();
+    queue.hold(ast, "").unwrap();
+    let mut app = App::new(queue.clone());
+    app.queue.focus_on(topic).unwrap();
+
+    app.handle_key(key(KeyCode::Char(' ')));
+
+    assert_eq!(
+        queue.get(lexer).unwrap().state,
+        NodeState::Running,
+        "the key on the place stopped the part at work"
+    );
+    assert_eq!(
+        queue.get(ast).unwrap().state,
+        NodeState::Queued,
+        "the waiting part did not go"
+    );
+    assert!(
+        !queue.get(ast).unwrap().held,
+        "the waiting part is still stopped"
+    );
+}
+
+#[rstest]
+fn given_a_topic_holding_a_running_part_when_take_is_pressed_then_the_lift_is_refused() {
+    // Work in flight is not the human's to rearrange: a topic that holds a
+    // running part stays where it is, and the screen says which key stops it.
+    let queue = Queue::new();
+    let (topic, _) = queue.topic("parser").unwrap();
+    let (lexer, _) = queue.add_child(topic, "the lexer").unwrap();
+    queue.start(lexer).unwrap();
+    let mut app = App::new(queue.clone());
+    app.queue.focus_on(topic).unwrap();
+
+    app.handle_key(key(KeyCode::Char('t')));
+
+    assert!(app.hand.is_none(), "a topic with work in flight was lifted");
+    assert_eq!(
+        queue.get(lexer).unwrap().state,
+        NodeState::Running,
+        "the refused lift stopped the part at work"
+    );
+    let screen = pearl_tui::screen(&app, 100, 20);
+    assert!(
+        screen.contains("still running") && screen.contains('␠'),
+        "the screen did not say why the row could not be taken:\n{screen}"
+    );
+}
+
+#[rstest]
+fn given_a_topic_taken_and_put_down_when_the_screen_is_read_then_every_part_is_stopped_and_says_so()
+{
+    // `t` is a stop for the row and everything inside it, and the landing
+    // keeps it: a row put back on the list is a row the human has time to
+    // think about, and `␠` is the one key that gives it back.
+    let queue = Queue::new();
+    let (topic, _) = queue.topic("parser").unwrap();
+    let (lexer, _) = queue.add_child(topic, "the lexer").unwrap();
+    let (ast, _) = queue.add_child(topic, "the ast").unwrap();
+    queue.start(lexer).unwrap();
+    queue.start(ast).unwrap();
+    queue.complete(ast, "done").unwrap();
+    queue.hold(lexer, "").unwrap();
+    let mut app = App::new(queue.clone());
+    app.queue.focus_on(topic).unwrap();
+
+    app.handle_key(key(KeyCode::Char('t')));
+    app.handle_key(key(KeyCode::Char('a')));
+
+    assert!(app.hand.is_none(), "the topic never landed");
+    assert_eq!(
+        queue.get(lexer).unwrap().state,
+        NodeState::Paused,
+        "a part came back from the move running"
+    );
+    let screen = pearl_tui::screen(&app, 100, 20);
+    assert!(
+        screen.contains("stays stopped") && screen.contains("␠ runs it"),
+        "the line did not say the row waits for the human:\n{screen}"
+    );
+}

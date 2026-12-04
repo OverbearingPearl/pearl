@@ -118,7 +118,9 @@ DEEPSEEK_API_KEY=... cargo run -p pearl -- run "summarize this repo"
 a flat list you edit by keyboard: `a` appends a task, `t` takes one into the
 hand, `a`/`i` places it after this row or at the front of its level, `r` rewrites a live
 task's objective in place, `s` steers the running one, `n` nests a part, `␠`
-pauses or starts it -- a row you have just written is one of those -- `!` starts
+pauses or starts it -- a row you have just written is one of those, and on a
+topic it starts or stops the parts inside it without touching what is already
+running -- `!` starts
 from the focused row on, whether that is a resumed list or the batch you have
 just written, `c` cancels it, `/` asks beside the work, and `q` leaves.
 A prompt holds a paragraph: `⇧⏎` breaks the line (or `M-⏎`, `C-j` in emacs),

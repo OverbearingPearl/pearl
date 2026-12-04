@@ -24,7 +24,8 @@ pub enum Verb {
     Join,
     /// Stop a live task and take it off the queue.
     Cancel,
-    /// Stop a live task where it is, keeping its place.
+    /// Stop a live task where it is, keeping its place. A place has no state
+    /// of its own, so the surface asks this of the parts instead.
     Hold,
     /// Let a stopped task go on.
     Run,
@@ -69,8 +70,14 @@ impl Verb {
         use NodeState::*;
         if form == Form::Topic {
             return match self {
-                Verb::Hold => matches!(state, Queued | Running),
-                Verb::Run => matches!(state, Paused) || (state == Queued && held),
+                // A place is not a row that starts or stops: `␠` on it asks
+                // its parts, and a key that moved the place's own state was
+                // the state the human was told not to read. The tree answers
+                // the parts question: `parts_can_run`, `parts_can_pause`.
+                Verb::Hold | Verb::Run => false,
+                // A place is lifted like a row: what cannot be lifted is work
+                // in flight, and the tree refuses that by asking its parts.
+                Verb::Take => !matches!(state, AwaitingInput),
                 // A line is stopped whole the way a task is: what cannot be
                 // cancelled is what has already settled, and that row's
                 // reading is `Drop`.
@@ -88,11 +95,10 @@ impl Verb {
         match self {
             // A finished row can be moved and dropped: the list is the human's
             // to rearrange, and a task that ran is still a row on it. Work in
-            // flight is lifted too, because taking it stops it first -- a row
-            // that has just been typed is running before the human can reach
-            // the key that pauses it. A question standing is the one state
-            // that is not lifted: the answer is what that row wants.
-            Verb::Take => !matches!(state, AwaitingInput),
+            // flight is the one row a lift does not touch: taking it would cut
+            // a call short, so `t` refuses and the human stops it first. A
+            // question standing is the other: the answer is what it wants.
+            Verb::Take => !matches!(state, Running | AwaitingInput),
             Verb::Steer => matches!(state, Queued | Running | Paused | AwaitingInput),
             Verb::Rewrite => matches!(state, Queued | Running | Paused | AwaitingInput),
             // A topic takes parts too: nesting under one is how a line of
@@ -121,7 +127,7 @@ impl Verb {
     /// queue's own error are then the same sentence about the same rule.
     pub fn expected(self) -> &'static str {
         match self {
-            Verb::Take => "a row that is not waiting on you",
+            Verb::Take => "a row that is not running or waiting on you",
             Verb::Steer => "a queued, running, paused or waiting row",
             Verb::Rewrite => "a queued, running, paused or waiting row",
             Verb::Nest => "a task that is not waiting on you",

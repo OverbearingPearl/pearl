@@ -149,27 +149,30 @@ gwt! {
 gwt! {
     given "a topic brought back held"
     when "a task is added to it"
-    then "it runs" {
+    then "the new part waits with it" {
         // A resumed run brings every open topic back held, so nothing spends
-        // money on its own. Work the human then puts into that topic is the
-        // hand saying run it -- otherwise the new task waits for a start
-        // nobody knows.
+        // money on its own. Work the human then puts into that topic is work
+        // that goes into a line already stopped: the landing keeps the stop,
+        // and `␠` is the one word that starts it.
         let queue = Queue::new();
         let (topic, _) = queue.topic("parser").unwrap();
-        queue.hold(topic, "after lunch").unwrap();
+        queue.add_child(topic, "write the lexer").unwrap();
+        let resumed = queue.snapshot();
+        let queue = Queue::new();
+        queue.restore(&resumed).unwrap();
 
         let (child, _) = queue
-            .place(
-                pearl_core::Request::task("write the lexer"),
+            .place_held(
+                pearl_core::Request::task("read the tokens"),
                 pearl_core::Position::Into(topic),
             )
             .unwrap();
 
-        assert_eq!(queue.next_queued(), Some(child), "the new part never ran");
         assert!(
-            !queue.get(topic).unwrap().held,
-            "the topic is still stopped"
+            queue.get(child).unwrap().held,
+            "the new part started in a line the human had stopped"
         );
+        assert_eq!(queue.next_queued(), None, "a stopped line handed out work");
     }
 }
 
@@ -407,7 +410,7 @@ gwt! {
         assert_eq!(q.scope(), None, "the cursor was not looking at the root");
 
         let (typed, _) = q
-            .place(
+            .place_held(
                 pearl_core::Request::task("write the parser"),
                 pearl_core::Position::After,
             )
@@ -479,14 +482,13 @@ gwt! {
 }
 
 gwt! {
-    /// Work put beside a part of a stopped topic is work the human wants run:
-    /// the topic was stopped only so nothing spent money on its own, and a hand
-    /// that points into it is the start. Without this the new row waited for a
-    /// start nobody knows about -- the one way into a topic that left dead
-    /// work.
+    /// Work put beside a part of a stopped topic is work the human is still
+    /// composing: the line is stopped, so the new row lands stopped beside it
+    /// and `␠` starts the whole line at once. A row that started on its own
+    /// here would be a run nobody asked for.
     given "a stopped topic"
     when "work is typed beside a part"
-    then "the topic runs again" {
+    then "the row waits with it" {
         let q = Queue::new();
         let (topic, _) = q.topic("parser").unwrap();
         let (part, _) = q
@@ -495,11 +497,11 @@ gwt! {
                 pearl_core::Position::Into(topic),
             )
             .unwrap();
-        q.hold(topic, "after lunch").unwrap();
+        q.hold(part, "after lunch").unwrap();
         q.focus_on(part).unwrap();
 
         let (typed, _) = q
-            .place(
+            .place_held(
                 pearl_core::Request::task("write the parser"),
                 pearl_core::Position::After,
             )
@@ -507,9 +509,10 @@ gwt! {
 
         assert_eq!(q.get(typed).unwrap().parent, Some(topic));
         assert!(
-            !q.get(topic).unwrap().held,
-            "the topic stayed stopped, so the new work would never run"
+            q.get(typed).unwrap().held,
+            "the new row started in a line the human had stopped"
         );
+        assert_eq!(q.next_queued(), None, "a stopped line handed out work");
     }
 }
 

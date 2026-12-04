@@ -318,20 +318,22 @@ fn given_a_topic_with_a_part_running_when_take_arrives_then_it_is_refused() {
 }
 
 #[rstest]
-fn given_two_queued_when_first_held_and_second_taken_placed_now_then_second_runs_first(
+fn given_two_queued_when_the_second_is_taken_placed_now_then_both_wait_until_started(
     empty: Queue,
 ) {
     let (a, _) = empty.append("A");
     let (b, _) = empty.append("B");
     empty.hold(a, "").unwrap();
-    // Pull B out and re-place it at the front, into the gap A left.
+    // Pull B out and re-place it at the front. The move stops it where the lift
+    // did, so the front of the list is still stopped until the human says so.
     empty.take(b).unwrap();
     empty.place_node(b, Position::Now).unwrap();
-    assert_eq!(empty.next_queued(), Some(b));
+    assert_eq!(empty.next_queued(), None, "a moved row went on by itself");
+    assert!(empty.get(b).unwrap().held);
     assert!(empty.get(a).unwrap().held);
-    assert_eq!(empty.get(a).unwrap().state, NodeState::Queued);
-    empty.run(a).unwrap();
-    assert!(!empty.get(a).unwrap().held);
+    assert_eq!(empty.get(b).unwrap().state, NodeState::Queued);
+    empty.run(b).unwrap();
+    assert_eq!(empty.next_queued(), Some(b), "␠ did not put it back in line");
 }
 
 #[rstest]
@@ -409,81 +411,82 @@ fn given_queue_when_placed_now_then_it_jumps_the_front(empty: Queue) {
 }
 
 #[rstest]
-fn given_running_task_when_taken_then_it_is_stopped_where_it_was(running: (Queue, pearl_core::TaskId)) {
-    // The key that moves a row is the key that stops it. A human who has just
-    // typed the row is standing on it while it runs, and a refusal here sends
-    // them looking for a second key before the one they meant.
+fn given_a_task_at_work_when_the_row_is_taken_then_it_is_refused_and_keeps_working(
+    running: (Queue, pearl_core::TaskId),
+) {
+    // A row at work is not the list's to cut: an answer is on its way back, and
+    // a row off the list cannot receive it. The refusal names the row, and the
+    // row goes on -- the human stops it with `␠` first.
     let (q, id) = running;
     q.note(id, "reading the file").unwrap();
 
-    let (lifted, events) = q.take(id).unwrap();
+    let refused = q.take(id).unwrap_err();
 
-    assert_eq!(lifted, id);
+    assert!(
+        matches!(refused, QueueError::WorkInFlight(work) if work == id),
+        "{refused}"
+    );
     let node = q.get(id).unwrap();
-    assert_eq!(node.state, NodeState::Paused, "the row kept running");
+    assert_eq!(node.state, NodeState::Running, "the refusal stopped the row");
     assert!(
-        node.frame.is_some(),
-        "the row was stopped without leaving where it was"
-    );
-    assert!(
-        !q.view().iter().any(|n| n.id == id),
-        "the lifted row is still on the list"
-    );
-    assert!(
-        events.iter().any(|e| matches!(e, Event::Withdrawn { id: i } if *i == id)),
-        "the lift said nothing: {events:?}"
+        q.view().iter().any(|n| n.id == id),
+        "a refused lift took the row off the list"
     );
 }
 
 #[rstest]
-fn given_a_running_task_when_it_is_lifted_and_put_down_then_it_goes_on(
+fn given_a_paused_task_when_it_is_lifted_and_put_down_then_it_stays_stopped(
     running: (Queue, pearl_core::TaskId),
 ) {
-    // A move is a detour, not a stop. The carry has to stop the row -- nothing
-    // writes entries for a row that is off the list -- but the landing is where
-    // the detour ends, and a row that ends every move stopped is a row the
-    // human has to start again with a second key they were not asked for.
+    // A lift is a pause wherever it lands: the human clears the list first and
+    // says where the work goes, and starting it again is a second, deliberate
+    // key. A landing that resumed the row would run work the human had not yet
+    // placed.
     let (q, id) = running;
     q.note(id, "reading the file").unwrap();
+    q.hold(id, "").unwrap();
     q.take(id).unwrap();
 
     let events = q.place_node(id, Position::Last).unwrap();
 
     assert_eq!(
         q.get(id).unwrap().state,
-        NodeState::Queued,
-        "the row was left stopped by a move that only passed through the list"
+        NodeState::Paused,
+        "the landing started a row the human had stopped"
     );
     assert!(
         q.get(id).unwrap().frame.is_some(),
-        "the row goes on from where it stopped, so the frame has to survive"
+        "the row is paused where it was, so the frame has to survive"
     );
     assert!(
-        events.iter().any(|e| matches!(e, Event::Resumed { id: i } if *i == id)),
-        "the landing did not say the row goes on: {events:?}"
+        !events.iter().any(|e| matches!(e, Event::Resumed { id: i } if *i == id)),
+        "the landing said the row goes on: {events:?}"
     );
+    q.run(id).unwrap();
+    assert_eq!(q.get(id).unwrap().state, NodeState::Queued);
 }
 
 #[rstest]
-fn given_a_running_task_when_the_lift_is_given_back_then_it_goes_on(
+fn given_a_paused_task_when_the_lift_is_given_back_then_it_stays_stopped(
     running: (Queue, pearl_core::TaskId),
 ) {
-    // `t` then `␛` is one move half made and then unmade, and an undo that
-    // gives back a stopped row has not undone anything: the row it took was
-    // working.
+    // `t` then `␛` is one move half made and then unmade: the row is where it
+    // was, and it is still the row the human stopped. Giving the run back would
+    // make an escape key start work nobody asked to start.
     let (q, id) = running;
+    q.hold(id, "").unwrap();
     q.take(id).unwrap();
 
     let events = q.put_back(id).unwrap();
 
     assert_eq!(
         q.get(id).unwrap().state,
-        NodeState::Queued,
-        "the row came back stopped, so the mis-pressed key cost a run"
+        NodeState::Paused,
+        "the escape started a row the human had stopped"
     );
     assert!(
-        events.iter().any(|e| matches!(e, Event::Resumed { id: i } if *i == id)),
-        "the hand said nothing about the run it gave back: {events:?}"
+        !events.iter().any(|e| matches!(e, Event::Resumed { id: i } if *i == id)),
+        "the hand said the row goes on: {events:?}"
     );
 }
 
@@ -508,13 +511,14 @@ fn given_a_paused_task_when_it_is_moved_then_it_stays_stopped(
 }
 
 #[rstest]
-fn given_a_running_task_when_the_move_is_taken_back_then_it_goes_on(
+fn given_a_paused_task_when_the_move_is_taken_back_then_it_stays_stopped(
     running: (Queue, pearl_core::TaskId),
 ) {
-    // `Z` undoes a move, and the move stopped the row: taking the move back has
-    // to take the stop back too, or the key that repairs the wrong level leaves
-    // the row waiting for a run the human never asked for.
+    // `Z` undoes a move, and the move stopped the row. Putting the row back on
+    // the level it came from does not undo the stop: the human still has to
+    // say `␠`, and a repair key that also starts work is two promises in one.
     let (q, id) = running;
+    q.hold(id, "").unwrap();
     q.take(id).unwrap();
     q.place_node(id, Position::Last).unwrap();
 
@@ -522,8 +526,8 @@ fn given_a_running_task_when_the_move_is_taken_back_then_it_goes_on(
 
     assert_eq!(
         q.get(id).unwrap().state,
-        NodeState::Queued,
-        "the row came back from the wrong level stopped"
+        NodeState::Paused,
+        "undoing the move started the row"
     );
 }
 
@@ -766,17 +770,17 @@ fn given_a_topic_whose_parts_are_all_done_when_the_last_one_finishes_then_the_to
 }
 
 #[rstest]
-fn given_a_held_topic_when_the_runner_asks_what_is_next_then_nothing_inside_it_runs() {
+fn given_a_topic_whose_only_part_waits_when_the_runner_asks_then_nothing_inside_it_runs() {
     let q = Queue::new();
     let (topic, _) = q.topic("parser").unwrap();
-    q.add_child(topic, "write the lexer").unwrap();
+    let (part, _) = q.add_child(topic, "write the lexer").unwrap();
 
-    q.hold(topic, "later").unwrap();
+    q.hold(part, "later").unwrap();
 
     assert_eq!(
         q.next_queued(),
         None,
-        "a paused topic kept handing out its parts"
+        "a stopped line kept handing out its parts"
     );
 }
 
@@ -1147,12 +1151,12 @@ fn given_a_finished_topic_when_work_is_typed_inside_then_the_topic_runs_again() 
 }
 
 #[rstest]
-fn given_a_stopped_topic_when_a_task_is_moved_into_it_then_the_topic_runs_again() {
+fn given_a_stopped_topic_when_a_task_is_moved_into_it_then_the_row_lands_stopped() {
     let q = Queue::new();
     let (topic, _) = q.place(Request::topic("parser"), Position::Last).unwrap();
     let (child, _) = q.add_child(topic, "the lexer").unwrap();
     let (loose, _) = q.place(Request::task("loose"), Position::Last).unwrap();
-    q.hold(topic, "stopped").unwrap();
+    q.hold(child, "stopped").unwrap();
     q.take(loose).unwrap();
     q.focus_on(child).unwrap();
 
@@ -1160,9 +1164,10 @@ fn given_a_stopped_topic_when_a_task_is_moved_into_it_then_the_topic_runs_again(
 
     assert_eq!(q.get(loose).unwrap().parent, Some(topic));
     assert!(
-        !q.get(topic).unwrap().held,
-        "work moved into a stopped topic sat there for a hand that never comes"
+        q.get(loose).unwrap().held,
+        "the moved row started in a line the human had stopped"
     );
+    assert_eq!(q.next_queued(), None, "a stopped line handed out work");
 }
 
 #[rstest]

@@ -4,7 +4,8 @@ Date: 2026-12-03
 
 ## Status
 
-Accepted
+Accepted, amended by [78](0078-why-a-topic-has-no-state-of-its-own.md): a
+topic's row wears no state badge either.
 
 Supersedes [65](superseded/0065-why-a-topics-row-is-a-tasks-row-slanted.md)
 

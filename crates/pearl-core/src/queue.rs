@@ -134,12 +134,6 @@ struct Restore {
     // it back must put back the row, not a row that kept a topic it was
     // given while it was in the hand: `t`, `A`, `␛` must leave what it found.
     form: crate::node::Form,
-    // Whether the row was working when it was lifted. A carry stops a running
-    // row -- it must not be writing entries while it is off the list -- but a
-    // move is a detour and not a stop: the row goes on where it lands. Without
-    // this flag every move would end with a stopped row and a second key, and
-    // `␛` would give back a row that is not the row it took.
-    running: bool,
 }
 
 impl Queue {
@@ -470,15 +464,60 @@ impl Queue {
     /// writes the key on the row only while it would work. An unknown id takes
     /// nothing, which is the answer a key pressed on an empty list deserves.
     ///
-    /// The state asked about is the one the work is in, not the one written on
-    /// the row: a topic keeps `Queued` while its parts move, and the row would
-    /// otherwise offer to take apart a line that has already spoken.
+    /// A place is asked a different question. It has no state of its own --
+    /// `␠` on it asks its parts, and `c` may take it apart only while none of
+    /// them has spoken -- so the tree answers from its parts and not from a
+    /// state written on the row.
     pub fn can(&self, id: TaskId, verb: Verb) -> bool {
         let tree = self.tree();
-        match tree.nodes.get(&id) {
-            Some(n) => verb.accepts_form(tree.state_read(n), n.held, n.form),
-            None => false,
+        let Some(n) = tree.nodes.get(&id) else {
+            return false;
+        };
+        if n.form == Form::Topic {
+            return match verb {
+                Verb::Hold | Verb::Run => false,
+                Verb::Take => !matches!(n.state, NodeState::AwaitingInput) && !tree.in_flight(id),
+                Verb::Dissolve => {
+                    n.state == NodeState::Queued && !tree.parts_started(id)
+                }
+                _ => verb.accepts_form(n.state, n.held, n.form),
+            };
         }
+        // A lift is refused for work in flight, and the flight may be a part's
+        // rather than the row's own: the same answer the key itself gives.
+        if verb == Verb::Take && tree.in_flight(id) {
+            return false;
+        }
+        verb.accepts_form(n.state, n.held, n.form)
+    }
+
+    /// Whether `␠` on this place would run its parts: every part is stopped,
+    /// or some are stopped and the rest are in flight. The surface reads this
+    /// to say the word the key would say.
+    pub fn parts_can_run(&self, id: TaskId) -> bool {
+        let tree = self.tree();
+        tree.nodes
+            .get(&id)
+            .is_some_and(|n| n.form == Form::Topic)
+            && tree.parts_can_run(id)
+    }
+
+    /// Whether `␠` on this place would pause its parts: at least one is queued
+    /// and free to start. A part in flight is not counted, because the key
+    /// does not touch it.
+    pub fn parts_can_pause(&self, id: TaskId) -> bool {
+        let tree = self.tree();
+        tree.nodes
+            .get(&id)
+            .is_some_and(|n| n.form == Form::Topic)
+            && tree.parts_can_pause(id)
+    }
+
+    /// Say the one word `␠` says on a place: run the parts that are stopped,
+    /// or pause the parts that are free to start. A place has no state of its
+    /// own, so the key asks the work inside it and nothing else.
+    pub fn toggle_parts(&self, id: TaskId) -> Result<Vec<Event>> {
+        self.tree().toggle_parts(id)
     }
 
     /// Which topic each task sits under now, by id.
@@ -908,10 +947,45 @@ impl Tree {
                 let id = TaskId::new();
                 let title = request.title.clone();
                 let form = request.form;
-                match position {
+                // The level is read before the row is made, because whether
+                // the row waits depends on the line it is joining: a part
+                // written into a line that is going starts with it, and a part
+                // written into a line the human has stopped stays stopped.
+                let level = match position {
                     Position::Into(parent) => {
                         self.node(parent)?;
-                        self.open_host(parent)?;
+                        Some(parent)
+                    }
+                    Position::Root => None,
+                    _ => None,
+                };
+                let level = match position {
+                    Position::Into(_) | Position::Root => level,
+                    _ => self.place_level(),
+                };
+                // A task the human typed lands held where the list stands
+                // still -- the root, or a line they have stopped -- and joins
+                // the motion where the line is going: a part added to work
+                // that is under way is the next thing that work will do.
+                let waits = landing == Landing::Held
+                    && form == Form::Task
+                    && !level.is_some_and(|l| {
+                        self.nodes.get(&l).is_some_and(|n| n.form == Form::Topic)
+                            && !self.line_stopped(l)
+                    });
+                // A place that receives work while that work will run is open
+                // again: a held place, or one that says "done", has no path to
+                // the runner. A part that will wait opens nothing -- opening
+                // the line under it would start nothing and end its stop.
+                if let Some(level) = level {
+                    if waits {
+                        self.reopen(level)?;
+                    } else {
+                        self.open_host(level)?;
+                    }
+                }
+                match position {
+                    Position::Into(parent) => {
                         let mut node = TaskNode::with_form(id, Some(parent), title.clone(), form);
                         node.parent = Some(parent);
                         node.serial = self.stamped();
@@ -926,21 +1000,6 @@ impl Tree {
                         // task typed on a part of a topic drawn at the root
                         // arrived at the root's end, outside the topic whose
                         // rows it was standing among.
-                        // A topic is a root by nature, so `Root` names its
-                        // level outright instead of asking the cursor.
-                        let level = match position {
-                            Position::Root => None,
-                            _ => self.place_level(),
-                        };
-                        if let Some(level) = level {
-                            // A row written under a topic the human had stopped
-                            // belongs to a line they have just added to, so the
-                            // line opens for it: a part under a topic that says
-                            // "done", or that is held, has no path to the
-                            // runner at all. Opening is not running -- the row
-                            // itself still waits for the hand that wrote it.
-                            self.open_host(level)?;
-                        }
                         let focus = self.focus;
                         let mut node = TaskNode::with_form(id, level, title.clone(), form);
                         node.parent = level;
@@ -968,11 +1027,11 @@ impl Tree {
                 if self.focus.is_none() {
                     self.focus = Some(id);
                 }
-                // A task written by a human is theirs to start. It stands
-                // where it landed and the runner passes over it, which is what
-                // lets a list be composed before any of it is paid for. A
-                // topic is a place, not a round: it has nothing to start.
-                if landing == Landing::Held && form == Form::Task {
+                // A row that waits stands where it landed and the runner
+                // passes over it, which is what lets a list be composed before
+                // any of it is paid for. A topic is a place, not a round: it
+                // has nothing to start, and no badge of its own to hold.
+                if waits {
                     self.node_mut(id)?.held = true;
                 }
                 // The level was said for the words just placed, not for the
@@ -982,6 +1041,19 @@ impl Tree {
                 Ok((id, vec![Event::Appended { id, title }]))
             }
         }
+    }
+
+    /// A place that receives a row which will wait is open again without
+    /// being started: a settled topic holding a row the human has not released
+    /// has nothing for the runner to take, and a `Done` badge over a line that
+    /// now holds an unrun part would be a lie about the line.
+    fn reopen(&mut self, id: TaskId) -> Result<()> {
+        let node = self.node_mut(id)?;
+        if node.form == Form::Topic && matches!(node.state, NodeState::Done | NodeState::Failed) {
+            node.state = NodeState::Queued;
+            node.error = None;
+        }
+        Ok(())
     }
 
     /// A topic that receives work is open again.
@@ -1055,40 +1127,24 @@ impl Tree {
 
     fn take(&mut self, id: TaskId) -> Result<(TaskId, Vec<Event>)> {
         // A finished row can be lifted: the list is the human's to rearrange,
-        // and a task that ran is still a row on it. Work in flight is stopped
-        // rather than refused, because the row a human has just typed is
-        // running before they can reach `space`: a move that needs a second,
-        // hidden key first is a move nobody finds, and the row it refuses is
-        // the one they are looking at. A question standing is the one thing
-        // that is not lifted -- the answer is the key that row wants, and a
-        // lifted row would leave the loop waiting on nobody.
+        // and a task that ran is still a row on it. Work in flight is not
+        // lifted and not stopped either: a lift that cut a call short is a cut
+        // the human did not ask for, and the part they did not name is the one
+        // it would have stopped. So the key refuses, and the row it names is
+        // the one to stop first.
         let found = self.node(id)?.state;
         if found == NodeState::AwaitingInput {
             return Err(Verb::Take.wrong_state(id, found));
         }
-        // The row itself is the one just handled: what is left is the work
-        // under it, and a row with something running inside it is a shape the
-        // runner is in the middle of answering.
-        let flying = self
-            .descendants(id)
-            .into_iter()
-            .filter(|d| *d != id)
-            .filter_map(|d| self.nodes.get(&d))
-            .any(|d| matches!(d.state, NodeState::Running | NodeState::AwaitingInput));
-        if flying {
-            // The row itself can be lifted -- taking it stops it -- but a part
-            // is not the row the human pressed the key on, and stopping work
-            // they did not name is not what the key means.
+        if self.in_flight(id) {
             return Err(QueueError::WorkInFlight(id));
         }
-        let mut events = Vec::new();
-        if found == NodeState::Running {
-            // Stopped where it was, frame and all: the work it did is kept,
-            // and the row goes on from there when the human runs it again.
-            // The stop comes after every refusal, so a take that is refused
-            // leaves the queue exactly as it was.
-            events.extend(self.hold(id, "")?);
-        }
+        // A lift stops the work where it stands -- the row and everything
+        // inside it -- because a row off the list is a row no runner may be
+        // writing entries for, and a move is not a decision to go on. It stays
+        // stopped after it lands: the human puts it where they want it and
+        // then says `␠`, so the two acts are two keys and neither is silent.
+        let events = self.stop_where_it_stands(id)?;
         // The node stays in `nodes`, and keeps its parent: a lifted topic is
         // still the topic of its parts, and putting it back is hanging the
         // whole subtree somewhere.
@@ -1112,7 +1168,6 @@ impl Tree {
             parent: level,
             index: was.unwrap_or(0),
             form,
-            running: found == NodeState::Running,
         });
         // The hand reads its own place, not the row it was handed: the next row
         // on the level can be a topic, and a topic means inside it.
@@ -1159,6 +1214,99 @@ impl Tree {
         out
     }
 
+    /// Whether a runner is holding this row or anything inside it.
+    ///
+    /// A lift stops what it can, but a call in flight is not the list's to cut:
+    /// the row a human presses `t` on is refused while a part is under way,
+    /// and the sentence names the part to stop first.
+    fn in_flight(&self, id: TaskId) -> bool {
+        self.descendants(id)
+            .into_iter()
+            .filter_map(|d| self.nodes.get(&d))
+            .any(|d| matches!(d.state, NodeState::Running | NodeState::AwaitingInput))
+    }
+
+    /// The tasks a place acts with: every part under it that has not settled,
+    /// at any depth, because `␠` on a topic is one word for the work it holds.
+    fn parts(&self, id: TaskId) -> Vec<TaskId> {
+        self.descendants(id)
+            .into_iter()
+            .skip(1)
+            .filter(|part| {
+                self.nodes
+                    .get(part)
+                    .is_some_and(|n| n.form == Form::Task && !n.is_settled())
+            })
+            .collect()
+    }
+
+    /// A row that is not going to be dispatched until the human says so: a
+    /// paused row, or a queued one held where it stands.
+    fn is_stopped(&self, id: TaskId) -> bool {
+        self.nodes.get(&id).is_some_and(|n| {
+            n.state == NodeState::Paused || (n.state == NodeState::Queued && n.held)
+        })
+    }
+
+    /// Whether every part of a place is stopped, which is the fact `␠` on the
+    /// place reads: a line with nothing going is a line whose word is run, and
+    /// a line with something going is one whose word is pause.
+    fn line_stopped(&self, id: TaskId) -> bool {
+        // A topic with nothing left to run is not going anywhere either: its
+        // first part is work the human is still composing. Only a part already
+        // waiting on the runner makes the line one a new part joins.
+        self.parts(id).iter().all(|part| self.is_stopped(*part))
+    }
+
+    fn parts_can_run(&self, id: TaskId) -> bool {
+        self.parts(id).iter().any(|part| self.is_stopped(*part))
+    }
+
+    fn parts_can_pause(&self, id: TaskId) -> bool {
+        self.parts(id).iter().any(|part| {
+            self.nodes
+                .get(part)
+                .is_some_and(|n| n.state == NodeState::Queued && !n.held)
+        })
+    }
+
+    /// The one word `␠` says on a place: run every stopped part, or stop every
+    /// part that is free to start. Work in flight is not touched either way --
+    /// a part the runner is holding is stopped on the part itself, with the
+    /// key the human pressed on it.
+    fn toggle_parts(&mut self, id: TaskId) -> Result<Vec<Event>> {
+        let node = self.node(id)?.clone();
+        if node.form != Form::Topic {
+            return Err(Verb::Hold.wrong_state(id, node.state));
+        }
+        if self.parts_can_run(id) {
+            self.node_mut(id)?.held = false;
+            let mut events = Vec::new();
+            for part in self.parts(id) {
+                if self.is_stopped(part) {
+                    events.extend(self.run(part)?);
+                }
+            }
+            return Ok(events);
+        }
+        if !self.parts_can_pause(id) {
+            return Ok(Vec::new());
+        }
+        let mut events = Vec::new();
+        for part in self.parts(id) {
+            if self
+                .nodes
+                .get(&part)
+                .is_some_and(|n| n.state == NodeState::Queued && !n.held)
+            {
+                self.node_mut(part)?.held = true;
+                events.push(Event::Held { id: part });
+            }
+        }
+        self.node_mut(id)?.held = true;
+        Ok(events)
+    }
+
     fn place_node(&mut self, id: TaskId, position: Position) -> Result<Vec<Event>> {
         // The move is finished the moment the row lands: the hole it left was
         // only ever a way of seeing where it would go, and a hole that stays
@@ -1203,9 +1351,14 @@ impl Tree {
             if flying || id == parent {
                 return Err(Verb::Join.wrong_state(id, node.state));
             }
-            // A task moved into a topic the human had stopped is the same
-            // promise as one typed into it: the host runs again.
-            self.open_host(parent)?;
+            // A row moved into a topic lands stopped, so the host is only
+            // reopened: a topic that said it was done has a part again, and
+            // nothing inside it starts until the human says `␠`. A row that
+            // has already settled adds no work, and reopening for it would put
+            // a line back on the screen that nothing is ever going to run.
+            if !node.is_settled() {
+                self.reopen(parent)?;
+            }
         }
         self.detach(id);
         match into {
@@ -1232,10 +1385,13 @@ impl Tree {
                     _ => self.place_level(),
                 };
                 if let Some(level) = level {
-                    // A hand put into a stopped topic is the same promise as a
-                    // word typed into one: the topic runs again.
-                    if self.nodes.get(&level).map(|n| n.form) == Some(Form::Topic) {
-                        self.open_host(level)?;
+                    // The row lands stopped whichever line it joins, so a
+                    // topic that said it was done is only reopened. A settled
+                    // row is not work the line is owed.
+                    if !node.is_settled()
+                        && self.nodes.get(&level).map(|n| n.form) == Some(Form::Topic)
+                    {
+                        self.reopen(level)?;
                     }
                 }
                 if let Some(n) = self.nodes.get_mut(&id) {
@@ -1266,32 +1422,33 @@ impl Tree {
             id,
             title: node.title,
         }];
-        // A row that was working when it was lifted goes on where it lands: the
-        // carry is a detour around the list, not a decision to stop, and the
-        // human who moved a row asked for a place and not for a pause.
-        events.extend(self.resume_if_carried(from)?);
+        // The move leaves the row stopped. A lift is a pause: the human who
+        // presses `t` is clearing the list, and a row that goes straight back
+        // to work the moment it lands has not been cleared. `␠` is the word
+        // that starts it, and it is the same word at every level.
+        events.extend(self.stop_where_it_stands(id)?);
         Ok(events)
     }
 
-    /// Put a row back in line when it was working before the carry.
-    ///
-    /// The move stopped it -- nothing writes entries for a row that is off the
-    /// list -- so the one place that ends a move is the place that gives the
-    /// run back. A row the human had stopped before lifting it stays stopped:
-    /// a move does not change whether the row runs, in either direction.
-    fn resume_if_carried(&mut self, from: Option<Restore>) -> Result<Vec<Event>> {
-        let Some(r) = from else {
-            return Ok(Vec::new());
-        };
-        let still_stopped = self
-            .nodes
-            .get(&r.id)
-            .is_some_and(|n| n.state == NodeState::Paused);
-        if r.running && still_stopped {
-            self.run(r.id)
-        } else {
-            Ok(Vec::new())
+    /// Stop every live row in this subtree where it stands, without cutting
+    /// anything short: a queued row is held, and a row already stopped is left
+    /// as it is. A running row never reaches here -- `take` refuses work in
+    /// flight, because stopping a part the human did not name is not a lift.
+    fn stop_where_it_stands(&mut self, id: TaskId) -> Result<Vec<Event>> {
+        let mut events = Vec::new();
+        for each in self.descendants(id) {
+            let Some(node) = self.nodes.get(&each) else {
+                continue;
+            };
+            if node.is_settled() || node.held {
+                continue;
+            }
+            if node.state == NodeState::Queued {
+                self.node_mut(each)?.held = true;
+                events.push(Event::Held { id: each });
+            }
         }
+        Ok(events)
     }
 
     fn retitle(&mut self, id: TaskId, title: impl Into<String>) -> Result<Vec<Event>> {
@@ -1340,9 +1497,10 @@ impl Tree {
                 .map(|n| n.title.clone())
                 .unwrap_or_default(),
         }];
-        // A lift that is given back is not a stop: the row goes on where it
-        // stood, because `t` and `␛` are one move half made and then unmade.
-        events.extend(self.resume_if_carried(Some(restore))?);
+        // A lift that is given back is still a stop: `t` and `␛` are one move
+        // half made and then unmade, and the human never said the word that
+        // starts the row.
+        events.extend(self.stop_where_it_stands(id)?);
         Ok(events)
     }
 
@@ -1371,9 +1529,9 @@ impl Tree {
             id: moved.id,
             title,
         }];
-        // A move that is taken back is not a stop either: the row is where it
-        // was, and it is doing what it was doing.
-        events.extend(self.resume_if_carried(Some(moved))?);
+        // A move that is taken back leaves the row stopped, like every other
+        // landing: `Z` undoes the place, not the pause the lift made.
+        events.extend(self.stop_where_it_stands(moved.id)?);
         Ok(events)
     }
 
@@ -1480,7 +1638,11 @@ impl Tree {
     }
 
     fn hold(&mut self, id: TaskId, progress: impl Into<String>) -> Result<Vec<Event>> {
-        let state = self.node(id)?.state;
+        let node = self.node(id)?.clone();
+        if node.form == Form::Topic {
+            return Err(Verb::Hold.wrong_state(id, node.state));
+        }
+        let state = node.state;
         match state {
             NodeState::Running => {
                 self.node_mut(id)?.frame = Some(Frame {
@@ -1500,7 +1662,10 @@ impl Tree {
     }
 
     fn run(&mut self, id: TaskId) -> Result<Vec<Event>> {
-        let n = self.node(id)?;
+        let n = self.node(id)?.clone();
+        if n.form == Form::Topic {
+            return Err(Verb::Run.wrong_state(id, n.state));
+        }
         match n.state {
             // Back in line, not back in flight: only the runner dispatches,
             // and a row it was handed as `running` is one it will never look
@@ -1695,9 +1860,8 @@ impl Tree {
     /// runner's job -- and nothing earlier on the list is woken up.
     fn start_from(&mut self, id: TaskId) -> Result<Vec<Event>> {
         let node = self.node(id)?.clone();
-        let read = self.state_read(&node);
-        if !Verb::Start.accepts_form(read, node.held, node.form) {
-            return Err(Verb::Start.wrong_state(id, read));
+        if !Verb::Start.accepts_form(node.state, node.held, node.form) {
+            return Err(Verb::Start.wrong_state(id, node.state));
         }
         let level = node.parent;
         let side = match level {
@@ -1857,19 +2021,6 @@ impl Tree {
             .unwrap_or(false)
     }
 
-    /// The state a verb should be asked about.
-    ///
-    /// For a task, its own. For a topic, the state of the work inside it: a
-    /// place has no round to run, so a part in flight cannot move the topic out
-    /// of `Queued` -- and a table reading `Queued` would offer to take apart a
-    /// line whose parts have already spoken.
-    fn state_read(&self, node: &TaskNode) -> NodeState {
-        match (node.form, node.state) {
-            (Form::Topic, NodeState::Queued) if self.parts_started(node.id) => NodeState::Running,
-            _ => node.state,
-        }
-    }
-
     fn dissolve(&mut self, id: TaskId) -> Result<Vec<Event>> {
         let node = self.node(id)?.clone();
         if node.form != Form::Topic {
@@ -1879,7 +2030,12 @@ impl Tree {
             // Refused with the state the work inside is in, so the sentence
             // says why: a topic whose parts have spoken is not `Queued` news,
             // it is a line already under way.
-            return Err(Verb::Dissolve.wrong_state(id, self.state_read(&node)));
+            let found = if self.parts_started(id) {
+                NodeState::Running
+            } else {
+                node.state
+            };
+            return Err(Verb::Dissolve.wrong_state(id, found));
         }
         if self.scope == Some(id) {
             self.scope = node.parent;

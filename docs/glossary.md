@@ -284,6 +284,8 @@ what came of it.
 
 `◇` is the badge of the third thing a row can be: neither the runner's `·` nor
 a pause the human asked for, but a row waiting for the hand that wrote it.
+A place wears none: a topic has no state of its own, only the `✚` that says
+what it is and the `done/total` its parts make true.
 
 ### Subagent
 

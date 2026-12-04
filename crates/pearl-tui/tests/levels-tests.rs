@@ -150,10 +150,10 @@ fn given_a_task_in_the_hand_over_a_topic_when_the_row_is_read_then_it_names_the_
 }
 
 #[rstest]
-fn given_a_running_row_when_the_lift_is_given_back_then_the_line_says_it_goes_on() {
-    // `t` then `␛` is a move unmade, and a row that was working has to be
-    // working again -- otherwise the key that repairs a mis-press costs the run
-    // it was supposed to leave alone.
+fn given_a_running_row_when_the_lift_is_given_back_then_it_is_still_running() {
+    // `t` is refused on work in flight, so `␛` has nothing to put back and the
+    // run is untouched. A key that stopped the row to satisfy a mis-press
+    // would cost the run it was supposed to leave alone.
     let queue = Queue::new();
     let (row, _) = queue.append("read the notes");
     queue.start(row).unwrap();
@@ -163,26 +163,24 @@ fn given_a_running_row_when_the_lift_is_given_back_then_the_line_says_it_goes_on
     app.handle_key(key(KeyCode::Char('t')));
     app.handle_key(key(KeyCode::Esc));
 
-    let said = app.notice.clone().unwrap_or_default();
-    assert!(
-        said.contains("back where it was") && said.contains("goes on"),
-        "the line did not say the run came back: {said:?}"
-    );
     assert_eq!(
         app.queue.get(row).unwrap().state,
-        pearl_core::NodeState::Queued,
-        "the row came back stopped"
+        pearl_core::NodeState::Running,
+        "the row was stopped by a lift that never happened"
+    );
+    assert!(
+        app.hand.is_none(),
+        "a refused lift left a row in the hand"
     );
 }
 
 #[rstest]
-fn given_a_running_row_when_it_is_placed_then_the_line_says_it_goes_on() {
-    // A move is a detour around the list: the carry stops the row so it is not
-    // writing off the list, and the landing gives the run back. The line is the
-    // only place that says the row is working again.
+fn given_a_running_row_when_a_is_pressed_then_nothing_is_placed_and_it_keeps_running() {
+    // There is no hand to place, so `a` has nothing to put down: the refusal
+    // from `t` stands, the row keeps working, and the list is unchanged.
     let queue = Queue::new();
     let (row, _) = queue.append("read the notes");
-    queue.append("other");
+    let (other, _) = queue.append("other");
     queue.start(row).unwrap();
     let mut app = App::new(queue);
     app.queue.focus_on(row).unwrap();
@@ -190,11 +188,14 @@ fn given_a_running_row_when_it_is_placed_then_the_line_says_it_goes_on() {
     app.handle_key(key(KeyCode::Char('t')));
     app.handle_key(key(KeyCode::Char('a')));
 
-    let said = app.notice.clone().unwrap_or_default();
-    assert!(
-        said.contains("goes on"),
-        "the line did not say the moved row is working again: {said:?}"
+    assert_eq!(
+        app.queue.get(row).unwrap().state,
+        pearl_core::NodeState::Running,
+        "the row stopped without ever being lifted"
     );
+    assert_eq!(app.queue.get(other).unwrap().title, "other");
+    let titles: Vec<_> = app.queue.view().iter().map(|n| n.title.clone()).collect();
+    assert_eq!(titles, ["read the notes", "other"], "the list moved anyway");
 }
 
 #[rstest]
@@ -410,12 +411,11 @@ fn given_a_row_moved_when_it_lands_then_the_line_says_where_it_went_and_how_to_t
 }
 
 #[rstest]
-fn given_a_finished_row_in_the_hand_and_a_stopped_topic_when_it_is_put_there_then_the_line_names_both_facts()
+fn given_a_finished_row_in_the_hand_and_a_finished_topic_when_it_is_put_there_then_the_line_names_both_facts()
 {
-    // A settled answer carried into a topic that comes back to life is a
-    // finished report inside a line that is starting again. The list is the
-    // human's to rearrange, so the move is allowed -- but it is not allowed to
-    // happen without saying what it costs and what it carried.
+    // A settled answer carried into a finished topic adds no work, so the
+    // topic does not come back to life: the line says where the row went, that
+    // it stays stopped, and that it had already finished.
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     queue.start(topic).unwrap();
@@ -432,10 +432,19 @@ fn given_a_finished_row_in_the_hand_and_a_stopped_topic_when_it_is_put_there_the
 
     let said = app.notice.clone().unwrap_or_default();
     assert!(
-        said.contains("runs again") && said.contains("already finished"),
-        "the move happened without naming what it woke or what it carried: {said:?}"
+        said.contains("already finished") && said.contains("stays stopped"),
+        "the move happened without naming that the row was finished: {said:?}"
+    );
+    assert!(
+        !said.contains("runs again"),
+        "a settled row was said to have woken the line: {said:?}"
     );
     assert_eq!(app.queue.get(row).unwrap().parent, Some(topic));
+    assert_eq!(
+        app.queue.get(topic).unwrap().state,
+        pearl_core::NodeState::Done,
+        "a settled row reopened a line with nothing to run"
+    );
 }
 
 #[rstest]
