@@ -175,9 +175,9 @@ fn given_a_running_row_when_the_lift_is_given_back_then_it_is_still_running() {
 }
 
 #[rstest]
-fn given_a_running_row_when_a_is_pressed_then_nothing_is_placed_and_it_keeps_running() {
-    // There is no hand to place, so `a` has nothing to put down: the refusal
-    // from `t` stands, the row keeps working, and the list is unchanged.
+fn given_a_running_row_when_the_lift_is_placed_then_it_keeps_running_where_it_lands() {
+    // The hand carries a place, not a pause: a row at work is put down still
+    // working, and the list it lands in has not been asked to start anything.
     let queue = Queue::new();
     let (row, _) = queue.append("read the notes");
     let (other, _) = queue.append("other");
@@ -191,11 +191,12 @@ fn given_a_running_row_when_a_is_pressed_then_nothing_is_placed_and_it_keeps_run
     assert_eq!(
         app.queue.get(row).unwrap().state,
         pearl_core::NodeState::Running,
-        "the row stopped without ever being lifted"
+        "the move stopped the row"
     );
+    assert!(app.hand.is_none(), "the row was placed and kept in the hand");
     assert_eq!(app.queue.get(other).unwrap().title, "other");
     let titles: Vec<_> = app.queue.view().iter().map(|n| n.title.clone()).collect();
-    assert_eq!(titles, ["read the notes", "other"], "the list moved anyway");
+    assert_eq!(titles, ["other", "read the notes"], "the row did not land");
 }
 
 #[rstest]
@@ -414,8 +415,8 @@ fn given_a_row_moved_when_it_lands_then_the_line_says_where_it_went_and_how_to_t
 fn given_a_finished_row_in_the_hand_and_a_finished_topic_when_it_is_put_there_then_the_line_names_both_facts()
 {
     // A settled answer carried into a finished topic adds no work, so the
-    // topic does not come back to life: the line says where the row went, that
-    // it stays stopped, and that it had already finished.
+    // topic does not come back to life: the line says where the row went and
+    // that it had already finished, and nothing about whether it runs.
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     queue.start(topic).unwrap();
@@ -432,13 +433,17 @@ fn given_a_finished_row_in_the_hand_and_a_finished_topic_when_it_is_put_there_th
 
     let said = app.notice.clone().unwrap_or_default();
     assert!(
-        said.contains("already finished") && said.contains("stays stopped"),
+        said.contains("already finished"),
         "the move happened without naming that the row was finished: {said:?}"
     );
-    assert!(
-        !said.contains("runs again"),
-        "a settled row was said to have woken the line: {said:?}"
-    );
+    // A move settles nothing about the row, so the line says nothing about
+    // whether it runs: it went somewhere, and it was already over.
+    for invented in ["runs again", "stays stopped", "runs it"] {
+        assert!(
+            !said.contains(invented),
+            "the line said {invented:?} about a place change: {said:?}"
+        );
+    }
     assert_eq!(app.queue.get(row).unwrap().parent, Some(topic));
     assert_eq!(
         app.queue.get(topic).unwrap().state,
@@ -448,10 +453,10 @@ fn given_a_finished_row_in_the_hand_and_a_finished_topic_when_it_is_put_there_th
 }
 
 #[rstest]
-fn given_a_stopped_row_put_into_a_stopped_topic_when_it_lands_then_the_line_does_not_promise_a_run() {
-    // The topic reopens, but nothing under it will run: a stopped row is a row
-    // waiting for a hand, and a line that said "runs again" would be a screen
-    // promising work the queue has been told not to do.
+fn given_a_stopped_row_put_into_a_finished_topic_when_it_lands_then_the_line_promises_nothing() {
+    // The topic is as finished as its parts, and the row is stopped, so the
+    // line has nothing to promise: it says where the row went and that the
+    // move can be undone, and neither key it named starts any work.
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     queue.start(topic).unwrap();
@@ -467,13 +472,15 @@ fn given_a_stopped_row_put_into_a_stopped_topic_when_it_lands_then_the_line_does
 
     let said = app.notice.clone().unwrap_or_default();
     assert!(
-        !said.contains("runs again"),
-        "the line promised a run the queue will not make: {said:?}"
+        said.contains("in \"parser\""),
+        "the line did not say where the row went: {said:?}"
     );
-    assert!(
-        said.contains("stopped") && said.contains("runs it"),
-        "the line did not say the row is waiting for a hand: {said:?}"
-    );
+    for invented in ["runs again", "runs it", "stays stopped"] {
+        assert!(
+            !said.contains(invented),
+            "the line said {invented:?} about a place change: {said:?}"
+        );
+    }
 }
 
 #[rstest]

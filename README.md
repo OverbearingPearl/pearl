@@ -116,7 +116,8 @@ DEEPSEEK_API_KEY=... cargo run -p pearl -- run "summarize this repo"
 
 `pearl` with no argument opens the surface, because the surface is the program:
 a flat list you edit by keyboard: `a` appends a task, `t` takes one into the
-hand, `a`/`i` places it after this row or at the front of its level, `r` rewrites a live
+hand keeping whatever it is doing, `a`/`i` places it after this row or at the
+front of its level, `r` rewrites a live
 task's objective in place, `s` steers the running one, `n` nests a part, `␠`
 pauses or starts it -- a row you have just written is one of those, and on a
 topic it starts or stops the parts inside it without touching what is already

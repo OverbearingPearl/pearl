@@ -72,8 +72,10 @@
 | 0073 | [Why a row a human writes waits](0073-why-a-row-a-human-writes-waits.md) | Accepted, and it takes back the premise of [72](0072-why-a-move-gives-the-run-back.md) |
 | 0074 | [Why the row leads with the row's keys](0074-why-the-row-leads-with-the-rows-keys.md) | Accepted, and it settles the cost [73](0073-why-a-row-a-human-writes-waits.md) |
 | 0075 | [Why a page leaves the last few rounds readable](0075-why-a-page-leaves-the-last-few-rounds-readable.md) | Accepted, amends [68](0068-why-the-row-writes-the-page-that-replaces-it.md) and |
-| 0076 | [Why take refuses work in flight](0076-why-take-refuses-work-in-flight.md) | Accepted |
-| 0077 | [Why a kept row stays stopped](0077-why-a-kept-row-stays-stopped.md) | Accepted |
+| 0076 | [Why take refuses work in flight](0076-why-take-refuses-work-in-flight.md) | Superseded by [80](0080-why-a-lift-changes-a-place-and-not-a-state.md). |
+| 0077 | [Why a kept row stays stopped](0077-why-a-kept-row-stays-stopped.md) | Superseded by [80](0080-why-a-lift-changes-a-place-and-not-a-state.md). |
 | 0078 | [Why a topic has no state of its own](0078-why-a-topic-has-no-state-of-its-own.md) | Accepted |
 | 0079 | [Why a folded line can be asked for again](0079-why-a-folded-line-can-be-asked-for-again.md) | Accepted, amends [36](0036-why-an-older-tool-output-is-a-line-and-not-a-summary.md) |
+| 0080 | [Why a lift changes a place and not a state](0080-why-a-lift-changes-a-place-and-not-a-state.md) | Accepted |
+| 0081 | [Why a row typed into a line waits like every other row](0081-why-a-row-typed-into-a-line-waits-like-every-other-row.md) | Accepted |
 

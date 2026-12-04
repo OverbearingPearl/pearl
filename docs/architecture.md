@@ -754,9 +754,9 @@ the way back was a key you had to trust.
 The level is not only what the cursor is standing on. A row that holds work --
 a topic, or a task with steps of its own -- is a place words can go into, so
 standing on a topic means the words land inside it: `i` on a topic puts the new
-task first among its parts, and a topic that had stopped is reopened for the work
-it is given -- Queued again, so the runner reads it, and still stopped, so the
-new part waits with the rest until `␠` (ADR 77). That reading alone has a hole in it. A root that holds nothing but
+task first among its parts, and a topic that had finished is reopened for the
+work it is given -- Queued again, so the runner reads it, and still stopped, so
+the new part waits with the rest until `␠` (ADR 81). That reading alone has a hole in it. A root that holds nothing but
 topics has no row to put a root task beside, so no new root task can be written
 at all, and a part lifted out of a topic has nowhere to land that is not
 another topic. The level therefore has to be a thing that can be said as well as
@@ -770,11 +770,12 @@ unnarrow all put it back to the cursor's reading, because a level said about one
 row is not a claim about the next; a lift pins it to the level the lifted row
 came from, so the hand is not re-read through a topic it was handed. The prompt
 says which level it is while the words are typed (`append in "parser": `,
-`append at the root: `), the row that lands says where it went, and a landing
-that woke a stopped topic says so -- a topic that starts spending again without
-a word is the same key costing money in silence. So does a landing that carries
-a row which had already finished into a topic that is reopening: a settled
-answer inside a line that starts again is the human's call, not the list's.
+`append at the root: `), and the row that lands says where it went. Nothing
+about a landing spends anything: a row a human types lands stopped in every
+place, inside an empty topic, a stopped one and one that is at work, so the same
+key costs the same at every moment (ADR 81). A landing that carries a row
+already finished says so, because a settled answer filed into a line is a thing
+the human meant and the line would otherwise look like work.
 
 The rule answers two questions and used to answer them with one phrase. The list
 is a level: `in "parser"` while the view is inside it. The words are aimed at a
@@ -792,14 +793,14 @@ the rule drops it on a narrow window. A merge is not, because it spends a
 title, so dropping a topic on a topic asks twice and the second press is the one
 that does it.
 
-A move is a stop. The carry stops whatever was free to start -- nothing writes
-entries for a row that is off the list -- and the landing keeps the stop, at
-every door: `a`, `␛` and `Z` all put the row down stopped, and `␠` is the one key
-that gives it back (ADR 77). Work in flight is not carried at all: `t` on a
-running row is refused, and a place holding a running part cannot be lifted
-(ADR 76), so the hand always holds something stopped and the landing never
-un-stops it. The line says what the row waits for -- `; it stays stopped, ␠ runs
-it` -- for a task, and for a topic whose parts are stopped.
+A move is a place change. The hand carries a row and asks it nothing: `a`, `␛`
+and `Z` write no state, so a row at work goes on working while it is carried and
+a stopped row lands stopped (ADR 80). Nothing is refused -- a row with a part at
+work can be lifted, because a round's entries name the task and not the level
+the row stood on -- and the row's own badge is what tells the human whether the
+lift is free. A part that settles while its topic is in the hand is reported to
+the place when the row lands, so a line whose last part finished in the hand
+reads as finished rather than staying open on a part that is over.
 
 ### The screen goes where the attention is
 
@@ -1628,7 +1629,10 @@ A second projection is cheaper and runs every round: `fold_results` shortens
 the older tool outputs on the wire to `[folded: N bytes, L lines]` plus the line
 they opened with, keeping the newest twelve whole. It asks no model and writes
 no summary, because nothing is lost — the log holds every output, and the model
-can run the command again. The line moves in whole groups of sixteen outputs
+can run the command again. The line also names the entry it stands in for
+(`[seq 412]`), and `read {"seq": 412}` returns that entry's text as a tool
+result, so an output with a side effect — one that cannot be re-run — is a delay
+rather than a loss (ADR 79). The line moves in whole groups of sixteen outputs
 rather than every round, so the bytes before it are identical on two
 consecutive requests and a prefix cache still recognises them (ADR 36). The
 window is measured against what the request carries, not against the log. The

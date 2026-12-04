@@ -4,7 +4,7 @@ Date: 2026-12-04
 
 ## Status
 
-Accepted
+Superseded by [80](0080-why-a-lift-changes-a-place-and-not-a-state.md).
 
 Supersedes [71](0071-why-the-key-that-moves-a-row-also-stops-it.md) on what
 `t` does to a row that is working.

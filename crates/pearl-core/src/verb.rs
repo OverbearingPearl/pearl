@@ -75,9 +75,10 @@ impl Verb {
                 // the state the human was told not to read. The tree answers
                 // the parts question: `parts_can_run`, `parts_can_pause`.
                 Verb::Hold | Verb::Run => false,
-                // A place is lifted like a row: what cannot be lifted is work
-                // in flight, and the tree refuses that by asking its parts.
-                Verb::Take => !matches!(state, AwaitingInput),
+                // A place is lifted like a row, and a lift is a place
+                // change: a topic at work can be picked up and put back with
+                // its parts still working.
+                Verb::Take => true,
                 // A line is stopped whole the way a task is: what cannot be
                 // cancelled is what has already settled, and that row's
                 // reading is `Drop`.
@@ -93,12 +94,10 @@ impl Verb {
             };
         }
         match self {
-            // A finished row can be moved and dropped: the list is the human's
-            // to rearrange, and a task that ran is still a row on it. Work in
-            // flight is the one row a lift does not touch: taking it would cut
-            // a call short, so `t` refuses and the human stops it first. A
-            // question standing is the other: the answer is what it wants.
-            Verb::Take => !matches!(state, Running | AwaitingInput),
+            // A lift changes where a row stands and nothing else, so every
+            // row can be picked up: a finished one is still a row on the
+            // list, and one at work keeps working while it is in the hand.
+            Verb::Take => true,
             Verb::Steer => matches!(state, Queued | Running | Paused | AwaitingInput),
             Verb::Rewrite => matches!(state, Queued | Running | Paused | AwaitingInput),
             // A topic takes parts too: nesting under one is how a line of
@@ -127,7 +126,7 @@ impl Verb {
     /// queue's own error are then the same sentence about the same rule.
     pub fn expected(self) -> &'static str {
         match self {
-            Verb::Take => "a row that is not running or waiting on you",
+            Verb::Take => "any row at all",
             Verb::Steer => "a queued, running, paused or waiting row",
             Verb::Rewrite => "a queued, running, paused or waiting row",
             Verb::Nest => "a task that is not waiting on you",

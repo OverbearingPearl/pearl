@@ -394,7 +394,7 @@ const VERBS: &[Verb] = &[
         keys: "t",
         row: Some("t take"),
         tail: false,
-        en: "pick a row up so you can put it back somewhere else: the lift stops the row and everything inside it, the landing leaves it stopped, and ␠ is the one word that starts it; work in flight is refused, and r retypes it in your hand while ␛ gives it back",
+        en: "pick a row up so you can put it back somewhere else: the row keeps whatever it is doing, so a move never starts or stops work; r retypes it in your hand while ␛ gives it back",
         zh: "把一行取到手上，好放回别的层级：取起时这一行和它里面的都停住，放下后仍然停着，按 ␠ 才重新开始；正在跑的行不允许取，拿在手上时按 r 改写它，按 ␛ 原样放回",
     },
     Verb {
@@ -1265,33 +1265,15 @@ impl App {
         }
     }
 
-    /// The host that a row placed on this level would wake, when it is asleep:
-    /// a stopped topic or a settled task comes back to life for words put into
-    /// it, and that is a run the human is paying for.
-    fn host_wakes(&self, level: Option<TaskId>) -> Option<TaskId> {
-        level.and_then(|id| self.queue.get(id)).and_then(|node| {
-            let stopped = node.held || matches!(node.state, NodeState::Done | NodeState::Failed);
-            stopped.then_some(node.id)
-        })
-    }
 
-    /// What the screen says about a row that just landed: where, whether it
-    /// woke the row it landed in, and whether the row itself starts.
-    ///
-    /// A row that waits changes both clauses. The host still opens -- it has
-    /// to, or the row has no path to the runner -- but opening a topic costs
-    /// nothing, so the line owes no warning about it; what it owes is the key
-    /// that lets the row go, because `◇` says "waits for you" and not for
-    /// what. A row that starts says the other half: a topic that begins
-    /// spending again without a word is the same key costing money in silence.
-    fn landed(&self, said: &str, level: Option<TaskId>, woke: Option<TaskId>, waits: bool) -> String {
+    /// The line a landing leaves behind: where the row went, and the one key
+    /// it is owed when it is stopped. A move starts and stops nothing, so the
+    /// sentence never promises a run the human did not ask for.
+    fn landed(&self, said: &str, level: Option<TaskId>, waits: bool) -> String {
         let mut line = format!("{said} {}", match level {
             Some(id) => format!("in \"{}\"", self.title_of(id)),
             None => String::from("at the root"),
         });
-        if let Some(host) = woke.filter(|_| !waits) {
-            line.push_str(&format!("; \"{}\" runs again", self.title_of(host)));
-        }
         if waits {
             line.push_str("; ␠ runs it");
         }
@@ -1305,12 +1287,6 @@ impl App {
             .unwrap_or_else(|| String::from("that row"))
     }
 
-    /// Whether the events of a move say its row went back to work.
-    ///
-    /// A row that was running when it was lifted goes on when it lands, so the
-    /// line that reports a move has to say so: a row that keeps working after
-    /// being moved is a different thing from a row the move left stopped, and
-    /// the human is the one who has to know which they got.
     /// Step the words out of the row the cursor stands on, and say where they
     /// went: this is the one level the screen cannot show by itself.
     fn step_out(&mut self) {
@@ -1881,7 +1857,7 @@ impl App {
                 }
                 if self.did("put back", self.queue.undo_move()).is_some() {
                     self.notice = Some(String::from(
-                        "the row is back where it was; it stays stopped until ␠",
+                        "the row is back where it was",
                     ));
                 }
             }
@@ -1936,9 +1912,8 @@ impl App {
                     if let Some(id) = self.hand.take() {
                         let outcome = self.queue.put_back(id);
                         if self.did("put back", outcome).is_some() {
-                            self.notice = Some(String::from(
-                                "the task is back where it was, still stopped; ␠ runs it",
-                            ));
+                            self.notice =
+                                Some(String::from("the row is back where it was"));
                         }
                     }
                     self.aside = None;
@@ -2112,13 +2087,10 @@ impl App {
                     return;
                 }
                 if let Some(id) = self.target("take") {
-                    // The lift is a stop, for the row and everything inside
-                    // it, and the landing does not give the run back: the
-                    // human put the row somewhere, which is not the same act
-                    // as telling it to go. Work in flight is refused instead
-                    // of stopped -- a row that is writing is not a row the
-                    // human has finished placing, and stopping it is a key of
-                    // its own.
+                    // A lift changes where a row stands and nothing else: a
+                    // row at work goes on working in the hand, and one that
+                    // was stopped lands stopped. Both `␠` and the row's work
+                    // are the same before and after the move.
                     let outcome = self.queue.take(id);
                     if let Some((lifted, _)) = self.did("take", outcome) {
                         self.hand = Some(lifted);
@@ -3251,7 +3223,6 @@ impl App {
             Position::Root => None,
             _ => self.queue.level(),
         };
-        let woke = self.host_wakes(level);
         // Words typed here are the human's to start. A task lands waiting, so a
         // list can be composed before any of it is paid for; a topic is a place
         // and has no round to start, so it lands like a place.
@@ -3260,9 +3231,9 @@ impl App {
         } else {
             self.queue.place(request, position)
         };
-        // Whether the row actually waits is the tree's answer, not the form's:
-        // a part typed into a line that is going joins that line and starts
-        // with it, while a part typed into a stopped line stands still.
+        // Whether the row waits is the tree's answer, not the form's: a task
+        // typed anywhere waits for `␠`, and a topic is a place with no round
+        // to start.
         let landed = outcome.as_ref().ok().map(|(id, _)| *id);
         if let Some(id) = landed {
             let _ = self.queue.focus_on(id);
@@ -3281,7 +3252,7 @@ impl App {
             other => other,
         };
         if self.did(verb, outcome).is_some() {
-            self.notice = Some(self.landed(said, level, woke, waits));
+            self.notice = Some(self.landed(said, level, waits));
         }
     }
 
@@ -3341,33 +3312,19 @@ impl App {
             }
             return;
         }
-        // Read before the move: a finished row put inside a topic that comes
-        // back to life is a settled answer in a line that is starting again,
-        // and the human is the one who can tell whether that is what they
-        // meant.
+        // Read before the move: a settled row dropped into a line is an
+        // answer the human is filing, and the line says so.
         let settled = self.queue.get(id).is_some_and(|n| n.is_settled());
-        let form = self.queue.get(id).map(|n| n.form);
         let outcome = self.queue.place_node(id, position);
         match self.did("place", outcome) {
             // A refused placement must not swallow the hand: the node stays
             // lifted, and it is still theirs to put somewhere else.
             None => self.hand = Some(id),
             Some(_) => {
-                // The landing does not give the run back: the lift stopped the
-                // row, and a place is not the word that starts it. The line
-                // says where it went and the one key that is owed.
-                let mut line = self.landed("placed", host, None, false);
-                // The landing keeps the stop for a place too: the topic is a
-                // row the human put somewhere, and what is inside it waits for
-                // the same one key.
-                let waits = match form {
-                    Some(Form::Task) => true,
-                    Some(Form::Topic) => self.queue.parts_can_run(id),
-                    _ => false,
-                };
-                if waits {
-                    line.push_str("; it stays stopped, ␠ runs it");
-                }
+                // A move is a place change: the row keeps whatever it was
+                // doing, so the line says where it went and nothing about
+                // starting or stopping it.
+                let mut line = self.landed("placed", host, false);
                 if settled {
                     line.push_str("; the row had already finished");
                 }
@@ -4382,15 +4339,6 @@ impl App {
         QueueError::SteeringNeedsTarget => String::from("steering needs a task to aim at"),
         QueueError::Empty => String::from("a task needs a word"),
         QueueError::NothingToPutBack => String::from("no row has been moved since the last one stayed"),
-        QueueError::WorkInFlight(id) => {
-            if self.queue.get(*id).map(|n| n.state) == Some(NodeState::Running) {
-                String::from("it is still running; ␠ stops it, and then the row can move")
-            } else {
-                String::from(
-                    "a part of it is still running; ␠ on that part stops it, and then this row can move",
-                )
-            }
-        }
     }
 }
 }

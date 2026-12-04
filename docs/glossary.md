@@ -87,11 +87,10 @@ waited would park the line with nothing on the screen to say why.
 The lifted node: `t` takes a row off the list and keeps it whole, parts and all.
 `a` puts it back where the cursor is, `i` at the front, `r` renames it, and
 `␛` gives it back the place it came from -- a lift is a move half made, not a
-discard. Taking a row that is working stops it first, where it was, and putting
-it down starts it again from there: the stop lasts only while the row is in the
-hand, so `t` and `␛` leave the queue as it was. A row that was already stopped
-stays stopped -- a move does not change whether a row runs. A row with a part
-still running cannot be lifted.
+discard. A lift changes a place and nothing else: a row at work goes on working
+while it is carried, a stopped row lands stopped, and `t`, `a`, `␛` and `Z` never
+start or stop anything, so the hand needs no refusal and offers the row's own
+badge as the whole answer (ADR 80).
 
 ### Topic
 

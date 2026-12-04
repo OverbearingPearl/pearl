@@ -4,7 +4,7 @@ Date: 2026-12-04
 
 ## Status
 
-Accepted
+Superseded by [80](0080-why-a-lift-changes-a-place-and-not-a-state.md).
 
 Supersedes [72](0072-why-a-move-gives-the-run-back.md).
 

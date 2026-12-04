@@ -47,28 +47,23 @@ fn given_a_settled_task_when_pause_is_pressed_then_the_surface_says_why_not() {
 }
 
 #[rstest]
-fn given_a_running_task_when_take_is_pressed_then_it_is_refused_and_keeps_running() {
-    // Work in flight is the one thing a lift does not move: the entry is
-    // being written, and the row is not the human's to rearrange until it
-    // stops. The refusal has to say which key stops it, or the row is a dead
-    // end the human reads twice.
+fn given_a_running_task_when_take_is_pressed_then_it_is_picked_up_and_keeps_running() {
+    // A lift moves a row and settles nothing about it: the round under way is
+    // named by the task, so it goes on writing while the human carries the row
+    // to the place it should stand (ADR 80).
     let mut app = App::new(one(NodeState::Running));
     press(&mut app, 't');
 
     assert!(
-        app.hand.is_none(),
-        "a running row was picked up: {:?}",
+        app.hand.is_some(),
+        "a running row could not be lifted: {:?}",
         app.notice
     );
-    let notice = app.notice.clone().unwrap_or_default();
-    assert!(
-        notice.contains("still running") && notice.contains("␠"),
-        "the refusal did not name the key that stops it: {notice:?}"
-    );
+    let held = app.hand.unwrap();
     assert_eq!(
-        app.queue.get(app.queue.focus().unwrap()).unwrap().state,
+        app.queue.get(held).unwrap().state,
         NodeState::Running,
-        "the refused lift stopped the run anyway"
+        "the lift stopped the run"
     );
 }
 
@@ -96,9 +91,9 @@ fn given_a_finished_task_when_take_is_pressed_then_it_lifts_from_the_list() {
 }
 
 #[rstest]
-fn given_a_task_waiting_on_an_answer_when_take_is_pressed_then_the_key_names_the_state_it_needed() {
-    // A question standing is the one thing a lift cannot take: the answer is
-    // what that row wants, and a lifted row leaves the loop waiting on nobody.
+fn given_a_task_waiting_on_an_answer_when_take_is_pressed_then_the_question_comes_with_it() {
+    // A row standing on a question is a row like any other to move: the
+    // answer is written for the task, and the task is what the hand carries.
     let queue = Queue::new();
     let (id, _) = queue.append("the task");
     queue.start(id).unwrap();
@@ -106,11 +101,15 @@ fn given_a_task_waiting_on_an_answer_when_take_is_pressed_then_the_key_names_the
     let mut app = App::new(queue);
     press(&mut app, 't');
 
-    assert!(app.hand.is_none(), "the waiting row was lifted anyway");
-    let notice = app.notice.clone().unwrap_or_default();
     assert!(
-        notice.contains("take") && notice.contains("waiting"),
-        "the refusal does not say what the row needed: {notice:?}"
+        app.hand.is_some(),
+        "the waiting row was refused a lift: {:?}",
+        app.notice
+    );
+    assert_eq!(
+        app.queue.get(id).unwrap().state,
+        NodeState::AwaitingInput,
+        "the lift answered the question"
     );
 }
 

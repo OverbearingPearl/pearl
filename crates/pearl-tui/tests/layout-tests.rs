@@ -1018,10 +1018,11 @@ fn row_of(state: &str) -> String {
 #[rstest]
 #[case::queued("queued", &["t take", "r rewrite", "s steer", "␠ pause", "c cancel"], &["R retry", "c drop", "s answer"])]
 #[case::held("held", &["t take", "r rewrite", "s steer", "␠ run", "c cancel"], &["␠ pause"])]
-// A running row offers no `t take`: work in flight is not a row the human can
-// rearrange, and the one key that stops it is `space`, on the row itself.
-#[case::running("running", &["r rewrite", "s steer", "␠ pause", "c cancel"], &["t take", "R retry", "c drop"])]
-#[case::awaiting("awaiting", &["s answer", "r rewrite", "c cancel"], &["t take", "␠ pause", "R retry"])]
+// A running row offers `t take` like every other row: a lift changes where a
+// row stands and nothing else, so the row keeps working in the hand and `space`
+// is still the only key that stops it.
+#[case::running("running", &["t take", "r rewrite", "s steer", "␠ pause", "c cancel"], &["R retry", "c drop"])]
+#[case::awaiting("awaiting", &["t take", "s answer", "r rewrite", "c cancel"], &["␠ pause", "R retry"])]
 #[case::paused("paused", &["t take", "r rewrite", "s steer", "␠ run", "c cancel"], &["␠ pause"])]
 #[case::done("done", &["t take", "R retry", "c drop"], &["r rewrite", "s steer", "␠ pause"])]
 #[case::failed("failed", &["t take", "R retry", "c drop"], &["r rewrite", "s steer", "␠ pause"])]

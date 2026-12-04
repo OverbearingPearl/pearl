@@ -306,9 +306,11 @@ fn given_a_topic_with_one_running_part_and_one_waiting_when_space_is_pressed_the
 }
 
 #[rstest]
-fn given_a_topic_holding_a_running_part_when_take_is_pressed_then_the_lift_is_refused() {
-    // Work in flight is not the human's to rearrange: a topic that holds a
-    // running part stays where it is, and the screen says which key stops it.
+fn given_a_topic_holding_a_running_part_when_take_is_pressed_then_it_is_lifted_and_the_part_keeps_working()
+{
+    // The hand moves a row and asks nothing of the work inside it: the part at
+    // work is written for under its own name, so the topic can be carried
+    // while the round goes on.
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     let (lexer, _) = queue.add_child(topic, "the lexer").unwrap();
@@ -318,25 +320,28 @@ fn given_a_topic_holding_a_running_part_when_take_is_pressed_then_the_lift_is_re
 
     app.handle_key(key(KeyCode::Char('t')));
 
-    assert!(app.hand.is_none(), "a topic with work in flight was lifted");
+    assert!(app.hand.is_some(), "a topic at work could not be lifted");
     assert_eq!(
         queue.get(lexer).unwrap().state,
         NodeState::Running,
-        "the refused lift stopped the part at work"
+        "the lift stopped the part at work"
     );
     let screen = pearl_tui::screen(&app, 100, 20);
     assert!(
-        screen.contains("still running") && screen.contains('␠'),
-        "the screen did not say why the row could not be taken:\n{screen}"
+        screen.contains("(in hand)"),
+        "the screen does not say the row is in the hand:\n{screen}"
+    );
+    assert!(
+        !screen.contains("still running"),
+        "the screen refused a lift it made:\n{screen}"
     );
 }
 
 #[rstest]
-fn given_a_topic_taken_and_put_down_when_the_screen_is_read_then_every_part_is_stopped_and_says_so()
-{
-    // `t` is a stop for the row and everything inside it, and the landing
-    // keeps it: a row put back on the list is a row the human has time to
-    // think about, and `␠` is the one key that gives it back.
+fn given_a_topic_taken_and_put_down_when_the_screen_is_read_then_each_part_keeps_its_own_state() {
+    // Nothing about a part's state is the move's to decide: the part the human
+    // stopped still wears `‖`, the one that finished still wears `✓`, and the
+    // line says where the row went rather than what it will do there.
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     let (lexer, _) = queue.add_child(topic, "the lexer").unwrap();
@@ -355,11 +360,15 @@ fn given_a_topic_taken_and_put_down_when_the_screen_is_read_then_every_part_is_s
     assert_eq!(
         queue.get(lexer).unwrap().state,
         NodeState::Paused,
-        "a part came back from the move running"
+        "a part came back from the move in another state"
     );
     let screen = pearl_tui::screen(&app, 100, 20);
     assert!(
-        screen.contains("stays stopped") && screen.contains("␠ runs it"),
-        "the line did not say the row waits for the human:\n{screen}"
+        screen.contains("‖ ↳ the lexer") && screen.contains("✓ ↳ the ast"),
+        "the parts do not wear the states they kept:\n{screen}"
+    );
+    assert!(
+        !screen.contains("stays stopped") && !screen.contains("runs it"),
+        "the line promised something about a state the move left alone:\n{screen}"
     );
 }

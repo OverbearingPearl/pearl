@@ -295,45 +295,46 @@ fn given_a_taken_topic_when_it_is_placed_at_the_end_then_the_whole_line_moves() 
 }
 
 #[rstest]
-fn given_a_topic_with_a_part_running_when_take_arrives_then_it_is_refused() {
-    // A row can be lifted while it runs -- taking it stops it -- but a part is
-    // not the row the key was pressed on, so stopping it is not the queue's to
-    // decide.
+fn given_a_topic_with_a_part_running_when_it_is_taken_then_the_part_keeps_working() {
+    // A lift changes where a row stands and nothing else. A topic at work is
+    // a row the human can pick up; the part inside it is already being
+    // written for, under its own id, and the hand does not cut it short.
     let q = Queue::new();
     let (topic, _) = q.topic("parser").unwrap();
     let (part, _) = q.add_child(topic, "lexer").unwrap();
     q.start(part).unwrap();
 
-    let refused = q.take(topic).unwrap_err();
+    q.take(topic).unwrap();
 
-    assert!(
-        matches!(refused, QueueError::WorkInFlight(id) if id == topic),
-        "{refused}"
-    );
     assert_eq!(
         q.get(part).unwrap().state,
         NodeState::Running,
-        "the refusal stopped a part anyway"
+        "the lift stopped a part the human did not name"
+    );
+    assert_eq!(
+        q.get(topic).unwrap().parent,
+        None,
+        "the topic is in the hand, not on a level"
     );
 }
 
 #[rstest]
-fn given_two_queued_when_the_second_is_taken_placed_now_then_both_wait_until_started(
+fn given_two_queued_when_the_second_is_taken_placed_now_then_no_key_is_owed(
     empty: Queue,
 ) {
     let (a, _) = empty.append("A");
     let (b, _) = empty.append("B");
     empty.hold(a, "").unwrap();
-    // Pull B out and re-place it at the front. The move stops it where the lift
-    // did, so the front of the list is still stopped until the human says so.
+    // Pull B out and re-place it at the front. Neither the lift nor the
+    // landing says anything about whether it runs: B was free when it was
+    // picked up, so it is free where it lands, and the front of the list is
+    // where the runner looks first.
     empty.take(b).unwrap();
     empty.place_node(b, Position::Now).unwrap();
-    assert_eq!(empty.next_queued(), None, "a moved row went on by itself");
-    assert!(empty.get(b).unwrap().held);
-    assert!(empty.get(a).unwrap().held);
+    assert!(!empty.get(b).unwrap().held, "the move stopped a free row");
     assert_eq!(empty.get(b).unwrap().state, NodeState::Queued);
-    empty.run(b).unwrap();
-    assert_eq!(empty.next_queued(), Some(b), "␠ did not put it back in line");
+    assert_eq!(empty.next_queued(), Some(b), "the moved row is first");
+    assert!(empty.get(a).unwrap().held);
 }
 
 #[rstest]
@@ -411,26 +412,23 @@ fn given_queue_when_placed_now_then_it_jumps_the_front(empty: Queue) {
 }
 
 #[rstest]
-fn given_a_task_at_work_when_the_row_is_taken_then_it_is_refused_and_keeps_working(
+fn given_a_task_at_work_when_the_row_is_taken_then_it_keeps_working_in_the_hand(
     running: (Queue, pearl_core::TaskId),
 ) {
-    // A row at work is not the list's to cut: an answer is on its way back, and
-    // a row off the list cannot receive it. The refusal names the row, and the
-    // row goes on -- the human stops it with `␠` first.
+    // A lift is a place change. The row's entries name the task, not the level
+    // it stood on, so the round under way goes on writing while the human
+    // carries the row somewhere else.
     let (q, id) = running;
     q.note(id, "reading the file").unwrap();
 
-    let refused = q.take(id).unwrap_err();
+    q.take(id).unwrap();
 
-    assert!(
-        matches!(refused, QueueError::WorkInFlight(work) if work == id),
-        "{refused}"
-    );
     let node = q.get(id).unwrap();
-    assert_eq!(node.state, NodeState::Running, "the refusal stopped the row");
+    assert_eq!(node.state, NodeState::Running, "the lift stopped the row");
+    assert_eq!(node.parent, None, "a lifted row is not on a level");
     assert!(
-        q.view().iter().any(|n| n.id == id),
-        "a refused lift took the row off the list"
+        !q.view().iter().any(|n| n.id == id),
+        "a row in the hand was still drawn in the list"
     );
 }
 
@@ -1151,7 +1149,10 @@ fn given_a_finished_topic_when_work_is_typed_inside_then_the_topic_runs_again() 
 }
 
 #[rstest]
-fn given_a_stopped_topic_when_a_task_is_moved_into_it_then_the_row_lands_stopped() {
+fn given_a_stopped_topic_when_a_free_task_is_moved_into_it_then_only_the_part_says_stopped() {
+    // A move changes where a row stands, so it changes nothing about whether
+    // the row runs: the part the human stopped is still stopped, and the row
+    // that was free is still free, because the line's stop lives on the part.
     let q = Queue::new();
     let (topic, _) = q.place(Request::topic("parser"), Position::Last).unwrap();
     let (child, _) = q.add_child(topic, "the lexer").unwrap();
@@ -1164,10 +1165,14 @@ fn given_a_stopped_topic_when_a_task_is_moved_into_it_then_the_row_lands_stopped
 
     assert_eq!(q.get(loose).unwrap().parent, Some(topic));
     assert!(
-        q.get(loose).unwrap().held,
-        "the moved row started in a line the human had stopped"
+        !q.get(loose).unwrap().held,
+        "the move stopped a row that was free"
     );
-    assert_eq!(q.next_queued(), None, "a stopped line handed out work");
+    assert!(
+        q.get(child).unwrap().held,
+        "the move started a row the human had stopped"
+    );
+    assert_eq!(q.next_queued(), Some(loose), "the free row is still free");
 }
 
 #[rstest]
@@ -1475,6 +1480,32 @@ fn given_words_a_human_typed_inside_a_finished_topic_when_the_runner_looks_then_
 
     q.run(new).unwrap();
     assert_eq!(q.next_queued(), Some(new));
+}
+
+#[rstest]
+fn given_a_topic_with_a_part_running_when_a_part_is_typed_then_the_new_part_waits() {
+    // The same key costs the same thing wherever it is pressed: a row typed
+    // into a line that is going does not join its motion, because the human
+    // cannot read that motion off the screen before pressing Enter (ADR 81).
+    let q = Queue::new();
+    let (topic, _) = q.topic("parser").unwrap();
+    let (part, _) = q.add_child(topic, "the lexer").unwrap();
+    q.start(part).unwrap();
+
+    let (new, _) = q
+        .place_held(Request::task("parse strings"), Position::Into(topic))
+        .unwrap();
+
+    assert!(
+        q.get(new).unwrap().held,
+        "a part typed into a going line started itself"
+    );
+    q.complete(part, "done").unwrap();
+    assert_eq!(
+        q.next_queued(),
+        None,
+        "the line went on with a part the human had not released"
+    );
 }
 
 #[rstest]
