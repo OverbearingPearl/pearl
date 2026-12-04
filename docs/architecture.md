@@ -1627,7 +1627,15 @@ of a page that forgets is one sentence rather than work nobody can recover.
 
 A second projection is cheaper and runs every round: `fold_results` shortens
 the older tool outputs on the wire to `[folded: N bytes, L lines]` plus the line
-they opened with, keeping the newest twelve whole. It asks no model and writes
+they opened with, keeping the newest twelve whole -- twelve being a ceiling on
+how many outputs a request carries, not a size. What those twelve may weigh is
+the other half of the same rule: the tail is bounded by `fold_at / 4`, at least
+1000 tokens, so a night of forty-kilobyte outputs cannot carry twelve of them
+and push the request past the point the fold was aiming at (ADR 82). The newest
+output is carried whatever it weighs: a round shown a stub of what it just ran
+has nothing to answer from. Past that budget the work in hand stops growing and
+the line folds everything older than it at once, the seam of sixteen yielding to
+the weight rather than the weight to the seam. It asks no model and writes
 no summary, because nothing is lost — the log holds every output, and the model
 can run the command again. The line also names the entry it stands in for
 (`[seq 412]`), and `read {"seq": 412}` returns that entry's text as a tool

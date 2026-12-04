@@ -8,9 +8,12 @@ Accepted, amends [68](0068-why-the-row-writes-the-page-that-replaces-it.md) and
 [37](0037-why-the-fold-point-is-three-eighths-of-the-window.md). Not yet in the
 code: `take_page` still covers from the first entry to the watermark.
 
-Amended by [79](0079-why-a-folded-line-can-be-asked-for-again.md), which answers
-the other half of what a page leaves behind: the range it covers is already an
-address, and after 79 the entries inside it can be read again by number.
+Amended by [82](0082-why-the-work-in-hand-is-bounded-by-weight.md), whose
+`Budget::of` is the ceiling this page's tail was given, so the two tails now
+share one scale; and by [79](0079-why-a-folded-line-can-be-asked-for-again.md),
+which answers the other half of what a page leaves behind: the range it covers
+is already an address, and after 79 the entries inside it can be read again by
+number.
 
 ## Context
 

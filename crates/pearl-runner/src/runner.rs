@@ -1248,14 +1248,20 @@ impl<P: Provider + Sync> Runner<P> {
             // fortieth reading of the first `grep` is worth nothing the first
             // reading was not. The log keeps them whole, so the model loses
             // nothing it cannot ask for again.
+            // The tail and the line are one decision, so they are one value:
+            // the fold point decides what may be carried whole, and the step
+            // decides where the line leaves it. The meter weighs the tail in
+            // the provider's own scale, because a budget in tokens is only a
+            // budget if the count is in tokens.
+            let fold = pearl_log::Fold::new(KEEP_RESULTS, RESULT_STEP, self.fold_at())
+                .metered(self.meter);
             let folded = pearl_log::fold_results(
                 &mut messages,
-                |m| m.tool_call_id.is_some(),
+                |m| m.tool_call_id.as_ref().map(|_| (None, m.content.as_str())),
                 |m| &mut m.content,
-                KEEP_RESULTS,
-                RESULT_STEP,
+                &fold,
             );
-            if folded > self.stubbed.get() {
+            if folded.folded > self.stubbed.get() {
                 // A stretch is born into a conversation that may already hold
                 // folds -- a row the human resumed, a queue the window
                 // restored. Those are the run's shape, and the notice that
@@ -1263,7 +1269,7 @@ impl<P: Provider + Sync> Runner<P> {
                 // at "round 1" is the one line a long report did not need.
                 // What this row's own rounds do to the conversation is the
                 // news.
-                self.stubbed.set(folded);
+                self.stubbed.set(folded.folded);
                 if rounds > 1 {
                     // The fold prepares the round now starting, which the row
                     // has not billed yet: its number is the charged rounds
@@ -1277,8 +1283,12 @@ impl<P: Provider + Sync> Runner<P> {
                         id,
                         said,
                         format!(
-                            "results: folded {folded} older tool outputs to a line each; \
-                             the log keeps them whole"
+                            "results: folded {} older tool outputs to a line each, kept the \
+                             newest {} whole ({} of {} tokens); the log keeps them whole",
+                            folded.folded,
+                            folded.whole,
+                            folded.carried,
+                            fold.tail().tokens()
                         ),
                     );
                 }
@@ -2301,18 +2311,18 @@ async fn run_child<P: Provider>(
         // newest few are the work in hand. Without this a child that reads
         // forty files re-sent all forty on every round, and the fan-out that
         // exists to spend less spent more.
+        let fold = pearl_log::Fold::new(KEEP_RESULTS, RESULT_STEP, settings.fold_at());
         let folded = pearl_log::fold_results(
             &mut messages,
-            |m| m.tool_call_id.is_some(),
+            |m| m.tool_call_id.as_ref().map(|_| (None, m.content.as_str())),
             |m| &mut m.content,
-            KEEP_RESULTS,
-            RESULT_STEP,
+            &fold,
         );
-        if folded > stubbed {
+        if folded.folded > stubbed {
             // A child going on is born into a conversation that already holds
             // folds, and the notice that announced them is still on the row;
             // the stretch's first round sets the baseline and says nothing.
-            stubbed = folded;
+            stubbed = folded.folded;
             if rounds > 1 {
                 let said = queue.get(id).map(|n| n.cost.rounds as usize + 1).unwrap_or(rounds);
                 let _ = queue.notice_at(
@@ -2320,8 +2330,12 @@ async fn run_child<P: Provider>(
                     &clock(),
                     said,
                     format!(
-                        "results: folded {folded} older tool outputs to a line each; \
-                         the log keeps them whole"
+                        "results: folded {} older tool outputs to a line each, kept the \
+                         newest {} whole ({} of {} tokens); the log keeps them whole",
+                        folded.folded,
+                        folded.whole,
+                        folded.carried,
+                        fold.tail().tokens()
                     ),
                 );
             }

@@ -521,3 +521,136 @@ async fn given_a_round_that_writes_a_page_and_answers_nothing_when_the_report_is
         "the person was not told a page replaced the rounds above it:\n{report}"
     );
 }
+
+// Thirteen readings of one eight-kilobyte file: twenty-six thousand tokens of
+// output, which is more than the work in hand may carry. The count of twelve
+// would have carried all thirteen -- and folded nothing, because the seam had
+// not moved. The budget is what makes the tail small enough to answer from.
+/// A night of reading one big file, billing what it was sent. `Printer` bills
+/// a flat thousand tokens, which teaches the meter that an eight-kilobyte
+/// output costs a tenth of what it does; a story about a budget would then be
+/// measuring the lie.
+struct Reader {
+    rounds: usize,
+    asked: Mutex<Vec<CompletionRequest>>,
+    done: AtomicUsize,
+}
+
+impl Reader {
+    fn last(&self) -> CompletionRequest {
+        self.asked.lock().unwrap().last().unwrap().clone()
+    }
+}
+
+impl Provider for Reader {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let billed = request
+            .messages
+            .iter()
+            .map(|m| m.content.chars().count() as u32)
+            .sum::<u32>()
+            .div_ceil(4);
+        self.asked.lock().unwrap().push(request);
+        let mut done = if self.done.fetch_add(1, Ordering::SeqCst) < self.rounds {
+            Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "bash".into(),
+                        arguments: read_work().into(),
+                    },
+                }],
+                usage: Usage::default(),
+            }
+        } else {
+            Completion::text("the file is the same every time", "mock")
+        };
+        done.usage = Usage {
+            prompt_tokens: billed,
+            completion_tokens: 20,
+            cached_tokens: 0,
+        };
+        Ok(done)
+    }
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_night_of_outputs_heavier_than_the_work_in_hand_holds_when_the_report_is_read_then_the_older_ones_are_a_line_and_the_row_says_what_the_tail_weighed()
+ {
+    let dir = TempDir::new().unwrap();
+    let body = "x".repeat(6_000);
+    std::fs::write(dir.path().join("work.txt"), format!("{body}\n")).unwrap();
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let queue = Queue::new();
+    let reader = Reader {
+        rounds: 13,
+        asked: Mutex::new(Vec::new()),
+        done: AtomicUsize::new(0),
+    };
+    let mut runner = Runner::new(queue.clone(), reader, store, "mock")
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::Full);
+    queue.append("read work.txt until you are sure");
+
+    runner.run().await.unwrap();
+
+    let last = runner.provider().last();
+    let outputs: Vec<&str> = last
+        .messages
+        .iter()
+        .filter(|m| m.tool_call_id.is_some())
+        .map(|m| m.content.as_str())
+        .collect();
+    // The seam sits at sixteen, and thirteen outputs never reach it. Every one
+    // of them is older than the work in hand, so every one of them is a line:
+    // the budget wins, because the alternative is a request past the point the
+    // fold was aiming at.
+    assert_eq!(outputs.len(), 13, "the night did not happen");
+    let stubs = outputs.iter().filter(|out| out.starts_with("[folded:")).count();
+    let whole = outputs.len() - stubs;
+    assert!(
+        stubs > 0,
+        "thirteen outputs of six kilobytes were all carried whole: {:?}",
+        outputs
+            .iter()
+            .map(|o| &o[..o.len().min(40)])
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        whole < 12,
+        "the work in hand was still counted rather than weighed: {whole} outputs"
+    );
+    assert!(
+        outputs[12].contains(&body),
+        "the round was not shown the output it had just asked for"
+    );
+
+    let app = pearl_tui::App::new(queue);
+    let report = rows_text!(pearl_tui::report_lines(&app, 200));
+    // The newest notice is the fold as it stood when the count last grew: a row
+    // is not interrupted every round to say the same budget again.
+    let notice = report
+        .lines()
+        .rev()
+        .find(|line| line.contains("kept the newest"))
+        .unwrap_or_else(|| panic!("the row never said what the tail weighed:\n{report}"));
+    let tail: usize = notice
+        .split("kept the newest ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("the notice names no count: {notice}"));
+    assert!(
+        tail < 12,
+        "the notice says twelve outputs were carried whatever they weighed: {notice}"
+    );
+    assert!(
+        notice.contains("of 12000 tokens"),
+        "the notice does not say what the tail was bounded by: {notice}"
+    );
+}
