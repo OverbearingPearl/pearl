@@ -126,7 +126,7 @@ fn given_two_tasks_on_one_ledger_when_one_is_asked_what_it_touched_then_it_names
     assert_eq!(ops.report("task-c"), None);
 }
 
-/// The ledger counts what it can name; the report counts what the tree did.
+/// The ledger counts what it can name; the report names what the tree did.
 /// A screen that printed one number as if it were the other sent a person to
 /// look for files a shell command had written without naming them.
 #[rstest]
@@ -160,8 +160,8 @@ fn given_a_row_that_wrote_a_file_and_ran_a_command_when_it_read_what_it_touched_
         "the count did not say what it measures:\n{said}"
     );
     assert!(
-        said.contains("the report says how many paths the tree actually changed"),
-        "the screen did not point at the tree's own count:\n{said}"
+        said.contains("the report names the paths the tree actually changed"),
+        "the screen did not point at the tree's own paths:\n{said}"
     );
 }
 

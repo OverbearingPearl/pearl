@@ -294,8 +294,8 @@ impl Ops {
     /// What one task touched, as words a screen can show: its paths oldest
     /// first, and how many commands it ran whose writes are only visible as
     /// a whole-tree image (ADR 28 leaves those unlisted per file).
-    /// The count says what it measures and points at the report's tree count,
-    /// which is the one that includes those writes.
+    /// The count says what it measures and points at the report's own paths,
+    /// which are the ones that include those writes.
     pub fn report(&self, task: &str) -> Option<String> {
         let ledger = self.ledger();
         let mut ops: Vec<(u64, &Entry)> = ledger
