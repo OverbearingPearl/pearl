@@ -4,7 +4,10 @@ Date: 2026-11-28
 
 ## Status
 
-Accepted
+Accepted, amended by
+[79](0079-why-a-folded-line-can-be-asked-for-again.md): the line now carries the
+entry number of the output it stands in for, so the bytes it drops can be asked
+for again.
 
 ## Context
 

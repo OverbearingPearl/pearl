@@ -2,77 +2,78 @@
 
 | # | Title | Status |
 |---|-------|--------|
-| 0001 | [Record architecture decisions](0001-record-architecture-decisions.md) |  |
-| 0002 | [Why the queue is the core](0002-why-the-queue-is-the-core.md) |  |
-| 0003 | [Why Rust](0003-why-rust.md) |  |
-| 0004 | [Why no LSP](0004-why-no-lsp.md) |  |
-| 0005 | [Why the Windows sandbox is AppContainer and a Job Object](0005-why-the-windows-sandbox-is-appcontainer-and-a-job-object.md) |  |
-| 0007 | [Why folding is a projection](0007-why-folding-is-a-projection.md) |  |
-| 0008 | [Why edits are anchored and revertible](0008-why-edits-are-anchored-and-revertible.md) |  |
-| 0009 | [Why one provider interface](0009-why-one-provider-interface.md) |  |
-| 0010 | [Why steering drains at the boundary](0010-why-steering-drains-at-the-boundary.md) |  |
-| 0011 | [Why the view is single-focus and flat](0011-why-the-view-is-single-focus-and-flat.md) |  |
-| 0012 | [Why non-core parts use existing crates](0012-why-non-core-parts-use-existing-crates.md) |  |
-| 0013 | [Why shell revert is a workspace baseline](0013-why-shell-revert-is-a-workspace-baseline.md) |  |
-| 0014 | [Why an aside is not a queue node](0014-why-an-aside-is-not-a-queue-node.md) |  |
-| 0015 | [Why a fan-out copies the workspace](0015-why-a-fan-out-copies-the-workspace.md) |  |
-| 0016 | [Why a fold writes its summary to the log](0016-why-a-fold-writes-its-summary-to-the-log.md) |  |
-| 0017 | [Why the queue is a handle and the runner does not exit](0017-why-the-queue-is-a-handle-and-the-runner-does-not-exit.md) |  |
-| 0018 | [Why the sandbox bounds writes and not reads](0018-why-the-sandbox-bounds-writes-and-not-reads.md) |  |
-| 0019 | [Why the shell is the platform's own](0019-why-the-shell-is-the-platform-s-own.md) |  |
-| 0020 | [Why the encrypted authinfo is decrypted by the user's gpg](0020-why-the-encrypted-authinfo-is-decrypted-by-the-user-s-gpg.md) |  |
-| 0021 | [Why display width comes from unicode-width](0021-why-display-width-comes-from-unicode-width.md) |  |
-| 0022 | [Why the null device is writable under every policy](0022-why-the-null-device-is-writable-under-every-policy.md) |  |
-| 0023 | [Why a launch begins a conversation](0023-why-a-launch-begins-a-conversation.md) |  |
-| 0024 | [Why the surface owns weight, not colours](0024-why-the-surface-owns-weight-not-colours.md) |  |
-| 0026 | [Why the draft is a buffer and not a line](0026-why-the-draft-is-a-buffer-and-not-a-line.md) |  |
-| 0027 | [Why the editors are crates of their own](0027-why-the-editors-are-crates-of-their-own.md) |  |
-| 0028 | [Why undo replays one operation instead of a tree](0028-why-undo-replays-one-operation-instead-of-a-tree.md) |  |
-| 0029 | [Why the queue is a projection of the log](0029-why-the-queue-is-a-projection-of-the-log.md) |  |
-| 0030 | [Why a topic scopes the conversation and not the files](0030-why-a-topic-scopes-the-conversation-and-not-the-files.md) |  |
-| 0031 | [Why pearl's own state is not part of a baseline](0031-why-pearl-s-own-state-is-not-part-of-a-baseline.md) |  |
-| 0032 | [Why a before-image waits on disk](0032-why-a-before-image-waits-on-disk.md) |  |
-| 0033 | [Why a snapshot carries the list and not the work](0033-why-a-snapshot-carries-the-list-and-not-the-work.md) |  |
-| 0034 | [Why search matches text and not a pattern](0034-why-search-matches-text-and-not-a-pattern.md) |  |
-| 0035 | [Why an unchanged file is recognised by its timestamp](0035-why-an-unchanged-file-is-recognised-by-its-timestamp.md) |  |
-| 0036 | [Why an older tool output is a line and not a summary](0036-why-an-older-tool-output-is-a-line-and-not-a-summary.md) |  |
-| 0037 | [Why the fold point is three eighths of the window](0037-why-the-fold-point-is-three-eighths-of-the-window.md) |  |
-| 0038 | [Why the runner is not an agent](0038-why-the-runner-is-not-an-agent.md) |  |
-| 0039 | [Why the record is a log and not a session](0039-why-the-record-is-a-log-and-not-a-session.md) |  |
-| 0040 | [Why nothing is called a turn](0040-why-nothing-is-called-a-turn.md) |  |
-| 0041 | [Why folding is the only word for a shorter context](0041-why-folding-is-the-only-word-for-a-shorter-context.md) |  |
-| 0042 | [Why a deployment is named by its vendor's domain](0042-why-a-deployment-is-named-by-its-vendor-s-domain.md) |  |
-| 0043 | [Why an endpoint is read when it is typed](0043-why-an-endpoint-is-read-when-it-is-typed.md) |  |
-| 0044 | [Why an example underlines the part the human types](0044-why-an-example-underlines-the-part-the-human-types.md) |  |
-| 0046 | [Why a torn tail is put right at open](0046-why-a-torn-tail-is-put-right-at-open.md) |  |
-| 0047 | [Why a Windows grant names a program and not a tree](0047-why-a-windows-grant-names-a-program-and-not-a-tree.md) |  |
-| 0048 | [Why accepting work is an undo, not a review](0048-why-accepting-work-is-an-undo-not-a-review.md) |  |
-| 0049 | [Why a landing is computed against the copy the child was given](0049-why-a-landing-is-computed-against-the-copy-the-child-was-given.md) |  |
-| 0050 | [Why the suite is a command the human names](0050-why-the-suite-is-a-command-the-human-names.md) |  |
-| 0052 | [Why the usage report asks the terminal nothing](0052-why-the-usage-report-asks-the-terminal-nothing.md) |  |
-| 0053 | [Why a story is written with a macro](0053-why-a-story-is-written-with-a-macro.md) |  |
-| 0054 | [Why the family's crates live in repositories of their own](0054-why-the-family-s-crates-live-in-repositories-of-their-own.md) |  |
-| 0055 | [Why a run may bind a loopback port](0055-why-a-run-may-bind-a-loopback-port.md) |  |
-| 0056 | [Why a settled row leaves a line, not its rounds](0056-why-a-settled-row-leaves-a-line.md) |  |
-| 0057 | [Why a refusal moves the fold point](0057-why-a-refusal-moves-the-fold-point.md) |  |
-| 0058 | [Why the loop may add a round mark to a tool answer](0058-why-the-loop-may-add-a-round-mark-to-a-tool-answer.md) |  |
-| 0059 | [Default scope honors gitignore](0059-default-scope-honors-gitignore.md) |  |
-| 0060 | [Why a request stops at the row in hand](0060-why-a-request-stops-at-the-row-in-hand.md) |  |
-| 0061 | [Why a paused child keeps its copy and its before-image](0061-why-a-paused-child-keeps-its-copy-and-its-before-image.md) |  |
-| 0062 | [Why the answer ends by naming three moves, and why taking one is not sending it](0062-why-a-move-is-offered-and-not-sent.md) |  |
-| 0063 | [Why the cursor holds column 0 and a topic wears a cross](0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md) |  |
-| 0064 | [Why a repository outside the tree is inside the write root](0064-why-a-repository-outside-the-tree-is-inside-the-write-root.md) |  |
-| 0066 | [Why the row is the unit of undo](0066-why-the-row-is-the-unit-of-undo.md) |  |
-| 0067 | [Why a row that reads drunk opens the row after it](0067-why-a-row-that-reads-drunk-opens-the-row-after-it.md) |  |
-| 0068 | [Why the row writes the page that replaces it](0068-why-the-row-writes-the-page-that-replaces-it.md) |  |
-| 0069 | [Why a topic's row wears no style of its own](0069-why-a-topic-s-row-wears-no-style-of-its-own.md) |  |
-| 0070 | [Why the level is said as well as read](0070-why-the-level-is-said-as-well-as-read.md) |  |
-| 0071 | [Why the key that moves a row also stops it](0071-why-the-key-that-moves-a-row-also-stops-it.md) |  |
-| 0072 | [Why a move gives the run back](0072-why-a-move-gives-the-run-back.md) |  |
-| 0073 | [Why a row a human writes waits](0073-why-a-row-a-human-writes-waits.md) |  |
-| 0074 | [Why the row leads with the row's keys](0074-why-the-row-leads-with-the-rows-keys.md) |  |
-| 0075 | [Why a page leaves the last few rounds readable](0075-why-a-page-leaves-the-last-few-rounds-readable.md) |  |
-| 0076 | [Why take refuses work in flight](0076-why-take-refuses-work-in-flight.md) |  |
-| 0077 | [Why a kept row stays stopped](0077-why-a-kept-row-stays-stopped.md) |  |
-| 0078 | [Why a topic has no state of its own](0078-why-a-topic-has-no-state-of-its-own.md) |  |
+| 0001 | [Record architecture decisions](0001-record-architecture-decisions.md) | Accepted |
+| 0002 | [Why the queue is the core](0002-why-the-queue-is-the-core.md) | Accepted |
+| 0003 | [Why Rust](0003-why-rust.md) | Accepted |
+| 0004 | [Why no LSP](0004-why-no-lsp.md) | Accepted |
+| 0005 | [Why the Windows sandbox is AppContainer and a Job Object](0005-why-the-windows-sandbox-is-appcontainer-and-a-job-object.md) | Accepted |
+| 0007 | [Why folding is a projection](0007-why-folding-is-a-projection.md) | Accepted, amended by [16](0016-why-a-fold-writes-its-summary-to-the-log.md) |
+| 0008 | [Why edits are anchored and revertible](0008-why-edits-are-anchored-and-revertible.md) | Accepted. Amended by [66](0066-why-the-row-is-the-unit-of-undo.md) |
+| 0009 | [Why one provider interface](0009-why-one-provider-interface.md) | Accepted |
+| 0010 | [Why steering drains at the boundary](0010-why-steering-drains-at-the-boundary.md) | Accepted |
+| 0011 | [Why the view is single-focus and flat](0011-why-the-view-is-single-focus-and-flat.md) | Accepted |
+| 0012 | [Why non-core parts use existing crates](0012-why-non-core-parts-use-existing-crates.md) | Accepted |
+| 0013 | [Why shell revert is a workspace baseline](0013-why-shell-revert-is-a-workspace-baseline.md) | Accepted. Amended by [31](0031-why-pearl-s-own-state-is-not-part-of-a-baseline.md), |
+| 0014 | [Why an aside is not a queue node](0014-why-an-aside-is-not-a-queue-node.md) | Accepted |
+| 0015 | [Why a fan-out copies the workspace](0015-why-a-fan-out-copies-the-workspace.md) | Accepted |
+| 0016 | [Why a fold writes its summary to the log](0016-why-a-fold-writes-its-summary-to-the-log.md) | Accepted, amended by [68](0068-why-the-row-writes-the-page-that-replaces-it.md) |
+| 0017 | [Why the queue is a handle and the runner does not exit](0017-why-the-queue-is-a-handle-and-the-runner-does-not-exit.md) | Accepted |
+| 0018 | [Why the sandbox bounds writes and not reads](0018-why-the-sandbox-bounds-writes-and-not-reads.md) | Accepted, amended by |
+| 0019 | [Why the shell is the platform's own](0019-why-the-shell-is-the-platform-s-own.md) | Accepted |
+| 0020 | [Why the encrypted authinfo is decrypted by the user's gpg](0020-why-the-encrypted-authinfo-is-decrypted-by-the-user-s-gpg.md) | Accepted |
+| 0021 | [Why display width comes from unicode-width](0021-why-display-width-comes-from-unicode-width.md) | Accepted |
+| 0022 | [Why the null device is writable under every policy](0022-why-the-null-device-is-writable-under-every-policy.md) | Amended by the note under "Decision" on Windows. |
+| 0023 | [Why a launch begins a conversation](0023-why-a-launch-begins-a-conversation.md) | Accepted |
+| 0024 | [Why the surface owns weight, not colours](0024-why-the-surface-owns-weight-not-colours.md) | Amended by [ADR 44](0044-why-an-example-underlines-the-part-the-human-types.md) |
+| 0026 | [Why the draft is a buffer and not a line](0026-why-the-draft-is-a-buffer-and-not-a-line.md) | Accepted |
+| 0027 | [Why the editors are crates of their own](0027-why-the-editors-are-crates-of-their-own.md) | Accepted |
+| 0028 | [Why undo replays one operation instead of a tree](0028-why-undo-replays-one-operation-instead-of-a-tree.md) | Accepted |
+| 0029 | [Why the queue is a projection of the log](0029-why-the-queue-is-a-projection-of-the-log.md) | Accepted. Amended by [33](0033-why-a-snapshot-carries-the-list-and-not-the-work.md): |
+| 0030 | [Why a topic scopes the conversation and not the files](0030-why-a-topic-scopes-the-conversation-and-not-the-files.md) | Accepted |
+| 0031 | [Why pearl's own state is not part of a baseline](0031-why-pearl-s-own-state-is-not-part-of-a-baseline.md) | Amended by ADR 46 |
+| 0032 | [Why a before-image waits on disk](0032-why-a-before-image-waits-on-disk.md) | Accepted. Amended by [66](0066-why-the-row-is-the-unit-of-undo.md): |
+| 0033 | [Why a snapshot carries the list and not the work](0033-why-a-snapshot-carries-the-list-and-not-the-work.md) | Accepted |
+| 0034 | [Why search matches text and not a pattern](0034-why-search-matches-text-and-not-a-pattern.md) | Accepted |
+| 0035 | [Why an unchanged file is recognised by its timestamp](0035-why-an-unchanged-file-is-recognised-by-its-timestamp.md) | Accepted |
+| 0036 | [Why an older tool output is a line and not a summary](0036-why-an-older-tool-output-is-a-line-and-not-a-summary.md) | Accepted, amended by |
+| 0037 | [Why the fold point is three eighths of the window](0037-why-the-fold-point-is-three-eighths-of-the-window.md) | Accepted |
+| 0038 | [Why the runner is not an agent](0038-why-the-runner-is-not-an-agent.md) | Accepted |
+| 0039 | [Why the record is a log and not a session](0039-why-the-record-is-a-log-and-not-a-session.md) | Accepted |
+| 0040 | [Why nothing is called a turn](0040-why-nothing-is-called-a-turn.md) | Accepted |
+| 0041 | [Why folding is the only word for a shorter context](0041-why-folding-is-the-only-word-for-a-shorter-context.md) | Accepted, amended by [68](0068-why-the-row-writes-the-page-that-replaces-it.md) |
+| 0042 | [Why a deployment is named by its vendor's domain](0042-why-a-deployment-is-named-by-its-vendor-s-domain.md) | Accepted |
+| 0043 | [Why an endpoint is read when it is typed](0043-why-an-endpoint-is-read-when-it-is-typed.md) | Accepted |
+| 0044 | [Why an example underlines the part the human types](0044-why-an-example-underlines-the-part-the-human-types.md) | Amended by [ADR 63](0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md) |
+| 0046 | [Why a torn tail is put right at open](0046-why-a-torn-tail-is-put-right-at-open.md) | Accepted |
+| 0047 | [Why a Windows grant names a program and not a tree](0047-why-a-windows-grant-names-a-program-and-not-a-tree.md) | Accepted |
+| 0048 | [Why accepting work is an undo, not a review](0048-why-accepting-work-is-an-undo-not-a-review.md) | Accepted |
+| 0049 | [Why a landing is computed against the copy the child was given](0049-why-a-landing-is-computed-against-the-copy-the-child-was-given.md) | Accepted |
+| 0050 | [Why the suite is a command the human names](0050-why-the-suite-is-a-command-the-human-names.md) | Accepted |
+| 0052 | [Why the usage report asks the terminal nothing](0052-why-the-usage-report-asks-the-terminal-nothing.md) | Accepted |
+| 0053 | [Why a story is written with a macro](0053-why-a-story-is-written-with-a-macro.md) | Accepted. Supersedes [6](superseded/0006-why-tests-are-rstest-stories.md). |
+| 0054 | [Why the family's crates live in repositories of their own](0054-why-the-family-s-crates-live-in-repositories-of-their-own.md) | Accepted |
+| 0055 | [Why a run may bind a loopback port](0055-why-a-run-may-bind-a-loopback-port.md) | Accepted |
+| 0056 | [Why a settled row leaves a line, not its rounds](0056-why-a-settled-row-leaves-a-line.md) | Accepted |
+| 0057 | [Why a refusal moves the fold point](0057-why-a-refusal-moves-the-fold-point.md) | Accepted |
+| 0058 | [Why the loop may add a round mark to a tool answer](0058-why-the-loop-may-add-a-round-mark-to-a-tool-answer.md) | Accepted |
+| 0059 | [Default scope honors gitignore](0059-default-scope-honors-gitignore.md) | Accepted |
+| 0060 | [Why a request stops at the row in hand](0060-why-a-request-stops-at-the-row-in-hand.md) | Accepted |
+| 0061 | [Why a paused child keeps its copy and its before-image](0061-why-a-paused-child-keeps-its-copy-and-its-before-image.md) | Accepted |
+| 0062 | [Why the answer ends by naming three moves, and why taking one is not sending it](0062-why-a-move-is-offered-and-not-sent.md) | Accepted, amended by [67](0067-why-a-row-that-reads-drunk-opens-the-row-after-it.md) |
+| 0063 | [Why the cursor holds column 0 and a topic wears a cross](0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md) | Accepted |
+| 0064 | [Why a repository outside the tree is inside the write root](0064-why-a-repository-outside-the-tree-is-inside-the-write-root.md) | Accepted |
+| 0066 | [Why the row is the unit of undo](0066-why-the-row-is-the-unit-of-undo.md) | Accepted. Amends [8](0008-why-edits-are-anchored-and-revertible.md), |
+| 0067 | [Why a row that reads drunk opens the row after it](0067-why-a-row-that-reads-drunk-opens-the-row-after-it.md) | Accepted, amends [62](0062-why-a-move-is-offered-and-not-sent.md) for the row |
+| 0068 | [Why the row writes the page that replaces it](0068-why-the-row-writes-the-page-that-replaces-it.md) | Accepted, amends [7](0007-why-folding-is-a-projection.md) and |
+| 0069 | [Why a topic's row wears no style of its own](0069-why-a-topic-s-row-wears-no-style-of-its-own.md) | Accepted, amended by [78](0078-why-a-topic-has-no-state-of-its-own.md): a |
+| 0070 | [Why the level is said as well as read](0070-why-the-level-is-said-as-well-as-read.md) | Accepted |
+| 0071 | [Why the key that moves a row also stops it](0071-why-the-key-that-moves-a-row-also-stops-it.md) | Superseded by [76](0076-why-take-refuses-work-in-flight.md): `t` no longer |
+| 0072 | [Why a move gives the run back](0072-why-a-move-gives-the-run-back.md) | Superseded by [77](0077-why-a-kept-row-stays-stopped.md): a landed row keeps |
+| 0073 | [Why a row a human writes waits](0073-why-a-row-a-human-writes-waits.md) | Accepted, and it takes back the premise of [72](0072-why-a-move-gives-the-run-back.md) |
+| 0074 | [Why the row leads with the row's keys](0074-why-the-row-leads-with-the-rows-keys.md) | Accepted, and it settles the cost [73](0073-why-a-row-a-human-writes-waits.md) |
+| 0075 | [Why a page leaves the last few rounds readable](0075-why-a-page-leaves-the-last-few-rounds-readable.md) | Accepted, amends [68](0068-why-the-row-writes-the-page-that-replaces-it.md) and |
+| 0076 | [Why take refuses work in flight](0076-why-take-refuses-work-in-flight.md) | Accepted |
+| 0077 | [Why a kept row stays stopped](0077-why-a-kept-row-stays-stopped.md) | Accepted |
+| 0078 | [Why a topic has no state of its own](0078-why-a-topic-has-no-state-of-its-own.md) | Accepted |
+| 0079 | [Why a folded line can be asked for again](0079-why-a-folded-line-can-be-asked-for-again.md) | Accepted, amends [36](0036-why-an-older-tool-output-is-a-line-and-not-a-summary.md) |
 
