@@ -34,3 +34,8 @@ pearl-log.lock
 # log above, and not source. The shelf is ignored rather than the files in it
 # so a fan-out in this directory never shows up as untracked work.
 children/
+
+# The notes the agent's helper keeps for itself while it works: a run's
+# memory, like the log above, and not source. The whole directory is ignored
+# so a note written mid-run never turns into a commit nobody asked for.
+.workbuddy/
