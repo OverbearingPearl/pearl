@@ -28,6 +28,17 @@ fn read_work() -> String {
     format!(r#"{{"command":"{verb} work.txt"}}"#)
 }
 
+/// Twelve files written by one command in the shell each platform runs. A
+/// POSIX loop on Windows is a syntax error in cmd.exe, and the story would
+/// then measure the shell instead of the report; the batch file's own loop
+/// variable carries two per cent signs because cmd parses it as a script.
+#[cfg(not(windows))]
+const WRITE_TWELVE: &str =
+    "for i in 01 02 03 04 05 06 07 08 09 10 11 12; do echo $i > f$i.txt; done";
+#[cfg(windows)]
+const WRITE_TWELVE: &str =
+    "for %%i in (01 02 03 04 05 06 07 08 09 10 11 12) do @echo %%i > f%%i.txt";
+
 /// The rows as text, the way the pane would read them.
 macro_rules! rows_text {
     ($rows:expr) => {
@@ -168,8 +179,7 @@ gwt! {
             queue.clone(),
             ShellWriter {
                 calls: AtomicUsize::new(0),
-                command: "for i in 01 02 03 04 05 06 07 08 09 10 11 12; \
-                          do echo $i > f$i.txt; done",
+                command: WRITE_TWELVE,
             },
             store,
             "mock",
