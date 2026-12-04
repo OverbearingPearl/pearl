@@ -79,6 +79,11 @@ fn touched(name: &str, args: &str) -> Vec<String> {
     paths
 }
 
+/// How many rounds in a row may answer in call markup before the row is
+/// failed. One leak is a round to correct; a model that will not stop is not
+/// leaking, it is not answering, and the human is paying for the same dump.
+const MUTE_LIMIT: usize = 3;
+
 /// How long one shell command may run. This is the one bound left, and it is
 /// not about the run: a command that never ends holds a round open forever, and
 /// the answer to that is a clock on the command, not a wall on the work.
@@ -1168,6 +1173,8 @@ impl<P: Provider + Sync> Runner<P> {
         // refusing something else, and looping would spend the human's money
         // finding that out.
         let mut taught = false;
+        // The rounds in a row that answered in call markup, this stretch.
+        let mut mute = 0usize;
         // One recovery per task. An endpoint that refuses the folded request
         // too is refusing something a shorter history will not fix.
         let mut overflowed = false;
@@ -1425,9 +1432,30 @@ impl<P: Provider + Sync> Runner<P> {
                 )?;
                 return Ok(Some(id));
             }
-            if completion.wants_tools()
-                && (self.tools.is_some() || wants_fanout(&completion) || wants_ask(&completion))
-            {
+            // A call written in words is a call that never ran. A provider
+            // that leaks its own tool syntax into `content` gives a round
+            // whose words are markup, and the wire carries no call for it:
+            // nothing was written, and the dump is not the answer to what the
+            // row was asked. Settling it would put Done over words nobody can
+            // read, so the words go to the log, the row is told that the call
+            // did not run, and the round after it is the one that answers --
+            // bounded, because a model that says it three times is a fault to
+            // read about, not a loop to pay for.
+            let ran_tools = completion.wants_tools()
+                && (self.tools.is_some() || wants_fanout(&completion) || wants_ask(&completion));
+            if !ran_tools && facts::words_carry_a_call(&completion.content) {
+                self.store
+                    .append(EntryRole::Assistant, completion.content.clone())?;
+                mute += 1;
+                if mute >= MUTE_LIMIT {
+                    self.queue.fail(id, facts::never_words(mute))?;
+                    return Ok(Some(id));
+                }
+                self.store.append(EntryRole::User, facts::call_in_words())?;
+                messages = self.messages()?;
+                continue;
+            }
+            if ran_tools {
                 messages.push(ChatMessage::assistant_calls(completion.tool_calls.clone()));
                 self.store.append_asked(
                     serde_json::to_string(&completion.tool_calls).unwrap_or_default(),

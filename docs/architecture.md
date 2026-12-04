@@ -581,6 +581,18 @@ drawn in the dimmer weight the bills use, and a wrapped one hangs under itself
 rather than under the key, because a second line starting at the margin reads as
 a second move (ADR 62).
 
+**A call written in words is a call that never ran.** A provider can spill its
+own call syntax into the text instead of the `tool_calls` field the wire
+carries -- the fullwidth-pipe dump of one template, the `<|tool▁calls|>` or
+`antml:invoke` of another -- and nothing in the loop would run it, because the
+loop runs calls from the field and never from the prose. The round is still not
+an answer: the call did not run, the tree did not move, and a settled row would
+wear `✓` over a dump nobody can read. So the words are logged, the row is told
+in one line that a call written in words does not run and that the tool or a
+sentence is what it has, and the round after it is the one that answers. Three
+such rounds in a row fail the row with the reason in words, because a model
+that writes it again and again is not leaking, it is not answering (ADR 83).
+
 **A row that cannot go on does not offer its moves.** A row that reads drunk
 is asked for words with the tools off the table, so the round it answers in is
 the round it stops in, and what it has left is work it knows how to start.

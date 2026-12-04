@@ -128,6 +128,64 @@ pub fn without_page(said: &str) -> String {
     out.join("\n").trim().to_string()
 }
 
+/// Whether the round's words carry a tool call the wire did not.
+///
+/// A provider can leak its own call syntax into `content` instead of the
+/// `tool_calls` field: the fullwidth-pipe dump a chat template writes, the
+/// `<|tool▁calls|>` of another, `antml:invoke` of a third. The wire carried no
+/// call, so nothing ran and nothing was written, and the dump is all the round
+/// has said -- a call that never happened, in words nobody can read.
+///
+/// The test is on the spelling, not on the intent: a round that also carried a
+/// real call is a round that acted, and the words beside it are its own. This
+/// only asks whether a fence a template would write is in the text at all.
+pub fn words_carry_a_call(said: &str) -> bool {
+    said.lines().any(|line| {
+        let line = line.trim();
+        !line.is_empty()
+            && (NAMED.iter().any(|needle| line.contains(needle)) || in_pipe_fences(line))
+    })
+}
+
+/// The markers whose spelling is a call however the leak opened: a name and a
+/// parameter, a function-call tag, a tool block in brackets.
+const NAMED: &[&str] = &[
+    "antml:",
+    "invoke name=",
+    "parameter name=",
+    "<function_calls",
+    "[TOOL_CALLS]",
+];
+
+/// Whether the line is fenced in the pipes a chat template writes: two
+/// fullwidth pipes, or a `<|` and the `|>` that closes it.
+fn in_pipe_fences(line: &str) -> bool {
+    line.matches("｜｜").count() >= 2
+        || line.find("<|").is_some_and(|at| line[at + 2..].contains("|>"))
+}
+
+/// What a round is told when its words carried a call the wire did not.
+///
+/// The words are logged and read, so the correction names what happened to
+/// them rather than saying the answer was wrong: the call did not run, and the
+/// row still has the tool if it meant to use it.
+pub fn call_in_words() -> String {
+    String::from(
+        "[a tool call written in words does not run: this round's content carried call markup \
+         and the wire carried no call, so nothing happened and nothing changed. Ask for what you \
+         need with a tool call, or answer in words]"
+    )
+}
+
+/// Why a row stopped: the model kept answering in markup, so there is no
+/// answer to read and no work to point at.
+pub fn never_words(rounds: usize) -> String {
+    format!(
+        "the model answered in call markup, not words ({rounds} rounds in a row): the calls it \
+         wrote did not run and nothing was changed"
+    )
+}
+
 /// The line a page must carry: what the rows on this line promised and have
 /// not done, or `still owed: none`.
 ///

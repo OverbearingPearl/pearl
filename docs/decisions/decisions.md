@@ -79,4 +79,5 @@
 | 0080 | [Why a lift changes a place and not a state](0080-why-a-lift-changes-a-place-and-not-a-state.md) | Accepted |
 | 0081 | [Why a row typed into a line waits like every other row](0081-why-a-row-typed-into-a-line-waits-like-every-other-row.md) | Accepted |
 | 0082 | [Why the work in hand is bounded by weight](0082-why-the-work-in-hand-is-bounded-by-weight.md) | Accepted, amends [36](0036-why-an-older-tool-output-is-a-line-and-not-a-summary.md) |
+| 0083 | [Why a call written in words is not an answer](0083-why-a-call-written-in-words-is-not-an-answer.md) | Accepted |
 
