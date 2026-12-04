@@ -5,7 +5,9 @@ Date: 2026-12-03
 ## Status
 
 Accepted, amends [7](0007-why-folding-is-a-projection.md) and
-[41](0041-why-folding-is-the-only-word-for-a-shorter-context.md).
+[41](0041-why-folding-is-the-only-word-for-a-shorter-context.md). Amended by
+[75](0075-why-a-page-leaves-the-last-few-rounds-readable.md), which keeps the
+last few rounds out of the page's range.
 
 ## Context
 
