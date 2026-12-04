@@ -42,7 +42,9 @@ rebuild_toc() {
             [ "${base%%-*}" = "0000" ] && continue
             num="${base%%-*}"
             title="$(sed -n 's/^# [0-9]*\. //p' "$f" | head -1)"
-            status="$(sed -n '/^## Status/{n;p;}' "$f" | head -1)"
+            # The template puts a blank line between the heading and the value,
+            # so the status is the line after that one.
+            status="$(sed -n '/^## Status/{n;n;p;}' "$f" | head -1)"
             echo "| $num | [$title]($base) | $status |"
         done
     } > "$TOC"
