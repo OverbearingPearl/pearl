@@ -44,6 +44,11 @@ struct Heavy {
 
 impl Provider for Heavy {
     async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        // Read the file in the shell this platform runs. `head` is an MSYS
+        // program on Windows and the sandbox cannot start it, so thirteen
+        // six-kilobyte outputs would arrive as thirteen short errors and
+        // nothing would ever fold.
+        let verb = if cfg!(windows) { "type" } else { "head -c 6000" };
         let billed: u32 = request
             .messages
             .iter()
@@ -60,7 +65,7 @@ impl Provider for Heavy {
                     kind: String::from("function"),
                     function: Function {
                         name: String::from("bash"),
-                        arguments: json!({"command": "head -c 6000 work.txt"}).to_string(),
+                        arguments: json!({"command": format!("{verb} work.txt")}).to_string(),
                     },
                 }],
                 usage: Usage::default(),

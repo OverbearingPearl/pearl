@@ -13,6 +13,7 @@ use pearl_core::{NodeState, Queue, Settings};
 use pearl_log::Store;
 use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
 use pearl_runner::{Policy, Runner};
+use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
@@ -32,6 +33,10 @@ impl Full {
 
 impl Provider for Full {
     async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        // Read the file in the shell this platform runs. `head` is an MSYS
+        // program on Windows and the sandbox cannot start it, so the story
+        // would ask for five small errors and never reach the window.
+        let verb = if cfg!(windows) { "type" } else { "head -c 9000" };
         let size = Self::weigh(&request);
         self.asked.lock().unwrap().push(size);
         if size > 30_000 {
@@ -56,7 +61,7 @@ impl Provider for Full {
                 kind: String::from("function"),
                 function: Function {
                     name: String::from("bash"),
-                    arguments: String::from(r#"{"command": "head -c 9000 work.txt"}"#),
+                    arguments: json!({"command": format!("{verb} work.txt")}).to_string(),
                 },
             }],
             usage: Default::default(),
