@@ -190,18 +190,16 @@ async fn given_a_request_the_window_would_not_take_when_the_report_is_read_then_
     let report = rows_text!(pearl_tui::report_lines(&app, 100));
 
     // A refusal for length is the endpoint saying the fold did not reach far
-    // enough, and the rounds it then cost are gone from the request the model
-    // reads -- words the log keeps and the conversation does not. A row that
-    // says nothing about it is a row the human reads as having lost nothing.
+    // enough. The retry now folds the older outputs to a line each before it
+    // leaves anything out, so the request the model reads still carries every
+    // round -- and the ledger says the window refused it and what holding it
+    // took. A row that says nothing is a row the human reads as having lost
+    // nothing.
     let cost = queue.get(id).map(|n| n.cost).unwrap_or_default();
     assert_eq!(cost.window_full, 1, "the refusal was not counted");
-    assert!(cost.left_out > 0, "no round was left out, so nothing was measured");
+    assert!(cost.folded > 0, "the retry did not fold, so nothing was measured");
     assert!(
         report.contains("window was full"),
         "the report does not say the window refused it:\n{report}"
-    );
-    assert!(
-        report.contains("left out"),
-        "the report does not say what the refusal cost the request:\n{report}"
     );
 }

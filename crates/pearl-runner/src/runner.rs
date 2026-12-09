@@ -742,6 +742,77 @@ impl<P: Provider + Sync> Runner<P> {
     /// view held when the round began, so the next request carries the page and
     /// the round that wrote it -- nothing is summarised, nothing is truncated,
     /// and no second model is asked to read the transcript the first one wrote.
+    /// Folds the older tool outputs of the request now being built, and tells
+    /// the row once about the stretch that began.
+    ///
+    /// Four fifths of a long request was the same tool output re-read every
+    /// round, and the fortieth reading of the first `grep` is worth nothing the
+    /// first reading was not. The log keeps them whole, so the model loses
+    /// nothing it cannot ask for again.
+    ///
+    /// It is a method rather than a block because the retry after a refusal
+    /// needs the same thing: with the window full, the cheapest reading is a
+    /// line in place of the older outputs, and a line costs less than a round
+    /// -- dropping one costs the tool call and the answer, and the work has to
+    /// be run again.
+    fn fold_round(
+        &mut self,
+        id: TaskId,
+        messages: &mut Vec<ChatMessage>,
+        rounds: usize,
+    ) -> Result<(), RunnerError> {
+        // The tail and the line are one decision, so they are one value: the
+        // fold point decides what may be carried whole, and the step decides
+        // where the line leaves it. The meter weighs the tail in the
+        // provider's own scale, because a budget in tokens is only a budget if
+        // the count is in tokens.
+        let fold = pearl_log::Fold::new(KEEP_RESULTS, RESULT_STEP, self.fold_at())
+            .metered(self.meter);
+        let folded = pearl_log::fold_results(
+            messages,
+            |m| m.tool_call_id.as_ref().map(|_| (None, m.content.as_str())),
+            |m| &mut m.content,
+            &fold,
+        );
+        if folded.folded <= self.stubbed.get() {
+            return Ok(());
+        }
+        // A stretch is born into a conversation that may already hold folds --
+        // a row the human resumed, a queue the window restored. Those are the
+        // run's shape, and the notice that announced them is still on the row;
+        // saying the count again at "round 1" is the one line a long report did
+        // not need. What this row's own rounds do to the conversation is the
+        // news.
+        self.stubbed.set(folded.folded);
+        // Counted on the row, not only announced, so the ledger can say later
+        // what the announcer said once.
+        self.queue.folded(id);
+        if rounds > 1 {
+            // The fold prepares the round now starting, which the row has not
+            // billed yet: its number is the charged rounds plus one. A fresh
+            // row counts the same way from one.
+            let said = self
+                .queue
+                .get(id)
+                .map(|n| n.cost.rounds as usize + 1)
+                .unwrap_or(rounds);
+            let _ = self.noticed(
+                id,
+                said,
+                format!(
+                    "results: folded {} older tool {} to a line each, kept the \
+                     newest {} whole ({} of {} tokens); the log keeps them whole",
+                    folded.folded,
+                    if folded.folded == 1 { "output" } else { "outputs" },
+                    folded.whole,
+                    folded.carried,
+                    fold.tail().tokens()
+                ),
+            );
+        }
+        Ok(())
+    }
+
     fn take_page(&mut self, id: TaskId, round: usize, said: &str) -> Result<bool, RunnerError> {
         let Some(page) = facts::carry(said) else {
             return Ok(false);
@@ -1256,55 +1327,7 @@ impl<P: Provider + Sync> Runner<P> {
             // fortieth reading of the first `grep` is worth nothing the first
             // reading was not. The log keeps them whole, so the model loses
             // nothing it cannot ask for again.
-            // The tail and the line are one decision, so they are one value:
-            // the fold point decides what may be carried whole, and the step
-            // decides where the line leaves it. The meter weighs the tail in
-            // the provider's own scale, because a budget in tokens is only a
-            // budget if the count is in tokens.
-            let fold = pearl_log::Fold::new(KEEP_RESULTS, RESULT_STEP, self.fold_at())
-                .metered(self.meter);
-            let folded = pearl_log::fold_results(
-                &mut messages,
-                |m| m.tool_call_id.as_ref().map(|_| (None, m.content.as_str())),
-                |m| &mut m.content,
-                &fold,
-            );
-            if folded.folded > self.stubbed.get() {
-                // A stretch is born into a conversation that may already hold
-                // folds -- a row the human resumed, a queue the window
-                // restored. Those are the run's shape, and the notice that
-                // announced them is still on the row; saying the count again
-                // at "round 1" is the one line a long report did not need.
-                // What this row's own rounds do to the conversation is the
-                // news.
-                self.stubbed.set(folded.folded);
-                // Counted on the row, not only announced, so the ledger can
-                // say later what the announcer said once.
-                self.queue.folded(id);
-                if rounds > 1 {
-                    // The fold prepares the round now starting, which the row
-                    // has not billed yet: its number is the charged rounds
-                    // plus one. A fresh row counts the same way from one.
-                    let said = self
-                        .queue
-                        .get(id)
-                        .map(|n| n.cost.rounds as usize + 1)
-                        .unwrap_or(rounds);
-                    let _ = self.noticed(
-                        id,
-                        said,
-                        format!(
-                            "results: folded {} older tool {} to a line each, kept the \
-                             newest {} whole ({} of {} tokens); the log keeps them whole",
-                            folded.folded,
-                            if folded.folded == 1 { "output" } else { "outputs" },
-                            folded.whole,
-                            folded.carried,
-                            fold.tail().tokens()
-                        ),
-                    );
-                }
-            }
+            self.fold_round(id, &mut messages, rounds)?;
             // The wait for the model is the longest silence the human sits
             // through, so the task says what it is waiting for. A note is
             // presentation: a cancelled node refuses it and the work goes on.
@@ -1386,11 +1409,14 @@ impl<P: Provider + Sync> Runner<P> {
                     );
                     // The retry has to be smaller than the request that was
                     // refused, and a page the row has not written cannot make
-                    // it so. The rounds are dropped from the front instead --
-                    // the request, the newest rounds and one line saying what
-                    // is missing -- and the log keeps every word of them, so
-                    // the model can read any of it again.
+                    // it so. The first thing tried is a line in place of the
+                    // older outputs: it keeps the command and what it found,
+                    // and the model can ask for any of it again. Only what
+                    // still does not fit is left out -- the request, the
+                    // newest rounds and one line saying what is missing -- and
+                    // the log keeps every word of them.
                     messages = self.messages()?;
+                    self.fold_round(id, &mut messages, rounds)?;
                     let mut dropped = 0usize;
                     let weigh = |messages: &[ChatMessage]| -> u32 {
                         messages

@@ -81,4 +81,5 @@
 | 0082 | [Why the work in hand is bounded by weight](0082-why-the-work-in-hand-is-bounded-by-weight.md) | Accepted, amends [36](0036-why-an-older-tool-output-is-a-line-and-not-a-summary.md) |
 | 0083 | [Why a call written in words is not an answer](0083-why-a-call-written-in-words-is-not-an-answer.md) | Accepted |
 | 0084 | [Why a fold is counted on the row](0084-why-a-fold-is-counted-on-the-row.md) | Accepted. |
+| 0085 | [Why a full window folds before it drops a round](0085-why-a-full-window-folds-before-it-drops-a-round.md) | Accepted |
 

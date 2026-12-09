@@ -1676,6 +1676,19 @@ reading the knobs are tuned against -- `keep = 12`, `step = 16`, the quarter,
 and the 0.375 are all reasoned rather than measured, and a night that says
 `folded twice, 91% cached` is the first evidence about any of them.
 
+**A window that is full is answered with a line before a round.** A refusal
+that names the context window is the one reading of the endpoint that is not a
+guess: the runner files the ceiling, halves the point it aims at, and builds
+the request again at the smaller size. The first thing it does at that size is
+fold -- the older outputs become a line each at the learned point, which keeps
+the command and what it found. Only what still does not fit is dropped from the
+front of the request, one round at a time, and the row counts what it lost.
+The order is the point: a dropped round costs the tool call and the answer and
+the work has to be run again, while a line costs the reading and the model can
+ask for it back with `read {"seq": N}` (ADR 85). A refusal that is not about
+length is a fault and ends the row, because asking again would spend the same
+money for the same words.
+
 A tool answer also carries a line the loop adds about the round itself:
 `[round N]`; one nudge from the third round in a row
 that each asked for a single call, whatever the tool, because the calls one

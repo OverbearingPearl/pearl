@@ -107,6 +107,34 @@ fn given_a_round_nobody_could_name_when_it_is_billed_then_it_is_only_its_cost() 
 }
 
 #[rstest]
+fn given_a_retry_that_left_rounds_out_when_the_ledger_is_read_then_it_says_how_many() {
+    // The window being full is read once per row, and the retry costs either a
+    // line or a round. A line is said as a fold; a round is said as what the
+    // request no longer carries, because that is the part nobody can ask for
+    // again.
+    let mut cost = Cost::round(900, 30, 1200);
+    cost.window_full = 1;
+    cost.left_out = 5;
+    assert_eq!(cost.ledger().as_deref(), Some("0% cached · the window was full once, 5 rounds left out"));
+
+    let mut one = Cost::round(900, 30, 1200);
+    one.window_full = 2;
+    one.left_out = 1;
+    assert_eq!(
+        one.ledger().as_deref(),
+        Some("0% cached · the window was full 2 times, 1 round left out")
+    );
+
+    let mut folded = Cost::round(900, 30, 1200);
+    folded.folded = 2;
+    folded.window_full = 1;
+    assert_eq!(
+        folded.ledger().as_deref(),
+        Some("0% cached · folded 2 times · the window was full once")
+    );
+}
+
+#[rstest]
 fn given_nothing_measured_when_a_cost_is_asked_about_then_it_says_it_is_empty() {
     assert!(
         Cost::default().is_empty(),
