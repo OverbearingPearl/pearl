@@ -926,6 +926,27 @@ impl<P: Provider + Sync> Runner<P> {
             );
             return Ok(false);
         };
+        // A page that weighs more than the rounds it stands in for buys no
+        // room: the request after it is bigger than the one before, and the
+        // window it was written to fit is met again a round later with the
+        // row's history already gone. It is refused for the same price as any
+        // other page, one sentence.
+        let replaced: u32 = view
+            .iter()
+            .filter(|e| e.seq <= boundary)
+            .map(|e| pearl_log::estimate_text(&e.content))
+            .sum();
+        let paid = pearl_log::estimate_text(&page);
+        if paid >= replaced {
+            let _ = self.noticed(
+                id,
+                round,
+                format!(
+                    "history: a page heavier than the rounds it would replace was not taken ({paid} over {replaced} tokens)"
+                ),
+            );
+            return Ok(false);
+        }
         let was = self.read_view;
         self.store.append_fold(
             page,

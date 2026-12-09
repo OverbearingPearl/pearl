@@ -7,7 +7,8 @@ Date: 2026-12-04
 Accepted, amends [68](0068-why-the-row-writes-the-page-that-replaces-it.md) and
 [37](0037-why-the-fold-point-is-three-eighths-of-the-window.md). In the code:
 `take_page` computes the boundary, and a page whose tail would be the whole view
-is refused in words rather than taken.
+or whose weight is more than the rounds it would replace is refused in words
+rather than taken.
 
 Amended by [82](0082-why-the-work-in-hand-is-bounded-by-weight.md), whose
 `Budget::of` is the ceiling this page's tail was given, so the two tails now
@@ -119,6 +120,12 @@ from the watermark. The tail -- the entries a page does not cover -- is:
    there is nothing for the page to replace. The page is not taken, and the row
    is told that it would have replaced nothing, which is a different sentence
    from a page refused for not saying what is owed.
+5. **Never heavier than what it replaces.** A page is prose and its length is
+   the model's, so the same refusal is weighed: a page that costs more tokens
+   than the rounds it would stand in for buys no room, and taking it would make
+   the request after it larger than the one before, with the row's history
+   already gone. It is refused in words -- `{paid} over {replaced} tokens` --
+   and the rounds stay where the log has them.
 
 The three quantities are drawn from points that already exist: twelve from
 ADR 36, a quarter from the fold point, four from the shape of an exchange. That

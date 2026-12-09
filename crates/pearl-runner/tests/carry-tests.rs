@@ -104,6 +104,35 @@ impl Provider for FoldsFirst {
 }
 
 
+/// A page longer than everything it would stand in for: taking it would make
+/// the next request bigger rather than smaller.
+#[rstest]
+#[tokio::test]
+async fn given_a_page_heavier_than_the_rounds_it_would_replace_when_the_answer_is_read_then_the_reads_stay() {
+    let dir = TempDir::new().unwrap();
+    let body = "the row's own words, said again until the page is heavier than what it would replace. "
+        .repeat(32);
+    let page: &'static str = Box::leak(
+        format!("```carry\nPAGE: {body}\nstill owed: none.\n```\n").into_boxed_str(),
+    );
+    let provider = Night::heavy(20, 20).page(page);
+    let asked = provider.asked.clone();
+    let mut a = setup_night(&dir, provider);
+    let (id, _) = a.queue.append("work");
+    a.run().await.unwrap();
+    let last = asked.lock().unwrap().last().cloned().unwrap();
+    assert!(
+        said(&last).contains("mark19"),
+        "the page took the reads it was heavier than"
+    );
+    let node = a.queue.get(id).unwrap();
+    assert!(
+        node.notices.iter().any(|n| n.contains("heavier than")),
+        "the person was not told why the page was not taken: {:?}",
+        node.notices
+    );
+}
+
 /// A page written after a night of reads, when there is something for it to
 /// stand in for.
 const NIGHT: &str =
@@ -116,6 +145,7 @@ struct Night {
     round: AtomicUsize,
     reads: usize,
     size: usize,
+    page: &'static str,
 }
 
 impl Night {
@@ -129,7 +159,14 @@ impl Night {
             round: AtomicUsize::new(0),
             reads,
             size,
+            page: NIGHT,
         }
+    }
+
+    /// The page this model writes, whatever it read.
+    fn page(mut self, page: &'static str) -> Self {
+        self.page = page;
+        self
     }
 }
 
@@ -154,7 +191,7 @@ impl Provider for Night {
             });
         }
         if n == self.reads {
-            return Ok(Completion::text(NIGHT, "mock"));
+            return Ok(Completion::text(self.page, "mock"));
         }
         Ok(Completion::text("the answer is in the files", "mock"))
     }

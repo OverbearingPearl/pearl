@@ -1117,7 +1117,10 @@ is drawn from the fold point, and there is no separate tail setting: a smaller
 window makes a tighter page, not a page that reclaims nothing. A tail that would
 be the whole view is the other end of the same rule: the page would replace
 nothing, so it is not taken, and the round that wrote it is told so in the next
-request's facts instead of settling as an answer that says nothing else.
+request's facts instead of settling as an answer that says nothing else. The
+same refusal is weighed: a page that costs more tokens than the rounds it would
+replace buys no room, so taking it would leave a request larger than the one
+before with the history already gone.
 
 ### The ground is named on its own row
 
