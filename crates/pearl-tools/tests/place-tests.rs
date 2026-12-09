@@ -165,8 +165,18 @@ fn given_a_root_named_from_above_when_the_place_is_read_then_the_line_names_the_
 
     let place = Place::read(&from_above, Policy::WorkspaceWrite, false);
     let said = place.describe();
+    // The line shortens `$HOME` to `~`, which names the same tree. Expand it
+    // the way the reader would before asking whether the tree is the one the
+    // human named; on Windows the temporary directory sits under home.
+    let shown = match std::env::var("HOME") {
+        Ok(home) => match said.strip_prefix("write:~") {
+            Some(rest) => format!("write:{home}{rest}"),
+            None => said.clone(),
+        },
+        Err(_) => said.clone(),
+    };
     assert!(
-        said.contains(&tree.to_string_lossy().to_string()),
+        shown.contains(&tree.to_string_lossy().to_string()),
         "the boundary kept the words it was given: {said}"
     );
     assert!(
