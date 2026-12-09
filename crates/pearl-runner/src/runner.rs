@@ -1577,15 +1577,17 @@ impl<P: Provider + Sync> Runner<P> {
             // The row's first answer is its price, and the price is not the
             // answer: a round that said `answer` while doing nothing but
             // counting the work spent the human's money on the one line they
-            // read first, under the name of the round that finishes it. The
-            // plan is read before the bill is written so the bill can say what
-            // the round was, and handed down to the parse below so the two
-            // cannot disagree.
+            // read first, under the name of the round that finishes it. A
+            // round that priced the work and started reading in the same
+            // message did the read, so its line says the read and the promise
+            // waits for the line above the rounds.
             let priced = match self.queue.plan(id) {
                 None => pearl_core::Plan::parse(&completion.content),
                 Some(_) => None,
             };
-            if let Some(plan) = priced {
+            if let Some(plan) = priced
+                && note == "answer"
+            {
                 note = format!("plan {}", plan.compact());
             }
             self.learn(
@@ -1596,6 +1598,15 @@ impl<P: Provider + Sync> Runner<P> {
                 note,
                 rounds,
             );
+            // The promise is recorded as soon as it is read, whatever the
+            // round went on to do with it. Recorded only on the way to the
+            // answer, a price written beside a tool call was dropped -- the
+            // round took the tool branch and never reached the block below --
+            // and the row spent its whole life with plan `None` while the
+            // model believed it had priced the work.
+            if let Some(plan) = priced {
+                self.queue.plan_the_row(id, plan)?;
+            }
 
             if self.halted(id) {
                 self.store.append(
@@ -1864,6 +1875,13 @@ impl<P: Provider + Sync> Runner<P> {
                 if self.take_page(id, rounds, &completion.content)? {
                     messages = self.messages()?;
                 }
+                // A round that priced the work and started it in the same
+                // message is a round the price block below never sees, so the
+                // words the price owes the model are said here, after the last
+                // result: a tool message has to follow the call it answers.
+                if let Some(plan) = priced {
+                    messages.push(ChatMessage::new(Role::User, facts::plan_taken(Some(plan))));
+                }
                 continue;
             }
 
@@ -1876,7 +1894,6 @@ impl<P: Provider + Sync> Runner<P> {
             // what it has spent. A question asked before a spend hands the
             // decision to the human; the row does the work it was given.
             if let Some(plan) = priced {
-                self.queue.plan_the_row(id, plan)?;
                 // The price is not the work. The round after it is, so the
                 // loop goes on with the words the row owes itself: a row that
                 // answers with a price has answered nothing yet.

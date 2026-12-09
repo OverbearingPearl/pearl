@@ -19,10 +19,13 @@ use tempfile::TempDir;
 
 const SMALL: &str = "one edit in one file.\n\n```plan\nrounds: 2\ntokens: 20k\nminutes: 1\n```";
 
-/// One round of a scripted conversation: words, or the calls it asks for.
+/// One round of a scripted conversation: words, the calls it asks for, or
+/// both at once -- a round that prices its work and starts reading in the same
+/// message.
 enum Step {
     Say(&'static str),
     Call(Vec<(&'static str, &'static str)>),
+    SayAndCall(&'static str, Vec<(&'static str, &'static str)>),
 }
 
 /// A provider that answers from a script, one round at a time, and keeps every
@@ -56,6 +59,30 @@ impl Provider for Script {
                 },
                 ..Completion::text(*text, "mock")
             }),
+            Some(Step::SayAndCall(text, calls)) => {
+                let tool_calls = calls
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (name, args))| ToolCall {
+                        id: format!("c{n}_{i}"),
+                        kind: "function".into(),
+                        function: Function {
+                            name: (*name).into(),
+                            arguments: (*args).into(),
+                        },
+                    })
+                    .collect();
+                Ok(Completion {
+                    content: String::from(*text),
+                    tool_calls,
+                    usage: Usage {
+                        prompt_tokens: 6_000,
+                        completion_tokens: 60,
+                        cached_tokens: 0,
+                    },
+                    ..Completion::text(*text, "mock")
+                })
+            }
             Some(Step::Call(calls)) => {
                 let tool_calls = calls
                     .iter()
@@ -272,5 +299,47 @@ async fn given_a_row_that_priced_its_work_when_the_first_round_is_billed_then_th
         first.note, "plan 2r/20.0k/1min",
         "the round that priced the work was billed as {:?}",
         first.note
+    );
+}
+
+// A row can price its work and start reading in the same message -- the price
+// read the tree, and the model put the first read in the same answer instead
+// of spending a round on words alone. That round asked for a tool, so it went
+// down the tool branch and the price block below it was never reached: the row
+// ran its whole life against nothing, and its handover said `promised nothing`
+// about a promise the model had made.
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_priced_its_work_and_read_in_one_message_when_it_is_run_then_the_promise_is_recorded()
+{
+    let dir = TempDir::new().unwrap();
+    let script = Script::new(vec![
+        Step::SayAndCall(SMALL, vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Say("read it, and it is one line"),
+    ]);
+    let asked = script.asked.clone();
+    let mut a = setup(&dir, script, None);
+    let (id, _) = a.queue.append("say what the file holds");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    assert_eq!(row.state, NodeState::Done);
+    assert_eq!(
+        row.plan,
+        Some(pearl_core::Plan::new(2, 20_000, 1)),
+        "the price was in the message that read the file, and the row lost it"
+    );
+    // The round did a read, so its line still says the read; the promise has a
+    // line of its own above the rounds.
+    let first = row.bills.first().expect("the round was not billed");
+    assert!(
+        first.note.starts_with("read"),
+        "the round that read was billed as {:?}",
+        first.note
+    );
+    let asked = asked.lock().unwrap();
+    assert!(
+        said(asked.last().unwrap()).contains("the plan is taken"),
+        "the round after the read was not told the price had landed"
     );
 }
