@@ -91,13 +91,24 @@ pub fn policy_name(policy: Policy) -> &'static str {
 /// already knows. Reads absolute paths, because `Place::read` resolved the
 /// root before it got here.
 fn shorten(path: &Path) -> String {
-    let text = path.to_string_lossy();
+    let mut text = path.to_string_lossy().into_owned();
+    // Windows resolves a path to its verbatim form, `\\?\C:\...`, and that
+    // prefix is an accident of the call that resolved it, not part of the
+    // boundary a person reads: it makes an ordinary tree look like a network
+    // path and keeps `$HOME` from being recognised under it.
+    if cfg!(windows) {
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            text = format!(r"\\{rest}");
+        } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+            text = rest.to_string();
+        }
+    }
     if let Ok(home) = std::env::var("HOME") {
         if let Some(rest) = text.strip_prefix(&home) {
             return format!("~{rest}");
         }
     }
-    text.into_owned()
+    text
 }
 
 /// The branch HEAD names, read from the file rather than by asking git: this
