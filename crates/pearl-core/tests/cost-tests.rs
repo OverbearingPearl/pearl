@@ -130,7 +130,8 @@ fn given_a_task_that_ran_twice_when_its_cost_is_read_then_it_holds_both_rounds()
             down: 150,
             ms: 750,
             rounds: 2,
-            cached: 0
+            cached: 0,
+            ..Cost::default()
         }
     );
 }
@@ -154,7 +155,8 @@ fn given_a_directory_of_two_tasks_when_the_gauge_is_read_then_it_holds_both() {
             down: 300,
             ms: 2000,
             rounds: 2,
-            cached: 0
+            cached: 0,
+            ..Cost::default()
         }
     );
 }

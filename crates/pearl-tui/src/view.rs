@@ -356,6 +356,12 @@ pub fn report_lines(app: &App, width: usize) -> std::sync::Arc<Vec<Line<'static>
             for bill in &n.bills {
                 digest = fold(digest, bill.note.as_bytes());
             }
+            // The ledger is drawn from the cost's own counts, and a cost that
+            // grew without the digest growing is a row that keeps saying it
+            // never folded.
+            digest = fold(digest, &n.cost.folded.to_le_bytes());
+            digest = fold(digest, &n.cost.window_full.to_le_bytes());
+            digest = fold(digest, &n.cost.left_out.to_le_bytes());
             for notice in &n.notices {
                 digest = fold(digest, notice.as_bytes());
             }
@@ -416,6 +422,18 @@ fn lay_out(
         if !n.bills.is_empty() {
             lines.push(Line::default());
         }
+    }
+    // What the row's own history cost it, said once for the whole row: the
+    // fold is invisible in every round's bill, because a folded round and an
+    // unfolded one are billed the same way and only the size differs. Two
+    // readings, both of which a person acts on -- how much of what it sent the
+    // cache had already, and whether the fold kept up with the night -- and
+    // neither printed until it has something to say.
+    if let Some(n) = node
+        && let Some(ledger) = n.cost.ledger()
+    {
+        lines.push(Line::styled(format!("ledger  {ledger}"), dim));
+        lines.push(Line::default());
     }
     // What the environment did to this task: a write the sandbox refused, a
     // history folded to fit the window. Neither is the model's words, and an

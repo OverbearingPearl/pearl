@@ -26,6 +26,31 @@ pub struct Cost {
     /// never written is a reading the next window does not have.
     #[serde(default, skip_serializing_if = "zero")]
     pub cached: u32,
+    /// How many times this row's own history was folded: a page written, or a
+    /// stretch of old outputs reduced to a line each.
+    ///
+    /// A fold is the one thing about a row that no round's bill can show. Two
+    /// requests that read very different amounts of history bill the same way
+    /// when the second one is the first one folded, and a design whose whole
+    /// saving is that fold has to say how often it happened or nobody can
+    /// tell whether it is paying for itself.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub folded: u32,
+    /// How many times the endpoint refused this row's request for length.
+    ///
+    /// A refusal is the endpoint stating the fold did not reach far enough,
+    /// and it is the only reading of the window that is not a guess. It is also
+    /// the alarm: the point was supposed to keep the request under the window,
+    /// so a count above zero means the point was wrong for this model.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub window_full: u32,
+    /// How many rounds the refusal made the request leave out of its front.
+    ///
+    /// These are the words that really did go: they are in the log and nowhere
+    /// in the conversation, so no tool in the request can reach them. Counting
+    /// them is what turns "it seemed to lose track" into a number.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub left_out: u32,
 }
 
 /// Whether a count is worth writing down. A log written before the cache was
@@ -43,6 +68,7 @@ impl Cost {
             ms,
             rounds: 1,
             cached: 0,
+            ..Self::default()
         }
     }
 
@@ -53,6 +79,51 @@ impl Cost {
         self.ms = self.ms.saturating_add(other.ms);
         self.rounds = self.rounds.saturating_add(other.rounds);
         self.cached = self.cached.saturating_add(other.cached);
+        self.folded = self.folded.saturating_add(other.folded);
+        self.window_full = self.window_full.saturating_add(other.window_full);
+        self.left_out = self.left_out.saturating_add(other.left_out);
+    }
+
+    /// What the fold did to this row, in one line, or `None` when it did
+    /// nothing: `91% cached · folded twice · the window was full once, 7
+    /// rounds left out`.
+    ///
+    /// The cache share is here rather than on every bill because it is a
+    /// total: a round's own rate jumps with what the round happened to add,
+    /// and the figure worth acting on is what the row has saved so far. The
+    /// two fold readings follow it, and each one says nothing until it has
+    /// something to say -- a row that never folded and never overflowed has no
+    /// ledger, because a zero on a row is a claim about a thing that did not
+    /// happen.
+    pub fn ledger(&self) -> Option<String> {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(rate) = self.cache_rate() {
+            parts.push(format!("{rate}% cached"));
+        }
+        if self.folded > 0 {
+            parts.push(match self.folded {
+                1 => String::from("folded once"),
+                n => format!("folded {n} times"),
+            });
+        }
+        if self.window_full > 0 {
+            let mut said = match self.window_full {
+                1 => String::from("the window was full once"),
+                n => format!("the window was full {n} times"),
+            };
+            if self.left_out > 0 {
+                said.push_str(&match self.left_out {
+                    1 => String::from(", 1 round left out"),
+                    n => format!(", {n} rounds left out"),
+                });
+            }
+            parts.push(said);
+        }
+        if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join(" · "))
+        }
     }
 
     /// The share of the prompt the cache served, or `None` when nothing was

@@ -161,6 +161,7 @@ fn given_a_log_that_folded_and_hit_cache_when_the_status_row_is_read_then_the_mo
         ms: 150_000,
         rounds: 22,
         cached: 540_000,
+        ..pearl_core::Cost::default()
     });
     let app = App::new(queue).with_gauge(gauge);
     let items = app.settings_items();
@@ -200,6 +201,7 @@ fn given_a_launch_that_was_billed_when_a_wide_header_is_drawn_then_the_money_clo
         ms: 150_000,
         rounds: 22,
         cached: 540_000,
+        ..pearl_core::Cost::default()
     });
     let mut app = App::new(Queue::new()).with_gauge(gauge);
     app.place = Some(String::from(
@@ -226,6 +228,7 @@ fn given_a_row_with_no_room_for_both_when_the_header_is_drawn_then_the_window_ke
         ms: 150_000,
         rounds: 22,
         cached: 540_000,
+        ..pearl_core::Cost::default()
     });
     let app = App::new(Queue::new()).with_gauge(gauge);
     let drawn = screen(&app, 100, 20);
@@ -383,6 +386,7 @@ fn given_a_bill_that_will_not_fit_when_the_row_is_narrow_then_the_fold_count_rid
         ms: 150_000,
         rounds: 22,
         cached: 540_000,
+        ..pearl_core::Cost::default()
     });
     let app = App::new(queue).with_gauge(gauge);
     let drawn = pearl_tui::screen(&app, 118, 24);

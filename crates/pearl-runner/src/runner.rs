@@ -773,6 +773,7 @@ impl<P: Provider + Sync> Runner<P> {
             },
         )?;
         self.gauge.folded(id);
+        self.queue.folded(id);
         // The page changes what a request carries, so the room the next round
         // reads is measured again rather than carried over from before it.
         self.read = None;
@@ -1277,6 +1278,9 @@ impl<P: Provider + Sync> Runner<P> {
                 // What this row's own rounds do to the conversation is the
                 // news.
                 self.stubbed.set(folded.folded);
+                // Counted on the row, not only announced, so the ledger can
+                // say later what the announcer said once.
+                self.queue.folded(id);
                 if rounds > 1 {
                     // The fold prepares the round now starting, which the row
                     // has not billed yet: its number is the charged rounds
@@ -1290,9 +1294,10 @@ impl<P: Provider + Sync> Runner<P> {
                         id,
                         said,
                         format!(
-                            "results: folded {} older tool outputs to a line each, kept the \
+                            "results: folded {} older tool {} to a line each, kept the \
                              newest {} whole ({} of {} tokens); the log keeps them whole",
                             folded.folded,
+                            if folded.folded == 1 { "output" } else { "outputs" },
                             folded.whole,
                             folded.carried,
                             fold.tail().tokens()
@@ -1397,6 +1402,10 @@ impl<P: Provider + Sync> Runner<P> {
                         messages.remove(1);
                         dropped += 1;
                     }
+                    // The row keeps the reading, not just the sentence the
+                    // request carries: how many times the window refused it,
+                    // and how many rounds the retry had to leave out.
+                    self.queue.window_full(id, dropped);
                     if dropped > 0 {
                         messages.insert(
                             1,
@@ -2351,6 +2360,7 @@ async fn run_child<P: Provider>(
             // folds, and the notice that announced them is still on the row;
             // the stretch's first round sets the baseline and says nothing.
             stubbed = folded.folded;
+            queue.folded(id);
             if rounds > 1 {
                 let said = queue.get(id).map(|n| n.cost.rounds as usize + 1).unwrap_or(rounds);
                 let _ = queue.notice_at(
@@ -2358,9 +2368,10 @@ async fn run_child<P: Provider>(
                     &clock(),
                     said,
                     format!(
-                        "results: folded {} older tool outputs to a line each, kept the \
+                        "results: folded {} older tool {} to a line each, kept the \
                          newest {} whole ({} of {} tokens); the log keeps them whole",
                         folded.folded,
+                        if folded.folded == 1 { "output" } else { "outputs" },
                         folded.whole,
                         folded.carried,
                         fold.tail().tokens()

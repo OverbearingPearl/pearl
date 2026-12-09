@@ -1661,6 +1661,21 @@ born into -- a row resumed, a queue restored -- are the run's shape, the notice
 that announced them is still on the row, and saying the count again at "round
 1" was the one line a long report did not need.
 
+**A fold is counted where the human reads it.** A fold happens between
+rounds, so no bill owns it: the round after it is simply cheaper, and a column
+of bills cannot say why. The row's cost carries the count instead -- how often
+its own history folded, how often the endpoint refused it for length, and how
+many rounds that refusal made the request leave out -- and the report prints
+them once under the round bills, as `ledger  89% cached · folded once · the
+window was full once, 10 rounds left out`. Only what happened is printed: a row
+that never folded and never overflowed has no ledger line, because a zero is a
+claim about a thing that did not happen. The cache share is the row's total
+rather than a round's: a round's rate jumps with whatever it happened to add,
+and the figure worth acting on is what the row has saved so far. This is the
+reading the knobs are tuned against -- `keep = 12`, `step = 16`, the quarter,
+and the 0.375 are all reasoned rather than measured, and a night that says
+`folded twice, 91% cached` is the first evidence about any of them.
+
 A tool answer also carries a line the loop adds about the round itself:
 `[round N]`; one nudge from the third round in a row
 that each asked for a single call, whatever the tool, because the calls one

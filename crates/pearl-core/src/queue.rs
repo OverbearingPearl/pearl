@@ -420,6 +420,33 @@ impl Queue {
         }
     }
 
+    /// `id`'s own history folded once more.
+    ///
+    /// A fold happens between rounds, so it has no bill to ride on: the round
+    /// that follows it is cheaper than the one before, and the difference is
+    /// the whole point of the design. Counted on the row's own ledger, where a
+    /// surface can read it and a log can keep it.
+    pub fn folded(&self, id: TaskId) {
+        if let Some(node) = self.tree().nodes.get_mut(&id) {
+            node.cost.folded = node.cost.folded.saturating_add(1);
+        }
+    }
+
+    /// The endpoint refused `id`'s request for length, and the retry left
+    /// `rounds` rounds out of its front.
+    ///
+    /// The refusal is the only reading of the window that is not a guess, and
+    /// the rounds are the words that really went: the log keeps them, the
+    /// request does not carry them. Both are counted so a night can be read
+    /// back rather than reconstructed from a memory of it seeming to lose
+    /// track.
+    pub fn window_full(&self, id: TaskId, rounds: usize) {
+        if let Some(node) = self.tree().nodes.get_mut(&id) {
+            node.cost.window_full = node.cost.window_full.saturating_add(1);
+            node.cost.left_out = node.cost.left_out.saturating_add(rounds as u32);
+        }
+    }
+
     /// Annotate a running or queued task. The message waits in the steering log
     /// until the next safe boundary; it does not interrupt mid-token.
     pub fn steer(&self, id: TaskId, text: impl Into<String>) -> Result<Vec<Event>> {
