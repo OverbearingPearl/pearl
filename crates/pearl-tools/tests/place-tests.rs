@@ -146,3 +146,31 @@ fn given_workspace_write_when_the_boundary_is_named_then_scratch_is_named_too() 
         "the boundary hid the scratch grant: {said}"
     );
 }
+
+// The line names a boundary, and a boundary that moves with the shell that
+// started the runner is not one: `write:../../elisp+tmp` is the tree beside
+// the runner only for as long as nobody changes directory, and two hours later
+// the human reading it cannot tell which tree the writes land in. The place is
+// read every couple of seconds, so resolving it costs nothing a refresh would
+// notice.
+#[rstest]
+fn given_a_root_named_from_above_when_the_place_is_read_then_the_line_names_the_tree() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path().join("elisp");
+    std::fs::create_dir(&tree).unwrap();
+    std::fs::create_dir_all(dir.path().join("rust/pearl")).unwrap();
+    // Named the way the human named it: from the directory the runner stood
+    // in, with the parent steps still in it.
+    let from_above = dir.path().join("rust/pearl/../../elisp");
+
+    let place = Place::read(&from_above, Policy::WorkspaceWrite, false);
+    let said = place.describe();
+    assert!(
+        said.contains(&tree.to_string_lossy().to_string()),
+        "the boundary kept the words it was given: {said}"
+    );
+    assert!(
+        !said.contains(".."),
+        "a parent step reached the glass: {said}"
+    );
+}

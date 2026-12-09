@@ -25,6 +25,16 @@ impl Place {
     /// Read the place. `dirty` asks git, so a caller that refreshes often
     /// should pass `false` and ask for it only now and then.
     pub fn read(root: &Path, policy: Policy, ask_git: bool) -> Self {
+        // The line names a boundary, and a boundary that moves with the
+        // shell's idea of where it stands is not one: `../elisp` says nothing
+        // to a person reading the status line two hours later, and it says a
+        // different tree on every run. Resolved here rather than by the
+        // caller, so the path drawn is the one the sandbox resolves (`~` can
+        // then shorten it, and `..` never reaches the glass). A root that does
+        // not resolve keeps the words it was given: a boundary nobody can
+        // resolve is still worth naming.
+        let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let root = root.as_path();
         let branch = branch_of(root);
         let dirty = if ask_git && branch.is_some() {
             dirty_count(root)
@@ -78,7 +88,8 @@ pub fn policy_name(policy: Policy) -> &'static str {
 }
 
 /// `$HOME` as `~`, so a deep path does not spend the row on a prefix everyone
-/// already knows.
+/// already knows. Reads absolute paths, because `Place::read` resolved the
+/// root before it got here.
 fn shorten(path: &Path) -> String {
     let text = path.to_string_lossy();
     if let Ok(home) = std::env::var("HOME") {

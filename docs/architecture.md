@@ -240,7 +240,11 @@ between them is the work.
 The sandbox is named as a directory, because that is what it is: `write:~/proj`
 says where the work is and where writes may land in one item, and a policy that
 allows nothing says `read-only` in words. `workspace-write` named a policy and
-left the reader to guess which directory it meant.
+left the reader to guess which directory it meant. The path is the tree and not
+the words the launch was given: a root that arrived as `../elisp` is resolved
+once per refresh, so the item names the directory the writes land in rather
+than one that means something only in the shell the runner was started from --
+and once it is absolute, `~` can shorten it.
 
 `:` keeps its place beside the settings keys: `m`/`e`/`w` step a ladder and
 `M`/`E`/`W` open it to choose from, and `:` is the way to name a value off it --
