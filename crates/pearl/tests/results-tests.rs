@@ -517,8 +517,8 @@ async fn given_a_round_that_writes_a_page_and_answers_nothing_when_the_report_is
         "the page stands on the screen as if it were the answer:\n{report}"
     );
     assert!(
-        report.contains("folded"),
-        "the person was not told a page replaced the rounds above it:\n{report}"
+        report.contains("would have replaced nothing"),
+        "the person was not told why the page was not taken:\n{report}"
     );
 }
 

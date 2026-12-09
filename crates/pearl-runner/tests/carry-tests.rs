@@ -103,6 +103,83 @@ impl Provider for FoldsFirst {
     }
 }
 
+
+/// A page written after a night of reads, when there is something for it to
+/// stand in for.
+const NIGHT: &str =
+    "```carry\nPAGE: the files were read; what is left is the answer.\nstill owed: none.\n```\n";
+
+/// A provider that reads one file per round for `reads` rounds, writes a page
+/// on the next, and answers after it.
+struct Night {
+    asked: Arc<Mutex<Vec<CompletionRequest>>>,
+    round: AtomicUsize,
+    reads: usize,
+    size: usize,
+}
+
+impl Night {
+    fn new(reads: usize) -> Self {
+        Self::heavy(reads, 320)
+    }
+
+    fn heavy(reads: usize, size: usize) -> Self {
+        Self {
+            asked: Arc::new(Mutex::new(Vec::new())),
+            round: AtomicUsize::new(0),
+            reads,
+            size,
+        }
+    }
+}
+
+impl Provider for Night {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        self.asked.lock().unwrap().push(request);
+        let n = self.round.fetch_add(1, Ordering::SeqCst);
+        if n < self.reads {
+            return Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: format!("c{n}"),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "read".into(),
+                        arguments: format!(r#"{{"path":"f{n:02}.txt"}}"#),
+                    },
+                }],
+                usage: Default::default(),
+            });
+        }
+        if n == self.reads {
+            return Ok(Completion::text(NIGHT, "mock"));
+        }
+        Ok(Completion::text("the answer is in the files", "mock"))
+    }
+}
+
+fn setup_night(dir: &TempDir, provider: Night) -> Runner<Night> {
+    for n in 0..provider.reads {
+        std::fs::write(
+            dir.path().join(format!("f{n:02}.txt")),
+            {
+                let mut body = format!("mark{n:02}");
+                while body.len() < provider.size {
+                    body.push_str(&format!("mark{n:02}"));
+                }
+                format!("{body}\n")
+            },
+        )
+        .unwrap();
+    }
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    Runner::new(Queue::new(), provider, store, "mock")
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::WorkspaceWrite)
+}
+
 fn setup<P: Provider + Sync>(dir: &TempDir, provider: P) -> Runner<P> {
     std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
     std::fs::write(dir.path().join("b.txt"), "bravo\n").unwrap();
@@ -115,7 +192,7 @@ fn setup<P: Provider + Sync>(dir: &TempDir, provider: P) -> Runner<P> {
 
 #[rstest]
 #[tokio::test]
-async fn given_a_round_that_answers_with_only_a_page_when_no_tool_ran_then_the_page_is_folded_and_the_answer_is_read()
+async fn given_a_round_that_answers_with_only_a_page_when_no_tool_ran_then_the_page_takes_nothing_and_the_answer_is_read()
  {
     let dir = TempDir::new().unwrap();
     let provider = FoldsFirst::new();
@@ -144,54 +221,55 @@ async fn given_a_round_that_answers_with_only_a_page_when_no_tool_ran_then_the_p
         "the page was not carried after the round that wrote it: {after}"
     );
     assert!(
-        row.notices.iter().any(|n| n.contains("folded")),
-        "the person was not told the round was folded: {:?}",
         row.notices
+            .iter()
+            .any(|n| n.contains("would have replaced nothing")),
+        "the person was not told why the page was not taken: {:?}",
+        row.notices
+    );
+    assert!(
+        after.contains("replaces nothing"),
+        "the next round was not told the page took nothing: {after}"
     );
 }
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_read_two_files_when_it_writes_a_page_then_the_request_carries_the_page() {
+async fn given_a_night_of_reads_when_the_row_writes_a_page_then_the_request_carries_the_page_and_the_newest_reads()
+ {
     let dir = TempDir::new().unwrap();
-    let provider = Paging {
-        asked: Arc::new(Mutex::new(Vec::new())),
-        round: AtomicUsize::new(0),
-        page: PAGE,
-    };
+    let provider = Night::new(20);
     let asked = provider.asked.clone();
-    let mut a = setup(&dir, provider);
-    let (id, _) = a.queue.append("read it");
+    let mut a = setup_night(&dir, provider);
+    let (id, _) = a.queue.append("read the files");
     a.run().await.unwrap();
     assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
 
     let asked = asked.lock().unwrap();
     let last = said(asked.last().expect("a request"));
     assert!(
-        last.contains("PAGE: a.txt and b.txt were read"),
+        last.contains("PAGE: the files were read"),
         "the page was not carried: {last:?}"
     );
+    // The newest work is verbatim, so the row can read what it just found
+    // without spending a round to find it again.
     assert!(
-        !last.contains("alpha"),
-        "a round before the page is still in the request: {last}"
+        last.contains("mark19"),
+        "the newest read is not in the request: {last}"
     );
     assert!(
-        !last.contains("bravo"),
-        "a round before the page is still in the request: {last}"
+        !last.contains("mark00"),
+        "a round the page stands in for is still in the request: {last}"
     );
 }
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_wrote_a_page_when_the_report_is_read_then_it_says_how_much_it_folded() {
+async fn given_a_night_of_reads_when_the_report_is_read_then_it_says_what_the_page_folded_and_what_it_kept() {
     let dir = TempDir::new().unwrap();
-    let provider = Paging {
-        asked: Arc::new(Mutex::new(Vec::new())),
-        round: AtomicUsize::new(0),
-        page: PAGE,
-    };
-    let mut a = setup(&dir, provider);
-    let (id, _) = a.queue.append("read it");
+    let provider = Night::new(20);
+    let mut a = setup_night(&dir, provider);
+    let (id, _) = a.queue.append("read the files");
     a.run().await.unwrap();
 
     let row = a.queue.get(id).unwrap();
@@ -201,12 +279,62 @@ async fn given_a_row_that_wrote_a_page_when_the_report_is_read_then_it_says_how_
         .find(|said| said.contains("into a page"))
         .unwrap_or_else(|| panic!("the page happened in silence: {:?}", row.notices));
     assert!(
-        folded.contains("folded 2 rounds into a page"),
+        folded.contains("folded 20 rounds into a page"),
         "the notice does not say how much was written down: {folded}"
+    );
+    assert!(
+        folded.contains("kept the last ") && folded.contains("entries readable"),
+        "the notice does not say what stayed readable: {folded}"
     );
     assert!(
         folded.contains("->") && folded.contains("to fit the window"),
         "the notice does not say what the page bought: {folded}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_tail_heavier_than_a_quarter_of_the_point_when_a_page_is_written_then_it_covers_everything_and_says_so()
+ {
+    let dir = TempDir::new().unwrap();
+    let provider = Night::heavy(20, 6_000);
+    let asked = provider.asked.clone();
+    for n in 0..20 {
+        let mut body = format!("mark{n:02}");
+        while body.len() < 6_000 {
+            body.push_str(&format!("mark{n:02}"));
+        }
+        std::fs::write(dir.path().join(format!("f{n:02}.txt")), format!("{body}\n")).unwrap();
+    }
+    let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+    let mut settings = Settings::new("mock");
+    settings.apply("window 8000").unwrap();
+    let mut a = Runner::new(Queue::new(), provider, store, "mock")
+        .with_settings(settings)
+        .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (id, _) = a.queue.append("read the files");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    let folded = row
+        .notices
+        .iter()
+        .find(|said| said.contains("into a page"))
+        .unwrap_or_else(|| panic!("the page happened in silence: {:?}", row.notices));
+    assert!(
+        folded.contains("the tail did not fit, so the page covers everything"),
+        "the notice does not say the tail was dropped: {folded}"
+    );
+
+    let asked = asked.lock().unwrap();
+    let last = said(asked.last().expect("a request"));
+    assert!(
+        last.contains("PAGE: the files were read"),
+        "the page was not carried: {last:?}"
+    );
+    assert!(
+        !last.contains("mark19"),
+        "a read the page covers is still in the request: {last}"
     );
 }
 

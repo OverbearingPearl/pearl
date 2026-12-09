@@ -1114,7 +1114,10 @@ stays readable, backed up so an exchange -- a question and its answer, a call
 and its results -- is whole on one side of the cut, and capped at a quarter of
 the fold point with the newest four entries always kept (ADR 75). Nothing else
 is drawn from the fold point, and there is no separate tail setting: a smaller
-window makes a tighter page, not a page that reclaims nothing.
+window makes a tighter page, not a page that reclaims nothing. A tail that would
+be the whole view is the other end of the same rule: the page would replace
+nothing, so it is not taken, and the round that wrote it is told so in the next
+request's facts instead of settling as an answer that says nothing else.
 
 ### The ground is named on its own row
 
@@ -1631,9 +1634,9 @@ rounds the page replaces are read back only from the log, and the estimator
 learns from each completion's billed `prompt_tokens`.
 
 A page has to carry a line that starts `still owed:` -- what the rows on this
-line promised and has not been done, or `still owed: none`. A page covers every
-answer before it, and an answer is where a row's promises are written; a page
-that says only what it did takes those promises with it. The loop refuses the
+line promised and has not been done, or `still owed: none`. A page covers the
+answers up to the boundary above, and an answer is where a row's promises are
+written; a page that says only what it did takes those promises with it. The loop refuses the
 page instead of taking it and says why in the next round's facts, so the cost
 of a page that forgets is one sentence rather than work nobody can recover.
 

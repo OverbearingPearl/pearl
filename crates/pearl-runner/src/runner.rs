@@ -401,6 +401,12 @@ pub struct Runner<P: Provider> {
     /// refused page costs the row one sentence and not a silent loss: a page
     /// covers every answer before it, and an answer is where the promises are.
     page_refused: bool,
+    /// Whether the last page this row wrote covered nothing. A page leaves the
+    /// newest rounds readable (ADR 75), so a row young enough that every entry
+    /// is still work in hand has nothing for a page to stand in for. The round
+    /// is told, because a page that is refused in silence is a model that
+    /// writes the same page again.
+    page_nothing: bool,
 }
 
 /// How many of the newest tool outputs a request carries whole. They are the
@@ -435,6 +441,7 @@ impl<P: Provider + Sync> Runner<P> {
             cache_told: std::collections::HashMap::new(),
             asking: None,
             page_refused: false,
+            page_nothing: false,
             meter: Meter::new(),
         }
     }
@@ -734,14 +741,6 @@ impl<P: Provider + Sync> Runner<P> {
         Ok(messages)
     }
 
-    /// Store the page a round wrote, standing in for the rounds before it.
-    ///
-    /// The model decides when its own work is worth less than the room it
-    /// takes, and says so by writing a page: what the row has established,
-    /// what it tried and learned, what is left. The page covers everything the
-    /// view held when the round began, so the next request carries the page and
-    /// the round that wrote it -- nothing is summarised, nothing is truncated,
-    /// and no second model is asked to read the transcript the first one wrote.
     /// Folds the older tool outputs of the request now being built, and tells
     /// the row once about the stretch that began.
     ///
@@ -813,6 +812,81 @@ impl<P: Provider + Sync> Runner<P> {
         Ok(())
     }
 
+    /// Where a page stops and the rounds it leaves readable begin.
+    ///
+    /// `None` means the tail is the whole view, so a page would replace
+    /// nothing. Otherwise the answer is the last entry the page covers and how
+    /// many entries it leaves readable.
+    ///
+    /// The rules are ADR 75's, and each is a number that already exists:
+    /// twelve is ADR 36's count of outputs that are work in hand, a quarter is
+    /// the share of the fold point ADR 37 gave the tail, and four is the
+    /// smallest tail that holds one exchange. The boundary is not a place in
+    /// the middle of an exchange: an endpoint refuses a tool message whose
+    /// call is behind the page, and a tail that opens with an answer whose
+    /// question is gone reads as an interruption.
+    fn page_boundary(&self, view: &[pearl_log::Entry]) -> Option<(u64, usize)> {
+        let tools: Vec<usize> = view
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.call.is_some())
+            .map(|(at, _)| at)
+            .collect();
+        // Nothing on the wire is older than the oldest of the newest twelve
+        // outputs; with fewer than twelve, that is the first of them. With
+        // none at all there is nothing the page can leave readable, so the
+        // tail is the whole view and the page would replace nothing.
+        let mut at = match tools.len().checked_sub(KEEP_RESULTS) {
+            Some(from) => tools[from],
+            None => *tools.first()?,
+        };
+        while at > 0 {
+            let prev = &view[at - 1];
+            let torn = (view[at].call.is_some() && prev.calls.is_some())
+                || (view[at].role == EntryRole::Assistant && prev.role == EntryRole::User);
+            if !torn {
+                break;
+            }
+            at -= 1;
+        }
+        if at == 0 {
+            return None;
+        }
+        let cap = self.fold_at() / 4;
+        let weigh = |from: usize| -> u32 {
+            view[from..]
+                .iter()
+                .map(|e| pearl_log::estimate_text(&e.content))
+                .sum()
+        };
+        while view.len() - at > 4 && weigh(at) > cap {
+            at += 1;
+        }
+        if weigh(at) > cap {
+            // Four entries of ordinary size are too much for this window, so
+            // the page covers to the end and says so.
+            at = view.len();
+        }
+        // A tail that opens with a tool result whose call the page holds is a
+        // request the endpoint refuses.
+        while at < view.len() && view[at].call.is_some() {
+            at += 1;
+        }
+        if at == 0 {
+            return None;
+        }
+        Some((view[at - 1].seq, view.len() - at))
+    }
+
+    /// Store the page a round wrote, standing in for the rounds before it.
+    ///
+    /// The model decides when its own work is worth less than the room it
+    /// takes, and says so by writing a page: what the row has established,
+    /// what it tried and learned, what is left. The page covers the rounds up
+    /// to the last few readable ones and no further, so the next request
+    /// carries the page and the newest work verbatim (ADR 75) -- nothing is
+    /// summarised, nothing is truncated, and no second model is asked to read
+    /// the transcript the first one wrote.
     fn take_page(&mut self, id: TaskId, round: usize, said: &str) -> Result<bool, RunnerError> {
         let Some(page) = facts::carry(said) else {
             return Ok(false);
@@ -835,12 +909,29 @@ impl<P: Provider + Sync> Runner<P> {
         if last == 0 {
             return Ok(false);
         }
+        // A page is worth taking only if it leaves the newest work readable.
+        // The tail and the page are two projections of one history, so they
+        // stop at the same place: the oldest of the newest twelve tool
+        // outputs, backed up over a torn exchange, capped at a quarter of the
+        // fold point. A page that would cover the whole view replaces nothing
+        // and is refused -- the round is told, and the next request carries
+        // the same words verbatim.
+        let view = self.view_for_request()?;
+        let Some((boundary, kept)) = self.page_boundary(&view) else {
+            self.page_nothing = true;
+            let _ = self.noticed(
+                id,
+                round,
+                "history: a page that would have replaced nothing was not taken",
+            );
+            return Ok(false);
+        };
         let was = self.read_view;
         self.store.append_fold(
             page,
             pearl_log::Coverage {
                 first: 1,
-                last,
+                last: boundary,
             },
         )?;
         self.gauge.folded(id);
@@ -853,11 +944,16 @@ impl<P: Provider + Sync> Runner<P> {
             .total(self.view_for_request()?.iter().flat_map(|e| e.weighed()));
         // A fold that happens silently is indistinguishable from a model that
         // forgot: the row says how much of its own history it wrote down.
+        let tail = match kept {
+            0 => String::from("the tail did not fit, so the page covers everything"),
+            1 => String::from("kept the last 1 entry readable"),
+            n => format!("kept the last {n} entries readable"),
+        };
         let _ = self.noticed(
             id,
             round,
             format!(
-                "history: folded {} rounds into a page, {} -> {}, to fit the window",
+                "history: folded {} rounds into a page, {tail}, {} -> {}, to fit the window",
                 round.saturating_sub(1),
                 pearl_core::tokens(was),
                 pearl_core::tokens(self.read_view),
@@ -1299,6 +1395,7 @@ impl<P: Provider + Sync> Runner<P> {
                 fresh: new_share(&self.queue.bills_since(id, 0)),
                 ledger: &self.queue.priced(5),
                 refused: self.page_refused,
+                covered_nothing: self.page_nothing,
             };
             // A row that reads drunk is asked for words, and the door is shut
             // for that round: an instruction under a list of tools is advice,
@@ -1307,6 +1404,7 @@ impl<P: Provider + Sync> Runner<P> {
             let drunk = matches!(facts::sober(&told).0, facts::Sober::Drunk);
             let facts = facts::row(&told);
             self.page_refused = false;
+            self.page_nothing = false;
             if !facts.is_empty() {
                 // Before the last thing the human said, never after it: a
                 // greeting is the request, and a request with a gauge under it
@@ -1763,17 +1861,19 @@ impl<P: Provider + Sync> Runner<P> {
             // on, because a page standing where the answer belongs is exactly
             // how a request gets settled without being done.
             let wrote_a_page = facts::carry(&completion.content).is_some();
-            let folded = if wrote_a_page {
-                self.take_page(id, rounds, &completion.content)?
-            } else {
-                false
-            };
-            let said = if folded {
+            if wrote_a_page {
+                self.take_page(id, rounds, &completion.content)?;
+            }
+            // A page is not the answer, taken or not: a row that wrote one and
+            // nothing else has said what it did and nothing about the request,
+            // so the words go to the log -- the fold if it was taken, the
+            // whole page if it was not -- and the row goes on.
+            let said = if wrote_a_page {
                 facts::without_page(&completion.content)
             } else {
                 completion.content.clone()
             };
-            if folded && said.trim().is_empty() {
+            if wrote_a_page && said.trim().is_empty() {
                 messages = self.messages()?;
                 continue;
             }

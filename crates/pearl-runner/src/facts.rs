@@ -324,6 +324,9 @@ pub struct Row<'a> {
     /// Whether the last page this row wrote was refused, and why it has not
     /// been told yet.
     pub refused: bool,
+    /// Whether the last page the row wrote had nothing to stand in for,
+    /// because everything in the request was still readable (ADR 75).
+    pub covered_nothing: bool,
 }
 
 /// How sober the row looks, and the fact that says so.
@@ -392,6 +395,13 @@ pub fn row(row: &Row<'_>) -> String {
     }
     if row.refused {
         said.push(page_without_the_owed());
+    }
+    if row.covered_nothing {
+        said.push(String::from(
+            "[the page you wrote was not taken: everything it would have covered is still in \
+             this request, so the page replaces nothing -- answer the request, and fold only \
+             when your own older work is worth less than the room it takes]",
+        ));
     }
     if !row.ledger.is_empty() {
         said.push(ledger(row.ledger));
