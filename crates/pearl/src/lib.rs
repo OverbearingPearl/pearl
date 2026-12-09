@@ -406,6 +406,16 @@ fn reports_in(
     reports
 }
 
+/// Write the list down, so a run with no surface still leaves one.
+///
+/// The surface keeps the snapshot in step with what it is editing; the one
+/// shot command has nothing to keep it in step with, so it writes the list
+/// once, when its row has settled. Without this the work was in the log and
+/// not on the list, and the next launch said `no tasks yet` over a finished
+/// row.
+pub fn keep(queue: &Queue, mut store: Store) {
+    let _ = store.append_queue(queue.snapshot());
+}
 
 /// What a one-shot run prints when its row settles: the row's own words.
 ///

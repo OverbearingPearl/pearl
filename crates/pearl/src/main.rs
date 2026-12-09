@@ -376,5 +376,6 @@ async fn run(task: String, model: String, log: PathBuf, root: PathBuf, resumed: 
     if let Some(said) = pearl::spoken(&queue, id) {
         println!("{said}");
     }
+    pearl::keep(&queue, runner.log().clone());
     Ok(())
 }
