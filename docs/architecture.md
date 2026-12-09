@@ -733,7 +733,14 @@ a rest, so it yields and says that it did. The readings stand in a column at the
 right, one margin in from the edge, on every row: a bill that floats after the
 words is read as part of the sentence, and one that touches the edge is read as
 the edge. The same column carries the rounds' bills in the report, so a list of
-rounds can be scanned down its numbers instead of along its words. A dropped bill cannot be asked for
+rounds can be scanned down its numbers instead of along its words. The promise
+stands above the first round -- `promised ~2 rounds, ~20.0k tokens, ~1 min`, or
+`promised nothing` on a row whose first answer carried no price -- because a
+spend is read against a number, and a number the page does not carry while the
+row is still running is one the human has to reconstruct from the bills. It
+waits for the first bill: a row whose first answer has not come back has both
+spent and promised nothing, and a line that guessed at one of the two would be
+wrong about the other. A dropped bill cannot be asked for
 again; a cut title can, with `v`, which opens the focused task's request on a
 screen of its own, wrapped, with the motion the other windows have. That screen
 is the rest of the sentence the row shortened -- a cut is a shortening, not a

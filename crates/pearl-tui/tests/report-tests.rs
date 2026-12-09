@@ -999,3 +999,57 @@ fn given_a_task_waiting_on_a_question_when_the_report_is_read_then_the_question_
         "the question did not sit above the row's activity:\n{screen}"
     );
 }
+
+// A promise the report never draws is a promise only the model and the log
+// know about: a row that priced its work and one that began without a price
+// read the same, and the spend cannot be held against a number that is not on
+// the page while the row is still running.
+#[rstest]
+fn given_a_row_that_priced_its_work_when_the_report_is_read_then_the_promise_sits_above_the_rounds()
+{
+    let queue = Queue::new();
+    let (id, _) = queue.append("write the parser");
+    queue.start(id).unwrap();
+    queue.plan_the_row(id, pearl_core::Plan::new(2, 20_000, 1)).unwrap();
+    queue.charge(id, round(1));
+
+    let said: Vec<String> = pearl_tui::report_lines(&App::new(queue), 80)
+        .iter()
+        .map(|line| line.to_string())
+        .collect();
+    let promise = said
+        .iter()
+        .position(|row| row.starts_with("promised "))
+        .expect("the promise was not drawn");
+    assert_eq!(
+        said[promise], "promised ~2 rounds, ~20.0k tokens, ~1 min",
+        "the promise is not the one the row made: {:?}",
+        said[promise]
+    );
+    let first = said
+        .iter()
+        .position(|row| row.starts_with("round 1"))
+        .expect("no round line");
+    assert!(
+        promise < first,
+        "the promise was read after the spend it priced: {said:?}"
+    );
+}
+
+// The other half: a row whose first answer carried no price is a row the
+// human can recognise as unpriced, not one that hid its promise. Half a price
+// is no price, and "promised nothing" is the fact.
+#[rstest]
+fn given_a_row_that_began_without_a_price_when_the_report_is_read_then_it_says_it_promised_nothing()
+{
+    let queue = Queue::new();
+    let (id, _) = queue.append("say hello");
+    queue.start(id).unwrap();
+    queue.charge(id, round(1));
+
+    let screen = render_to_string(&queue, 80, 24);
+    assert!(
+        screen.contains("promised nothing"),
+        "a row that priced nothing said nothing about it:\n{screen}"
+    );
+}

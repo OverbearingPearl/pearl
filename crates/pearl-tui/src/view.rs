@@ -365,6 +365,15 @@ pub fn report_lines(app: &App, width: usize) -> std::sync::Arc<Vec<Line<'static>
             for notice in &n.notices {
                 digest = fold(digest, notice.as_bytes());
             }
+            // The promise is drawn above the rounds, so a plan that lands
+            // without a bill moving is a row that keeps saying it promised
+            // nothing.
+            digest = fold(digest, &[u8::from(n.plan.is_some())]);
+            if let Some(plan) = n.plan {
+                digest = fold(digest, &plan.rounds.to_le_bytes());
+                digest = fold(digest, &plan.tokens.to_le_bytes());
+                digest = fold(digest, &plan.minutes.to_le_bytes());
+            }
             digest = fold(digest, n.question.as_deref().unwrap_or("").as_bytes());
             for path in &n.changed_paths {
                 digest = fold(digest, path.as_bytes());
@@ -416,6 +425,20 @@ fn lay_out(
     // Each round's own bill, before the answer it paid for. A task's total
     // tells you what it cost; the bills tell you which round was expensive.
     if let Some(n) = node {
+        // What the row said the work would cost, above what each round has
+        // paid for it: a promise read after the spend is not a promise, and a
+        // row that began without a price says so rather than leaving the
+        // human to work out why no number is on the page. A row whose first
+        // answer has not come back yet has billed nothing and promised
+        // nothing, so the line waits for the first bill instead of claiming
+        // an estimate the row has not made.
+        if !n.bills.is_empty() {
+            let promise = match n.plan {
+                Some(plan) => plan.to_string(),
+                None => String::from("nothing"),
+            };
+            lines.push(Line::styled(format!("promised {promise}"), dim));
+        }
         for (i, bill) in n.bills.iter().enumerate() {
             lines.push(Line::styled(bill_line(i + 1, bill, width), dim));
         }
