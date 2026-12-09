@@ -97,6 +97,18 @@ history held tool calls from an earlier one. Messages written before the ids wer
 recorded have neither, and they are left out of the replay rather than sent
 bare: a tool result that names no call is not a message the model can answer.
 
+The other half of the same rule is a call whose answer is not in the view. A row
+the human stops between the call and its result leaves one, and so does a row
+whose rounds a handover folded to a line: the call is in the assistant message,
+the result is not in what the next request reads. An endpoint refuses that
+request whole -- `An assistant message with 'tool_calls' must be followed by tool
+messages` -- and the row that pays is one the human had only just typed. So a
+call with no answer is dropped from the replay, and the message keeps the words
+it said, if it said any (ADR 86). The mirror is the same rule: a result whose
+call the view no longer carries is left out too, because a view can begin
+mid-round at a fold's boundary. The log keeps the call: what happened is a call
+that was never answered, and the human can read it.
+
 ### A launch begins a conversation
 
 The file is every run in a directory; a request is one conversation. Coming back

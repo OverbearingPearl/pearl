@@ -1268,6 +1268,20 @@ impl<P: Provider + Sync> Runner<P> {
         // that went on cost twice what it cost.
         self.billed = self.queue.get(id).map(|n| n.bills.len()).unwrap_or(0);
         self.read = None;
+        // This task's work belongs to its topic, if it has one: the entries go
+        // into the log stamped with it, and the conversation this task reads
+        // is that topic's -- its own, plus the shared line.
+        //
+        // Which row is in hand is what the view is read against, so it is said
+        // before anything is measured: the room below is this row's request,
+        // and a reading taken under the row before it priced the wrong line.
+        let topic = self.queue.topic_of(id);
+        self.task = Some(id);
+        self.topic = topic.map(|h| h.to_string());
+        self.store.in_topic(self.topic.clone());
+        // An entry belongs to the task it was spoken for, so the view can read
+        // it in whichever topic that task sits under when the list is read.
+        self.store.in_task(Some(id.to_string()));
         // The room is what a request carries, and the first request of a row
         // carries the line's history, not nothing: a row asked for on top of
         // thirty rounds inherits most of the window.
@@ -1287,16 +1301,6 @@ impl<P: Provider + Sync> Runner<P> {
             .map(|n| n.steering.iter().map(|s| s.text.clone()).collect())
             .unwrap_or_default();
 
-        // This task's work belongs to its topic, if it has one: the entries go
-        // into the log stamped with it, and the conversation this task reads
-        // is that topic's -- its own, plus the shared line.
-        let topic = self.queue.topic_of(id);
-        self.task = Some(id);
-        self.topic = topic.map(|h| h.to_string());
-        self.store.in_topic(self.topic.clone());
-        // An entry belongs to the task it was spoken for, so the view can read
-        // it in whichever topic that task sits under when the list is read.
-        self.store.in_task(Some(id.to_string()));
         // A topic scopes the conversation, not the files: say what other lines
         // of work wrote, or this task reads a file as it no longer is.
         if let (Some(topic), Some(tools)) = (topic, self.tools.as_ref()) {
@@ -2856,6 +2860,27 @@ fn collapsed(
 }
 
 pub fn replay(entries: &[Entry]) -> Vec<ChatMessage> {
+    // A call is a question to the tools, and a question the conversation never
+    // got an answer to is not one the endpoint will take: it refuses a request
+    // whose `tool_calls` have no `tool_call_id` after them. A row the human
+    // stopped between the call and its answer, and a row whose rounds were
+    // folded to a line, both leave one behind -- and the row that comes next
+    // paid for it with a 400 it could do nothing about.
+    let answered: std::collections::HashSet<&str> = entries
+        .iter()
+        .filter_map(|e| e.call.as_deref())
+        .collect();
+    // The other half: a result whose call is not in the view is a message with
+    // nobody to answer either. A view that begins mid-round -- a fold's
+    // boundary, a page's -- can start on a tool entry, and the endpoint refuses
+    // that request in the same breath.
+    let asked: std::collections::HashSet<String> = entries
+        .iter()
+        .filter_map(|e| e.calls.as_deref())
+        .filter_map(|calls| serde_json::from_str::<Vec<ToolCall>>(calls).ok())
+        .flatten()
+        .map(|call| call.id)
+        .collect();
     entries
         .iter()
         // Thinking is the human's record, not a message the model had: an
@@ -2865,9 +2890,9 @@ pub fn replay(entries: &[Entry]) -> Vec<ChatMessage> {
         // the human's list, never into the model's conversation.
         .filter(|e| e.role != EntryRole::Queue)
         .filter_map(|e| match (e.role, e.call.as_deref()) {
-            (EntryRole::Tool, Some(call)) => {
-                Some(ChatMessage::tool_result(call, e.content.clone()))
-            }
+            (EntryRole::Tool, Some(call)) => asked
+                .contains(call)
+                .then(|| ChatMessage::tool_result(call, e.content.clone())),
             // A tool message that names no call, or a call that names nothing
             // to send, is not a message.
             (EntryRole::Tool, None) => None,
@@ -2876,7 +2901,19 @@ pub fn replay(entries: &[Entry]) -> Vec<ChatMessage> {
                 .as_deref()
                 .map(serde_json::from_str::<Vec<ToolCall>>)
             {
-                Some(Ok(calls)) if !calls.is_empty() => Some(ChatMessage::assistant_calls(calls)),
+                Some(Ok(calls)) if !calls.is_empty() => {
+                    let calls: Vec<ToolCall> = calls
+                        .into_iter()
+                        .filter(|call| answered.contains(call.id.as_str()))
+                        .collect();
+                    if calls.is_empty() {
+                        // Every call went unanswered: what is left is what the
+                        // row said, and a row that said nothing leaves nothing.
+                        return (!e.content.trim().is_empty())
+                            .then(|| ChatMessage::new(provider_role(e.role), e.content.clone()));
+                    }
+                    Some(ChatMessage::assistant_calls(calls))
+                }
                 _ => Some(ChatMessage::new(provider_role(e.role), e.content.clone())),
             },
         })

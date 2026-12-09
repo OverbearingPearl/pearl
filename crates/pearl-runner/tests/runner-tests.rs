@@ -624,6 +624,48 @@ async fn given_a_row_that_read_a_long_file_when_the_next_row_asks_then_its_round
     );
 }
 
+/// Every call an assistant message asks for has to be answered by a tool
+/// message before the conversation goes on.
+///
+/// An endpoint refuses a request whose `tool_calls` have no `tool_call_id`
+/// after them, and the row that comes next is the one that pays for the row
+/// that was stopped: the stop is a line in this row's record, and the record
+/// is what the next row reads.
+fn unanswered_calls(messages: &[pearl_provider::ChatMessage]) -> Vec<String> {
+    use pearl_provider::Role;
+    let mut owed: Vec<String> = Vec::new();
+    let mut left = Vec::new();
+    for message in messages {
+        if !owed.is_empty() && message.role != Role::Tool {
+            left.append(&mut owed);
+        }
+        if let Some(id) = &message.tool_call_id {
+            owed.retain(|o| o != id);
+        }
+        for call in &message.tool_calls {
+            owed.push(call.id.clone());
+        }
+    }
+    left.append(&mut owed);
+    left
+}
+
+/// The mirror of the same rule: a result that answers a call the conversation
+/// no longer carries is a message with nobody to answer.
+fn unasked_results(messages: &[pearl_provider::ChatMessage]) -> Vec<String> {
+    let asked: std::collections::HashSet<&str> = messages
+        .iter()
+        .flat_map(|m| m.tool_calls.iter())
+        .map(|call| call.id.as_str())
+        .collect();
+    messages
+        .iter()
+        .filter_map(|m| m.tool_call_id.as_deref())
+        .filter(|id| !asked.contains(id))
+        .map(str::to_string)
+        .collect()
+}
+
 /// A provider that reads, then cancels the row it is serving, then answers the
 /// next row -- which is the case where a row settles without a round ending it.
 struct CancelledWhileReading {
@@ -631,6 +673,7 @@ struct CancelledWhileReading {
     id: std::sync::Mutex<Option<TaskId>>,
     calls: AtomicUsize,
     seen: Mutex<Vec<String>>,
+    wire: Mutex<Vec<pearl_provider::ChatMessage>>,
 }
 
 impl Provider for CancelledWhileReading {
@@ -638,6 +681,7 @@ impl Provider for CancelledWhileReading {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         *self.seen.lock().unwrap() =
             request.messages.iter().map(|m| m.content.clone()).collect();
+        *self.wire.lock().unwrap() = request.messages.clone();
         if n == 1 {
             // The human takes the row away between the call and the answer.
             self.queue.cancel(self.id.lock().unwrap().unwrap()).unwrap();
@@ -691,6 +735,7 @@ async fn given_a_row_the_human_cancelled_when_the_next_row_asks_then_it_is_a_lin
             id: std::sync::Mutex::new(Some(id)),
             calls: AtomicUsize::new(0),
             seen: Mutex::new(Vec::new()),
+            wire: Mutex::new(Vec::new()),
         },
         store,
         "mock",
@@ -699,6 +744,13 @@ async fn given_a_row_the_human_cancelled_when_the_next_row_asks_then_it_is_a_lin
     a.run().await.unwrap();
     assert_eq!(a.queue.get(id).unwrap().state, NodeState::Cancelled);
 
+    let wire = a.provider().wire.lock().unwrap().clone();
+    assert!(
+        unanswered_calls(&wire).is_empty() && unasked_results(&wire).is_empty(),
+        "the next row's request is not a conversation: calls without answers {:?}, answers without calls {:?}",
+        unanswered_calls(&wire),
+        unasked_results(&wire)
+    );
     let seen = a.provider().seen.lock().unwrap().clone();
     // A cancelled row has no answer to stand for it, so its working becomes the
     // line -- which says it was stopped, and by whom -- and the output it had
@@ -711,6 +763,96 @@ async fn given_a_row_the_human_cancelled_when_the_next_row_asks_then_it_is_a_lin
     assert!(
         !seen.iter().any(|m| m.contains("WORKINGWORKING")),
         "the cancelled row's output came back on the next row's request"
+    );
+}
+
+/// An endpoint with a window it never states: it refuses anything over `limit`
+/// characters of conversation, and answers everything else.
+/// A provider that reads, then cancels the row once the reading has come back.
+///
+/// The row's last round is a call the tools answered, so the line that stands
+/// in for it has to carry both halves: an assistant message with a call and no
+/// answer after it is a request the endpoint refuses, and the row after this
+/// one is who sends it.
+struct CancelledAfterTheRead {
+    queue: Queue,
+    id: std::sync::Mutex<Option<TaskId>>,
+    calls: AtomicUsize,
+    wire: Mutex<Vec<pearl_provider::ChatMessage>>,
+}
+
+impl Provider for CancelledAfterTheRead {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        *self.wire.lock().unwrap() = request.messages.clone();
+        Ok(match n {
+            0 => Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "call_1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "read".into(),
+                        arguments: r#"{"path":"long.txt"}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            },
+            _ => {
+                // The read has landed; the human takes the row away here.
+                if n == 1 {
+                    self.queue.cancel(self.id.lock().unwrap().unwrap()).unwrap();
+                }
+                Completion {
+                    content: "I was stopped".into(),
+                    reasoning: None,
+                    model: "mock".into(),
+                    tool_calls: vec![],
+                    usage: Default::default(),
+                }
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn given_a_row_cancelled_after_its_read_when_the_next_row_asks_then_the_call_is_answered_or_gone()
+{
+    let dir = TempDir::new().unwrap();
+    let lines: Vec<String> = (0..10).map(|_| "WORKING".repeat(200)).collect();
+    std::fs::write(dir.path().join("long.txt"), lines.join("\n")).unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let queue = Queue::new();
+    let (id, _) = queue.append("read the file");
+    queue.append("say what you found");
+    let mut a = Runner::new(
+        queue.clone(),
+        CancelledAfterTheRead {
+            queue,
+            id: std::sync::Mutex::new(Some(id)),
+            calls: AtomicUsize::new(0),
+            wire: Mutex::new(Vec::new()),
+        },
+        store,
+        "mock",
+    )
+    .with_tools(dir.path(), pearl_tools::sandbox::Policy::ReadOnly);
+    a.run().await.unwrap();
+    assert_eq!(a.queue.get(id).unwrap().state, NodeState::Cancelled);
+
+    let wire = a.provider().wire.lock().unwrap().clone();
+    assert!(
+        unanswered_calls(&wire).is_empty() && unasked_results(&wire).is_empty(),
+        "the next row's request is not a conversation: calls without answers {:?}, answers without calls {:?}",
+        unanswered_calls(&wire),
+        unasked_results(&wire)
+    );
+    assert!(
+        wire.iter().any(|m| m.content.starts_with("handed on: read the file")),
+        "the cancelled row left no line: {:?}",
+        wire.iter().map(|m| m.content.clone()).collect::<Vec<_>>()
     );
 }
 

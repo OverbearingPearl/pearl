@@ -82,4 +82,5 @@
 | 0083 | [Why a call written in words is not an answer](0083-why-a-call-written-in-words-is-not-an-answer.md) | Accepted |
 | 0084 | [Why a fold is counted on the row](0084-why-a-fold-is-counted-on-the-row.md) | Accepted. |
 | 0085 | [Why a full window folds before it drops a round](0085-why-a-full-window-folds-before-it-drops-a-round.md) | Accepted |
+| 0086 | [Why an unanswered call is dropped from a request](0086-why-an-unanswered-call-is-dropped-from-a-request.md) | Accepted |
 
