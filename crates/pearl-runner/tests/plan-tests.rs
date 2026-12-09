@@ -249,3 +249,28 @@ async fn given_two_rows_that_promised_and_spent_when_a_third_is_priced_then_its_
         "the line does not say whose bill it is or how far off it ran: {first_of_the_third}"
     );
 }
+
+// The price is a round, and a round is a line. It was billed as `answer`, the
+// same word as the round that does the work, so the line that spends the most
+// -- the whole request before a single file is read -- said the least, and the
+// human reading the report could not tell a row's promise from its answer.
+#[rstest]
+#[tokio::test]
+async fn given_a_row_that_priced_its_work_when_the_first_round_is_billed_then_the_line_says_it_was_a_price() {
+    let dir = TempDir::new().unwrap();
+    let script = Script::new(vec![
+        Step::Say(SMALL),
+        Step::Say("changed the view"),
+    ]);
+    let mut a = setup(&dir, script, None);
+    let (id, _) = a.queue.append("move the cursor mark");
+    a.run().await.unwrap();
+
+    let row = a.queue.get(id).unwrap();
+    let first = row.bills.first().expect("the price was not billed at all");
+    assert_eq!(
+        first.note, "plan 2r/20.0k/1min",
+        "the round that priced the work was billed as {:?}",
+        first.note
+    );
+}

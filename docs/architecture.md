@@ -1491,7 +1491,12 @@ gone, and the file that named them is read by a launch that ignores what it
 does not know. A price is still written -- the first message of a row is one
 sentence and a fenced plan of rounds, tokens and minutes -- because the row's
 own promise is what its later rounds and its line are read against, and the
-ledger pays for nothing: it is the row's word, not a gate. What stops a row is
+ledger pays for nothing: it is the row's word, not a gate. The message that
+carries it is a billed round like any other, and its line says so:
+`plan 2r/20.0k/1min` in the note column, rather than `answer`, which is the
+word for the round that finishes the work. The price is a whole request that
+reads the tree and writes nothing, so the one line where the wrong word cost
+the most was the line of the round that spent the most. What stops a row is
 the human, and what ends it is an answer.
 
 A command still has a bound, because a shell command can run for a day:

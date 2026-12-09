@@ -1573,7 +1573,21 @@ impl<P: Provider + Sync> Runner<P> {
                 }
             };
             let root = self.tools.as_ref().map(|tools| tools.root().to_path_buf());
-            let note = work(&completion, root.as_deref());
+            let mut note = work(&completion, root.as_deref());
+            // The row's first answer is its price, and the price is not the
+            // answer: a round that said `answer` while doing nothing but
+            // counting the work spent the human's money on the one line they
+            // read first, under the name of the round that finishes it. The
+            // plan is read before the bill is written so the bill can say what
+            // the round was, and handed down to the parse below so the two
+            // cannot disagree.
+            let priced = match self.queue.plan(id) {
+                None => pearl_core::Plan::parse(&completion.content),
+                Some(_) => None,
+            };
+            if let Some(plan) = priced {
+                note = format!("plan {}", plan.compact());
+            }
             self.learn(
                 id,
                 &messages,
@@ -1861,9 +1875,7 @@ impl<P: Provider + Sync> Runner<P> {
             // promised, and the promise is read back to it every round against
             // what it has spent. A question asked before a spend hands the
             // decision to the human; the row does the work it was given.
-            if self.queue.plan(id).is_none()
-                && let Some(plan) = pearl_core::Plan::parse(&completion.content)
-            {
+            if let Some(plan) = priced {
                 self.queue.plan_the_row(id, plan)?;
                 // The price is not the work. The round after it is, so the
                 // loop goes on with the words the row owes itself: a row that

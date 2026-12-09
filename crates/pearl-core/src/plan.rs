@@ -102,6 +102,19 @@ impl Plan {
         }
         Some(Self::new(rounds?, tokens?, minutes?))
     }
+
+    /// The three numbers in the room a round's line can spare:
+    /// `2r/20.0k/1min`. The long form belongs on the report's promise line,
+    /// where it is the whole of what is said; this one stands in the note
+    /// column of a bill, where the words would push the bill off the glass.
+    pub fn compact(&self) -> String {
+        format!(
+            "{}r/{}/{}min",
+            self.rounds,
+            crate::tokens(self.tokens),
+            self.minutes
+        )
+    }
 }
 
 /// File one number under the thing it counts.
