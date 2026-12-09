@@ -406,6 +406,22 @@ fn reports_in(
     reports
 }
 
+
+/// What a one-shot run prints when its row settles: the row's own words.
+///
+/// The newest entry in a finished row's log is its bill -- what the answer
+/// cost -- so printing the newest entry answered a question with a price. A
+/// failed row prints why it failed: that is the only thing the human has to
+/// act on, and a run that ends in silence, or in a JSON line, leaves them
+/// with a question they paid for and no answer to read.
+pub fn spoken(queue: &Queue, id: pearl_core::TaskId) -> Option<String> {
+    let node = queue.get(id)?;
+    if node.state == pearl_core::NodeState::Failed {
+        return node.error.clone().or(node.result.clone());
+    }
+    node.result.clone()
+}
+
 /// Keep the log's newest queue snapshot in step with the list the human is
 /// editing. The queue is the surface's state, so it is written whenever it
 /// changes -- not only when a task runs, or a list built at the keyboard and

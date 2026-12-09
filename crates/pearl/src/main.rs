@@ -366,13 +366,15 @@ async fn run(task: String, model: String, log: PathBuf, root: PathBuf, resumed: 
     let queue = Queue::new();
     // The same door the surface uses, so `pearl run ""` says what is missing
     // rather than running a request with no question in it.
-    queue.place(Request::task(task), Position::Last)?;
-    let mut runner = Runner::new(queue, provider, store, model)
+    let (id, _) = queue.place(Request::task(task), Position::Last)?;
+    let mut runner = Runner::new(queue.clone(), provider, store, model)
         .with_settings(settings.clone())
         .with_tools(root, Policy::WorkspaceWrite);
     runner.run().await.context("running the queue")?;
-    if let Some(last) = runner.log().newest()? {
-        println!("{}", last.content);
+    // The row's words, not the newest entry: a settled row's newest entry is
+    // its bill, and a command that prints a price has not answered anything.
+    if let Some(said) = pearl::spoken(&queue, id) {
+        println!("{said}");
     }
     Ok(())
 }
