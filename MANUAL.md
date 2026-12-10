@@ -164,6 +164,14 @@ invisible once the real module lands and the story passes against it; this
 check reports the stub that should have been deleted. Test code may stub
 freely.
 
+### 23-fmt
+`cargo fmt --all -- --check` finds nothing to change in the workspace at the
+repository root. The formatter is the project's own: the check runs `cargo
+fmt` from the repository, so the toolchain that builds is the one that
+formats, and no `rustfmt.toml` is assumed. A tree with no `Cargo.toml` at its
+root owes nothing. A formatter that cannot run — a missing component, a
+manifest it cannot read — is an ERROR of its own rather than a silent pass.
+
 ## The reports (not checks)
 
 `make size`, `make coverage` and `make perf` print and never fail. `make
