@@ -13,7 +13,7 @@ fn empty() -> Queue {
 
 /// Given a queue with one running task.
 #[fixture]
-fn running() -> (Queue, pearl_core::TaskId) {
+fn running() -> (Queue, pearl_core::NodeId) {
     let q = Queue::new();
     let (id, _) = q.append("write the parser");
     q.start(id).unwrap();
@@ -44,7 +44,7 @@ fn given_nothing_typed_when_a_task_is_placed_then_it_is_refused(empty: Queue) {
 
 #[rstest]
 fn given_nothing_said_when_a_remark_is_placed_then_it_is_refused(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (queue, id) = running;
     let refused = queue.place(Request::steering("", id), Position::After);
@@ -60,7 +60,7 @@ fn given_nothing_said_when_a_remark_is_placed_then_it_is_refused(
 
 #[rstest]
 fn given_running_task_when_steer_then_it_waits_for_the_boundary(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, id) = running;
     let events = q.steer(id, "also handle errors").unwrap();
@@ -71,7 +71,7 @@ fn given_running_task_when_steer_then_it_waits_for_the_boundary(
 }
 
 #[rstest]
-fn given_pending_steering_when_boundary_then_it_is_injected(running: (Queue, pearl_core::TaskId)) {
+fn given_pending_steering_when_boundary_then_it_is_injected(running: (Queue, pearl_core::NodeId)) {
     let (mut q, id) = running;
     q.steer(id, "also handle errors").unwrap();
     let scheduler = Scheduler::new();
@@ -85,7 +85,7 @@ fn given_pending_steering_when_boundary_then_it_is_injected(running: (Queue, pea
 
 #[rstest]
 fn given_running_task_when_preempt_then_frame_saved_and_urgent_takes_focus(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, id) = running;
     let (urgent, _) = q
@@ -102,7 +102,7 @@ fn given_running_task_when_preempt_then_frame_saved_and_urgent_takes_focus(
 
 #[rstest]
 fn given_paused_task_when_resume_then_dispatchable_with_frame_restored(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, id) = running;
     q.preempt(id, "fix the build", "halfway").unwrap();
@@ -127,7 +127,7 @@ fn given_paused_task_when_resume_then_dispatchable_with_frame_restored(
 
 #[rstest]
 fn given_parent_with_child_when_parent_completes_first_then_it_waits(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, parent) = running;
     let (child, _) = q.add_child(parent, "write the tests").unwrap();
@@ -144,7 +144,7 @@ fn given_parent_with_child_when_parent_completes_first_then_it_waits(
 
 #[rstest]
 fn given_waiting_parent_when_last_child_settles_then_parent_finishes(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, parent) = running;
     let (child, _) = q.add_child(parent, "write the tests").unwrap();
@@ -162,7 +162,7 @@ fn given_waiting_parent_when_last_child_settles_then_parent_finishes(
 
 #[rstest]
 fn given_running_task_when_ask_then_awaiting_and_answer_resumes(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, id) = running;
     q.ask(id, "which file?").unwrap();
@@ -176,7 +176,7 @@ fn given_running_task_when_ask_then_awaiting_and_answer_resumes(
 
 #[rstest]
 fn given_parent_with_child_when_cancel_parent_then_child_cancelled_too(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, parent) = running;
     let (child, _) = q.add_child(parent, "subtask").unwrap();
@@ -187,7 +187,7 @@ fn given_parent_with_child_when_cancel_parent_then_child_cancelled_too(
 }
 
 #[rstest]
-fn given_failed_task_when_retry_then_back_to_queued(running: (Queue, pearl_core::TaskId)) {
+fn given_failed_task_when_retry_then_back_to_queued(running: (Queue, pearl_core::NodeId)) {
     let (q, id) = running;
     q.fail(id, "boom").unwrap();
     assert_eq!(q.get(id).unwrap().state, NodeState::Failed);
@@ -198,7 +198,7 @@ fn given_failed_task_when_retry_then_back_to_queued(running: (Queue, pearl_core:
 
 #[rstest]
 fn given_queued_task_when_steer_then_pending_steering_accepted(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, _) = running;
     let (queued, _) = q.append("not started");
@@ -208,7 +208,7 @@ fn given_queued_task_when_steer_then_pending_steering_accepted(
 }
 
 #[rstest]
-fn given_done_task_when_steer_then_rejected(running: (Queue, pearl_core::TaskId)) {
+fn given_done_task_when_steer_then_rejected(running: (Queue, pearl_core::NodeId)) {
     let (q, id) = running;
     q.complete(id, "finished").unwrap();
     let err = q.steer(id, "too late").unwrap_err();
@@ -217,7 +217,7 @@ fn given_done_task_when_steer_then_rejected(running: (Queue, pearl_core::TaskId)
 
 #[rstest]
 fn given_queue_when_serialized_and_read_back_then_nodes_survive(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, id) = running;
     q.steer(id, "remember this").unwrap();
@@ -229,7 +229,7 @@ fn given_queue_when_serialized_and_read_back_then_nodes_survive(
 }
 
 #[rstest]
-fn given_nested_tree_when_narrow_then_view_is_flat_children(running: (Queue, pearl_core::TaskId)) {
+fn given_nested_tree_when_narrow_then_view_is_flat_children(running: (Queue, pearl_core::NodeId)) {
     let (q, parent) = running;
     let (child, _) = q.add_child(parent, "subtask").unwrap();
     assert_eq!(q.view().len(), 2); // the parent, then the part under it
@@ -347,7 +347,7 @@ fn given_queued_task_when_held_then_scheduler_skips_it(empty: Queue) {
 
 #[rstest]
 fn given_running_task_when_redirected_then_title_changes_and_work_kept(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, id) = running;
     q.hold(id, "half done").unwrap();
@@ -411,7 +411,7 @@ fn given_queue_when_placed_now_then_it_jumps_the_front(empty: Queue) {
 
 #[rstest]
 fn given_a_task_at_work_when_the_row_is_taken_then_it_keeps_working_in_the_hand(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     // A lift is a place change. The row's entries name the task, not the level
     // it stood on, so the round under way goes on writing while the human
@@ -432,7 +432,7 @@ fn given_a_task_at_work_when_the_row_is_taken_then_it_keeps_working_in_the_hand(
 
 #[rstest]
 fn given_a_paused_task_when_it_is_lifted_and_put_down_then_it_stays_stopped(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     // A lift is a pause wherever it lands: the human clears the list first and
     // says where the work goes, and starting it again is a second, deliberate
@@ -466,7 +466,7 @@ fn given_a_paused_task_when_it_is_lifted_and_put_down_then_it_stays_stopped(
 
 #[rstest]
 fn given_a_paused_task_when_the_lift_is_given_back_then_it_stays_stopped(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     // `t` then `␛` is one move half made and then unmade: the row is where it
     // was, and it is still the row the human stopped. Giving the run back would
@@ -492,7 +492,7 @@ fn given_a_paused_task_when_the_lift_is_given_back_then_it_stays_stopped(
 
 #[rstest]
 fn given_a_paused_task_when_it_is_moved_then_it_stays_stopped(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     // The rule is "a move does not change whether the row runs", and that holds
     // in both directions: a row the human stopped on purpose is not started by
@@ -512,7 +512,7 @@ fn given_a_paused_task_when_it_is_moved_then_it_stays_stopped(
 
 #[rstest]
 fn given_a_paused_task_when_the_move_is_taken_back_then_it_stays_stopped(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     // `Z` undoes a move, and the move stopped the row. Putting the row back on
     // the level it came from does not undo the stop: the human still has to
@@ -533,7 +533,7 @@ fn given_a_paused_task_when_the_move_is_taken_back_then_it_stays_stopped(
 
 #[rstest]
 fn given_a_running_task_when_the_environment_says_what_it_did_then_the_line_names_its_round_and_survives_the_answer(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, id) = running;
     q.notice(id, 2, "sandbox: a write was refused").unwrap();
@@ -553,7 +553,7 @@ fn given_a_running_task_when_the_environment_says_what_it_did_then_the_line_name
 
 #[rstest]
 fn given_the_same_news_on_two_rounds_when_the_task_is_read_then_it_is_one_line(
-    running: (Queue, pearl_core::TaskId),
+    running: (Queue, pearl_core::NodeId),
 ) {
     let (q, id) = running;
     q.notice_at(id, "19:03", 2, "sandbox: a write was refused")

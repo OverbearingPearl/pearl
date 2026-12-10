@@ -76,7 +76,7 @@ fn focused(app: &App) -> Option<String> {
         .map(|n| n.title.clone())
 }
 
-fn id_of(app: &App, title: &str) -> pearl_core::TaskId {
+fn id_of(app: &App, title: &str) -> pearl_core::NodeId {
     app.queue
         .view()
         .iter()

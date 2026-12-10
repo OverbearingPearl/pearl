@@ -49,7 +49,7 @@ pub const HELD: &str = "◇";
 /// the row itself, `␠` is a word about its parts, and a badge there was a
 /// state the human had to learn to ignore. What it does say is how far it has
 /// got, in the count at its margin.
-pub fn badge_of(node: &pearl_core::TaskNode) -> &'static str {
+pub fn badge_of(node: &pearl_core::Node) -> &'static str {
     if node.form == pearl_core::Form::Topic {
         return "";
     }
@@ -67,7 +67,7 @@ pub fn badge_of(node: &pearl_core::TaskNode) -> &'static str {
 /// A held queued row is drawn dim, like a paused one: both are rows the human
 /// has stopped, and a row that asks for nothing should not carry the weight of
 /// one the runner is about to lift.
-fn badge_style(node: &pearl_core::TaskNode) -> Style {
+fn badge_style(node: &pearl_core::Node) -> Style {
     if let (NodeState::Queued, true) = (node.state, node.held) {
         return style::dim();
     }
@@ -409,7 +409,7 @@ pub fn report_lines(app: &App, width: usize) -> std::sync::Arc<Vec<Line<'static>
 /// The rows themselves, from the node as it stood when they were asked for.
 fn lay_out(
     app: &App,
-    node: Option<&pearl_core::TaskNode>,
+    node: Option<&pearl_core::Node>,
     width: usize,
 ) -> (Vec<Line<'static>>, Option<usize>) {
     let thought = node.and_then(|n| n.reasoning.clone());
@@ -687,8 +687,8 @@ pub fn list_lines(queue: &Queue, width: usize) -> Vec<String> {
 /// at the bottom of someone else's topic would say it came from there.
 fn hole_has_a_row(
     queue: &Queue,
-    parent: Option<pearl_core::TaskId>,
-    view: &[pearl_core::TaskNode],
+    parent: Option<pearl_core::NodeId>,
+    view: &[pearl_core::Node],
 ) -> bool {
     parent == queue.scope() || parent.is_some_and(|p| view.iter().any(|n| n.id == p))
 }
@@ -696,9 +696,9 @@ fn hole_has_a_row(
 /// The rows the list draws, and the node each is for. A lifted row leaves a
 /// placeholder behind: the hole and its title stay on the screen, but no
 /// cursor can stand in it, because the row is in the hand.
-pub fn list_rows(queue: &Queue, width: usize) -> Vec<(Option<pearl_core::TaskId>, String)> {
+pub fn list_rows(queue: &Queue, width: usize) -> Vec<(Option<pearl_core::NodeId>, String)> {
     let focus = queue.focus();
-    let mut rows: Vec<(Option<pearl_core::TaskId>, String)> = queue
+    let mut rows: Vec<(Option<pearl_core::NodeId>, String)> = queue
         .view()
         .iter()
         .map(|node| (Some(node.id), row_text(queue, node, width, focus)))
@@ -766,14 +766,14 @@ pub fn list_rows(queue: &Queue, width: usize) -> Vec<(Option<pearl_core::TaskId>
 /// wants to stand after a topic has to step over them: an insert at the
 /// topic's own row plus one lands between the topic and its first part, which
 /// reads as a row taken out of that topic rather than one taken from below it.
-fn past_subtree(view: &[pearl_core::TaskNode], at: usize) -> usize {
+fn past_subtree(view: &[pearl_core::Node], at: usize) -> usize {
     let mut end = at + 1;
     let Some(held) = view.get(at) else {
         return end;
     };
     // Within the topic's own subtree every ancestor is in the view, because a
     // node is only drawn with the chain that reaches it.
-    let under = |mut node: Option<pearl_core::TaskId>| {
+    let under = |mut node: Option<pearl_core::NodeId>| {
         while let Some(parent) = node {
             if parent == held.id {
                 return true;
@@ -791,7 +791,7 @@ fn past_subtree(view: &[pearl_core::TaskNode], at: usize) -> usize {
 /// How far in a row standing on this level stands: the number of topics over
 /// it. The list indents by this, and the hand's hole indents by the same, so
 /// the hole of a part sits level with the parts around it.
-fn depth_of(queue: &Queue, at: Option<pearl_core::TaskId>) -> usize {
+fn depth_of(queue: &Queue, at: Option<pearl_core::NodeId>) -> usize {
     let mut depth = 0;
     let mut at = at;
     while let Some(parent) = at {
@@ -805,9 +805,9 @@ fn depth_of(queue: &Queue, at: Option<pearl_core::TaskId>) -> usize {
 /// that do not yield to it.
 fn row_text(
     queue: &Queue,
-    node: &pearl_core::TaskNode,
+    node: &pearl_core::Node,
     width: usize,
-    focus: Option<pearl_core::TaskId>,
+    focus: Option<pearl_core::NodeId>,
 ) -> String {
     // The gutter belongs to the hand, so it must not borrow a badge's glyph: a
     // `▶` here read as the same mark as a running task's, and a row that is

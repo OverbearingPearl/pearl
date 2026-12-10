@@ -372,7 +372,7 @@ pub fn restore_queue(store: &Store, queue: &Queue) -> Result<Option<usize>, pear
 /// in the parent's own directory for logs written before that directory
 /// existed. Both are read, so a session that predates the move keeps its
 /// children's reports.
-fn child_log(dir: &std::path::Path, child: pearl_core::TaskId) -> std::path::PathBuf {
+fn child_log(dir: &std::path::Path, child: pearl_core::NodeId) -> std::path::PathBuf {
     let shelf = dir.join(pearl_runner::spawn::CHILD_LOGS);
     let there = shelf.join(format!("parent-{child}.jsonl"));
     if there.exists() {
@@ -440,7 +440,7 @@ pub fn keep(queue: &Queue, mut store: Store) {
 /// failed row prints why it failed: that is the only thing the human has to
 /// act on, and a run that ends in silence, or in a JSON line, leaves them
 /// with a question they paid for and no answer to read.
-pub fn spoken(queue: &Queue, id: pearl_core::TaskId) -> Option<String> {
+pub fn spoken(queue: &Queue, id: pearl_core::NodeId) -> Option<String> {
     let node = queue.get(id)?;
     if node.state == pearl_core::NodeState::Failed {
         return node.error.clone().or(node.result.clone());

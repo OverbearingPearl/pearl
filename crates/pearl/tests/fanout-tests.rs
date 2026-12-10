@@ -214,7 +214,7 @@ impl Provider for Tired {
 
 /// Waits for a row to be in a state, because the runner is a loop rather than
 /// a call the surface waits on.
-async fn until(queue: &Queue, id: pearl_core::TaskId, want: pearl_core::NodeState) {
+async fn until(queue: &Queue, id: pearl_core::NodeId, want: pearl_core::NodeState) {
     for _ in 0..2_000 {
         if queue.get(id).map(|n| n.state) == Some(want) {
             return;

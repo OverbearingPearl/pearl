@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use pearl_core::{NodeState, Queue, TaskId};
+use pearl_core::{NodeId, NodeState, Queue};
 use pearl_log::Store;
 use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
 use rstest::rstest;
@@ -22,7 +22,7 @@ impl Provider for Talker {
     }
 }
 
-async fn until(queue: &Queue, id: TaskId, want: NodeState) {
+async fn until(queue: &Queue, id: NodeId, want: NodeState) {
     for _ in 0..200 {
         if queue.get(id).map(|n| n.state) == Some(want) {
             return;

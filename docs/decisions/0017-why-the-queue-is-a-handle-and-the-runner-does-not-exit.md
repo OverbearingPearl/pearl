@@ -41,8 +41,8 @@ thing that waits.
 ## Decision
 
 `Queue` is `Arc<Mutex<Tree>>`. Every method takes `&self`, locks for the length
-of its own call, and returns owned values; `get` returns a `TaskNode` and `view`
-a `Vec<TaskNode>` rather than borrows into the tree. Cloning a queue shares the
+of its own call, and returns owned values; `get` returns a `Node` and `view`
+a `Vec<Node>` rather than borrows into the tree. Cloning a queue shares the
 tree, so the surface and the runner are the same run by construction.
 
 `Runner::serve(stop)` drains the queue and, when there is nothing to run, waits

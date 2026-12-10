@@ -348,7 +348,7 @@ async fn given_two_changes_to_one_file_when_edited_in_one_call_then_both_land_in
 
 // --- the correction arrives at the boundary, not only at the start ----------
 
-use pearl_core::TaskId;
+use pearl_core::NodeId;
 use std::sync::Mutex;
 
 /// A provider that corrects the task while a round is being answered, which is
@@ -359,7 +359,7 @@ use std::sync::Mutex;
 struct CorrectedWhileAsking {
     calls: AtomicUsize,
     queue: Queue,
-    id: TaskId,
+    id: NodeId,
     /// What the second round was handed: the record can hold a correction the
     /// wire never carried, and it is the wire the model reads.
     seen: Mutex<Vec<String>>,
@@ -670,7 +670,7 @@ fn unasked_results(messages: &[pearl_provider::ChatMessage]) -> Vec<String> {
 /// next row -- which is the case where a row settles without a round ending it.
 struct CancelledWhileReading {
     queue: Queue,
-    id: std::sync::Mutex<Option<TaskId>>,
+    id: std::sync::Mutex<Option<NodeId>>,
     calls: AtomicUsize,
     seen: Mutex<Vec<String>>,
     wire: Mutex<Vec<pearl_provider::ChatMessage>>,
@@ -776,7 +776,7 @@ async fn given_a_row_the_human_cancelled_when_the_next_row_asks_then_it_is_a_lin
 /// one is who sends it.
 struct CancelledAfterTheRead {
     queue: Queue,
-    id: std::sync::Mutex<Option<TaskId>>,
+    id: std::sync::Mutex<Option<NodeId>>,
     calls: AtomicUsize,
     wire: Mutex<Vec<pearl_provider::ChatMessage>>,
 }

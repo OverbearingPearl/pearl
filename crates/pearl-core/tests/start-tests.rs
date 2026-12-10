@@ -8,7 +8,7 @@ use pearl_core::{NodeState, Queue, QueueError};
 use pearl_gwt::gwt;
 
 /// A list left by an earlier run, then read back the way a launch reads it.
-fn resumed_three() -> (Queue, Vec<pearl_core::TaskId>) {
+fn resumed_three() -> (Queue, Vec<pearl_core::NodeId>) {
     let source = Queue::new();
     let (a, _) = source.append("earlier work");
     let (b, _) = source.append("chosen work");

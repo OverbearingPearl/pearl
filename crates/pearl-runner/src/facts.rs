@@ -245,7 +245,7 @@ pub fn left_out(rounds: usize) -> String {
 /// was billed, and whether the tree it was asked about moved. It is short on
 /// purpose: it stands in for every round of the row in every later request of
 /// the line, so its size is what a line of work pays for its history.
-pub fn handover(node: &pearl_core::TaskNode, stopped: Option<&str>) -> String {
+pub fn handover(node: &pearl_core::Node, stopped: Option<&str>) -> String {
     let moved = match node.changed {
         Some(0) => String::from("nothing in the tree changed"),
         Some(1) => String::from("one path changed"),

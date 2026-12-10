@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use pearl_core::{NodeState, Queue, TaskId};
+use pearl_core::{NodeId, NodeState, Queue};
 use pearl_log::Store;
 use pearl_provider::{Completion, CompletionRequest, Provider, ProviderError, Usage};
 use pearl_runner::Runner;
@@ -75,7 +75,7 @@ fn store(dir: &TempDir) -> Store {
 
 /// Poll until `id` reaches `want`, or give up. The runner is another task, so
 /// a story waits on the queue rather than on the scheduler.
-async fn until(queue: &Queue, id: TaskId, want: NodeState) {
+async fn until(queue: &Queue, id: NodeId, want: NodeState) {
     for _ in 0..200 {
         if queue.get(id).map(|n| n.state) == Some(want) {
             return;

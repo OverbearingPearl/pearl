@@ -26,23 +26,23 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::event::Event;
-use crate::id::TaskId;
-use crate::node::{Form, Frame, NodeState, Position, Request, Steering, TaskNode};
+use crate::id::NodeId;
+use crate::node::{Form, Frame, Node, NodeState, Position, Request, Steering};
 use crate::verb::Verb;
 
 /// An illegal transition or a reference to a node that is not there.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum QueueError {
     #[error("no such task: {0}")]
-    Unknown(TaskId),
+    Unknown(NodeId),
     #[error("task {id} is {found:?}, expected {expected}")]
     WrongState {
-        id: TaskId,
+        id: NodeId,
         found: NodeState,
         expected: &'static str,
     },
     #[error("task {0} is terminal and cannot change")]
-    Terminal(TaskId),
+    Terminal(NodeId),
     #[error("a steering request needs a target task")]
     SteeringNeedsTarget,
     #[error("a task needs a word: an empty title is not work")]
@@ -65,17 +65,17 @@ pub struct Queue {
 /// The state a queue holds, behind its lock.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct Tree {
-    nodes: HashMap<TaskId, TaskNode>,
+    nodes: HashMap<NodeId, Node>,
     /// The last serial handed out. A row's place in this tree's order, which
     /// is what makes "the last few priced rows" a sentence instead of a
     /// shuffle through a hash map.
     #[serde(default)]
     serial: u64,
-    roots: Vec<TaskId>,
-    focus: Option<TaskId>,
+    roots: Vec<NodeId>,
+    focus: Option<NodeId>,
     /// Narrow-to-subtree: `None` shows the top level, `Some(id)` shows that
     /// node's children. The view is flat either way.
-    scope: Option<TaskId>,
+    scope: Option<NodeId>,
     /// The level the human has said their next words go on, when they have
     /// said it: `u` steps out of the row the cursor is on, which is the one
     /// thing the cursor cannot say by itself. Nothing said is the cursor's
@@ -101,7 +101,7 @@ enum Aim {
     #[default]
     Cursor,
     /// Said by a step out: this level, whatever the cursor goes on to do.
-    Level(Option<TaskId>),
+    Level(Option<NodeId>),
 }
 
 /// Whether a row that lands is the queue's to start or the human's.
@@ -125,8 +125,8 @@ enum Landing {
 /// down that side it stood.
 #[derive(Clone, Copy, Debug)]
 struct Restore {
-    id: TaskId,
-    parent: Option<TaskId>,
+    id: NodeId,
+    parent: Option<NodeId>,
     index: usize,
     // The form the row had when it was lifted. A lift is a move, and putting
     // it back must put back the row, not a row that kept a topic it was
@@ -190,7 +190,7 @@ impl Queue {
 
     /// A snapshot of one node. A copy, not a borrow: the surface reads it while
     /// the runner may be about to change it.
-    pub fn get(&self, id: TaskId) -> Option<TaskNode> {
+    pub fn get(&self, id: NodeId) -> Option<Node> {
         self.tree().nodes.get(&id).cloned()
     }
 
@@ -201,7 +201,7 @@ impl Queue {
     /// window reading the focused row ten times a second would copy all of
     /// that ten times a second to draw the same words, so a reader that only
     /// looks asks this instead.
-    pub fn with_task<R>(&self, id: TaskId, read: impl FnOnce(Option<&TaskNode>) -> R) -> R {
+    pub fn with_task<R>(&self, id: NodeId, read: impl FnOnce(Option<&Node>) -> R) -> R {
         read(self.tree().nodes.get(&id))
     }
 
@@ -213,11 +213,11 @@ impl Queue {
         self.tree().nodes.is_empty()
     }
 
-    pub fn focus(&self) -> Option<TaskId> {
+    pub fn focus(&self) -> Option<NodeId> {
         self.tree().focus
     }
 
-    pub fn scope(&self) -> Option<TaskId> {
+    pub fn scope(&self) -> Option<NodeId> {
         self.tree().scope
     }
 
@@ -225,7 +225,7 @@ impl Queue {
     /// cursor, or the level on screen when the cursor is on no row. The surface
     /// asks so that what it says about a key and what the key does are one
     /// answer.
-    pub fn place_level(&self) -> Option<TaskId> {
+    pub fn place_level(&self) -> Option<NodeId> {
         self.tree().place_level()
     }
 
@@ -239,7 +239,7 @@ impl Queue {
     /// right for work somebody else is already carrying -- a follow-up from a
     /// settled row, a part a task is being divided into -- and wrong for the
     /// words a human is arranging, which go through [`Queue::place_held`].
-    pub fn place(&self, request: Request, position: Position) -> Result<(TaskId, Vec<Event>)> {
+    pub fn place(&self, request: Request, position: Position) -> Result<(NodeId, Vec<Event>)> {
         self.tree().place(request, position)
     }
 
@@ -250,7 +250,7 @@ impl Queue {
     /// the badge that means "waits for the human", and nothing runs until they
     /// let it go. A topic lands like any other place -- a topic has no round of
     /// its own -- so the parts written inside it wait in turn.
-    pub fn place_held(&self, request: Request, position: Position) -> Result<(TaskId, Vec<Event>)> {
+    pub fn place_held(&self, request: Request, position: Position) -> Result<(NodeId, Vec<Event>)> {
         self.tree().place_held(request, position)
     }
 
@@ -261,31 +261,31 @@ impl Queue {
     /// A lift changes where a row stands and nothing else: a row at work goes
     /// on working while it is in the hand, and one that had stopped is still
     /// stopped when it lands (ADR 80).
-    pub fn take(&self, id: TaskId) -> Result<(TaskId, Vec<Event>)> {
+    pub fn take(&self, id: NodeId) -> Result<(NodeId, Vec<Event>)> {
         self.tree().take(id)
     }
 
     /// Put the node in the hand back on the list, keeping its parts.
-    pub fn place_node(&self, id: TaskId, position: Position) -> Result<Vec<Event>> {
+    pub fn place_node(&self, id: NodeId, position: Position) -> Result<Vec<Event>> {
         self.tree().place_node(id, position)
     }
 
     /// Rename a node: what `⏎` does to the thing in the hand.
-    pub fn retitle(&self, id: TaskId, title: impl Into<String>) -> Result<Vec<Event>> {
+    pub fn retitle(&self, id: NodeId, title: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().retitle(id, title)
     }
 
     /// Where the row in the hand was taken from: the side, and how far down it
     /// stood. The list draws a placeholder there, so the human sees the hole
     /// their row will go back into.
-    pub fn lifted(&self) -> Option<(TaskId, Option<TaskId>, usize)> {
+    pub fn lifted(&self) -> Option<(NodeId, Option<NodeId>, usize)> {
         self.tree().restore.map(|r| (r.id, r.parent, r.index))
     }
 
     /// Put a lifted node back where it came from. A lift is a move half made,
     /// and a mis-tap must not cost a row: the queue remembers the place it was
     /// taken from, and gives it back.
-    pub fn put_back(&self, id: TaskId) -> Result<Vec<Event>> {
+    pub fn put_back(&self, id: NodeId) -> Result<Vec<Event>> {
         self.tree().put_back(id)
     }
 
@@ -310,16 +310,16 @@ impl Queue {
     // --- conveniences over place -------------------------------------------
 
     /// Append a new top-level task (follow-up). It enters `Queued`.
-    pub fn append(&self, title: impl Into<String>) -> (TaskId, Vec<Event>) {
+    pub fn append(&self, title: impl Into<String>) -> (NodeId, Vec<Event>) {
         self.tree().append(title)
     }
 
     /// Nest a child task under a parent (a subagent's work is a subtree).
     pub fn add_child(
         &self,
-        parent: TaskId,
+        parent: NodeId,
         title: impl Into<String>,
-    ) -> Result<(TaskId, Vec<Event>)> {
+    ) -> Result<(NodeId, Vec<Event>)> {
         self.tree().add_child(parent, title)
     }
 
@@ -332,9 +332,9 @@ impl Queue {
     /// had finished opens again because work was put in it.
     pub fn continue_after(
         &self,
-        row: TaskId,
+        row: NodeId,
         title: impl Into<String>,
-    ) -> Result<(TaskId, Vec<Event>)> {
+    ) -> Result<(NodeId, Vec<Event>)> {
         self.tree().continue_after(row, title)
     }
 
@@ -344,7 +344,7 @@ impl Queue {
     /// charges a bare `Cost` and the bill is written without a note. Set the
     /// work a task has already done, by hand: a story reads the row's clock
     /// without waiting for it.
-    pub fn set_worked(&self, id: TaskId, worked: std::time::Duration) {
+    pub fn set_worked(&self, id: NodeId, worked: std::time::Duration) {
         if let Some(node) = self.tree().nodes.get_mut(&id) {
             node.worked = worked;
         }
@@ -373,7 +373,7 @@ impl Queue {
     /// is already on the node is left alone -- an older log's snapshot carries
     /// its own report, and a task the human cancelled has no answer to put
     /// back however many assistant messages it wrote on the way.
-    pub fn rehydrate(&self, id: TaskId, report: crate::Report) {
+    pub fn rehydrate(&self, id: NodeId, report: crate::Report) {
         let mut tree = self.tree();
         let Some(node) = tree.nodes.get_mut(&id) else {
             return;
@@ -400,7 +400,7 @@ impl Queue {
     /// The rounds of a task the caller has not seen yet, in order. A reader
     /// keeping its own count asks for the tail rather than the whole history,
     /// so writing the log does not copy every round on every round.
-    pub fn bills_since(&self, id: TaskId, seen: usize) -> Vec<crate::Bill> {
+    pub fn bills_since(&self, id: NodeId, seen: usize) -> Vec<crate::Bill> {
         self.tree()
             .nodes
             .get(&id)
@@ -408,7 +408,7 @@ impl Queue {
             .unwrap_or_default()
     }
 
-    pub fn charge(&self, id: TaskId, bill: impl Into<crate::Bill>) {
+    pub fn charge(&self, id: NodeId, bill: impl Into<crate::Bill>) {
         let bill = bill.into();
         if let Some(node) = self.tree().nodes.get_mut(&id) {
             node.cost.add(bill.cost);
@@ -422,7 +422,7 @@ impl Queue {
     /// that follows it is cheaper than the one before, and the difference is
     /// the whole point of the design. Counted on the row's own ledger, where a
     /// surface can read it and a log can keep it.
-    pub fn folded(&self, id: TaskId) {
+    pub fn folded(&self, id: NodeId) {
         if let Some(node) = self.tree().nodes.get_mut(&id) {
             node.cost.folded = node.cost.folded.saturating_add(1);
         }
@@ -436,7 +436,7 @@ impl Queue {
     /// request does not carry them. Both are counted so a night can be read
     /// back rather than reconstructed from a memory of it seeming to lose
     /// track.
-    pub fn window_full(&self, id: TaskId, rounds: usize) {
+    pub fn window_full(&self, id: NodeId, rounds: usize) {
         if let Some(node) = self.tree().nodes.get_mut(&id) {
             node.cost.window_full = node.cost.window_full.saturating_add(1);
             node.cost.left_out = node.cost.left_out.saturating_add(rounds as u32);
@@ -445,13 +445,13 @@ impl Queue {
 
     /// Annotate a running or queued task. The message waits in the steering log
     /// until the next safe boundary; it does not interrupt mid-token.
-    pub fn steer(&self, id: TaskId, text: impl Into<String>) -> Result<Vec<Event>> {
+    pub fn steer(&self, id: NodeId, text: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().steer(id, text)
     }
 
     /// Drain the pending steering at a boundary. The scheduler calls this when
     /// the loop reaches a safe point; each drained message is an injection.
-    pub fn drain_steering(&self, id: TaskId) -> Result<Vec<Event>> {
+    pub fn drain_steering(&self, id: NodeId) -> Result<Vec<Event>> {
         self.tree().drain_steering(id)
     }
 
@@ -460,23 +460,23 @@ impl Queue {
     /// urgent one settles.
     pub fn preempt(
         &self,
-        id: TaskId,
+        id: NodeId,
         urgent_title: impl Into<String>,
         progress: impl Into<String>,
-    ) -> Result<(TaskId, Vec<Event>)> {
+    ) -> Result<(NodeId, Vec<Event>)> {
         self.tree().preempt(id, urgent_title, progress)
     }
 
     /// Hold a task: stop it without abandoning it. On a running task this saves
     /// the frame and pauses; on a queued task it sets `held` so the scheduler
     /// skips it. Resume reverses either.
-    pub fn hold(&self, id: TaskId, progress: impl Into<String>) -> Result<Vec<Event>> {
+    pub fn hold(&self, id: NodeId, progress: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().hold(id, progress)
     }
 
     /// Resume a stopped task: a paused one goes back in line with its frame;
     /// a held queued one becomes dispatchable again.
-    pub fn run(&self, id: TaskId) -> Result<Vec<Event>> {
+    pub fn run(&self, id: NodeId) -> Result<Vec<Event>> {
         self.tree().run(id)
     }
 
@@ -488,7 +488,7 @@ impl Queue {
     /// `␠` on it asks its parts, and `c` may take it apart only while none of
     /// them has spoken -- so the tree answers from its parts and not from a
     /// state written on the row.
-    pub fn can(&self, id: TaskId, verb: Verb) -> bool {
+    pub fn can(&self, id: NodeId, verb: Verb) -> bool {
         let tree = self.tree();
         let Some(n) = tree.nodes.get(&id) else {
             return false;
@@ -509,7 +509,7 @@ impl Queue {
     /// Whether `␠` on this place would run its parts: every part is stopped,
     /// or some are stopped and the rest are in flight. The surface reads this
     /// to say the word the key would say.
-    pub fn parts_can_run(&self, id: TaskId) -> bool {
+    pub fn parts_can_run(&self, id: NodeId) -> bool {
         let tree = self.tree();
         tree.nodes.get(&id).is_some_and(|n| n.form == Form::Topic) && tree.parts_can_run(id)
     }
@@ -517,7 +517,7 @@ impl Queue {
     /// Whether `␠` on this place would pause its parts: at least one is queued
     /// and free to start. A part in flight is not counted, because the key
     /// does not touch it.
-    pub fn parts_can_pause(&self, id: TaskId) -> bool {
+    pub fn parts_can_pause(&self, id: NodeId) -> bool {
         let tree = self.tree();
         tree.nodes.get(&id).is_some_and(|n| n.form == Form::Topic) && tree.parts_can_pause(id)
     }
@@ -525,7 +525,7 @@ impl Queue {
     /// Say the one word `␠` says on a place: run the parts that are stopped,
     /// or pause the parts that are free to start. A place has no state of its
     /// own, so the key asks the work inside it and nothing else.
-    pub fn toggle_parts(&self, id: TaskId) -> Result<Vec<Event>> {
+    pub fn toggle_parts(&self, id: NodeId) -> Result<Vec<Event>> {
         self.tree().toggle_parts(id)
     }
 
@@ -546,13 +546,13 @@ impl Queue {
     /// The list is edited while the model works, so a row written below the
     /// one in hand is a plan the human has not asked about yet. A row on
     /// another line is another conversation, even when it sits above.
-    pub fn context_tasks(&self, id: TaskId) -> std::collections::HashSet<String> {
+    pub fn context_tasks(&self, id: NodeId) -> std::collections::HashSet<String> {
         self.tree().context_tasks(id)
     }
 
     /// The topic this node's work belongs to, if any: the nearest ancestor
     /// that is a topic.
-    pub fn topic_of(&self, id: TaskId) -> Option<TaskId> {
+    pub fn topic_of(&self, id: NodeId) -> Option<NodeId> {
         let tree = self.tree();
         let mut at = tree.nodes.get(&id).and_then(|n| n.parent);
         while let Some(parent) = at {
@@ -566,7 +566,7 @@ impl Queue {
     }
 
     /// Every task under a topic, as the strings the log and the ledger use.
-    pub fn tasks_under(&self, id: TaskId) -> Vec<String> {
+    pub fn tasks_under(&self, id: NodeId) -> Vec<String> {
         self.tree()
             .descendants(id)
             .into_iter()
@@ -575,7 +575,7 @@ impl Queue {
     }
 
     /// A new topic at the end of the roots: a topic for a line of work.
-    pub fn topic(&self, title: impl Into<String>) -> Result<(TaskId, Vec<Event>)> {
+    pub fn topic(&self, title: impl Into<String>) -> Result<(NodeId, Vec<Event>)> {
         self.tree().place(Request::topic(title), Position::Root)
     }
 
@@ -584,23 +584,23 @@ impl Queue {
     /// from steer (additive) and from cancel+append (which throws the progress
     /// away), and it keeps the task where it is instead of moving it through
     /// the hand.
-    pub fn redirect(&self, id: TaskId, new_title: impl Into<String>) -> Result<Vec<Event>> {
+    pub fn redirect(&self, id: NodeId, new_title: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().redirect(id, new_title)
     }
 
     /// Dispatch a queued task into the running state.
-    pub fn start(&self, id: TaskId) -> Result<Vec<Event>> {
+    pub fn start(&self, id: NodeId) -> Result<Vec<Event>> {
         self.tree().start(id)
     }
 
     /// Say what the task is doing right now. Only live work has an act; the
     /// note is the newest one, and the report replaces it when the task ends.
-    pub fn note(&self, id: TaskId, act: impl Into<String>) -> Result<Vec<Event>> {
+    pub fn note(&self, id: NodeId, act: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().note(id, act)
     }
 
     /// What this row said its work would cost, if it has said yet.
-    pub fn plan(&self, id: TaskId) -> Option<crate::Plan> {
+    pub fn plan(&self, id: NodeId) -> Option<crate::Plan> {
         self.get(id).and_then(|n| n.plan)
     }
 
@@ -608,7 +608,7 @@ impl Queue {
     /// own words about itself, so it is stored where a snapshot keeps it and a
     /// fold cannot reach it -- the price is read every round, and a summary
     /// that lost it would let the loop spend with nothing to converge on.
-    pub fn plan_the_row(&self, id: TaskId, plan: crate::Plan) -> Result<()> {
+    pub fn plan_the_row(&self, id: NodeId, plan: crate::Plan) -> Result<()> {
         let mut tree = self.tree();
         let node = tree.node_mut(id)?;
         node.plan = Some(plan);
@@ -622,7 +622,7 @@ impl Queue {
     /// that happened, so no state is wrong to carry it. Add time a round spent
     /// running tools to the bill of the round that asked for them, so one line
     /// reports one round-trip rather than the model alone.
-    pub fn add_time(&self, id: TaskId, ms: u64) {
+    pub fn add_time(&self, id: NodeId, ms: u64) {
         if let Some(node) = self.tree().nodes.get_mut(&id) {
             if let Some(last) = node.bills.last_mut() {
                 last.cost.ms = last.cost.ms.saturating_add(ms);
@@ -635,7 +635,7 @@ impl Queue {
     /// what places it there; a line without one is a sentence cut out of the
     /// report. `round` counts from one, and zero means the news is not about a
     /// round at all.
-    pub fn notice(&self, id: TaskId, round: usize, text: impl Into<String>) -> Result<Vec<Event>> {
+    pub fn notice(&self, id: NodeId, round: usize, text: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().notice(id, round, text)
     }
 
@@ -644,7 +644,7 @@ impl Queue {
     /// the report reads them.
     pub fn notice_at(
         &self,
-        id: TaskId,
+        id: NodeId,
         when: &str,
         round: usize,
         text: impl Into<String>,
@@ -654,41 +654,41 @@ impl Queue {
 
     /// Keep what the model worked out before answering. Presentation, like a
     /// note: a cancelled node refuses it and the work goes on.
-    pub fn thought(&self, id: TaskId, text: impl Into<String>) -> Result<Vec<Event>> {
+    pub fn thought(&self, id: NodeId, text: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().thought(id, text)
     }
 
     /// The model asks a question; the task waits for an answer.
-    pub fn ask(&self, id: TaskId, question: impl Into<String>) -> Result<Vec<Event>> {
+    pub fn ask(&self, id: NodeId, question: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().ask(id, question)
     }
 
     /// Answer the question; the answer is injected as steering and it runs.
-    pub fn answer(&self, id: TaskId, text: impl Into<String>) -> Result<Vec<Event>> {
+    pub fn answer(&self, id: NodeId, text: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().answer(id, text)
     }
 
     /// Record a result. The task finishes only when every child has settled;
     /// otherwise it stays running, waiting on its subtree.
-    pub fn complete(&self, id: TaskId, result: impl Into<String>) -> Result<Vec<Event>> {
+    pub fn complete(&self, id: NodeId, result: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().complete(id, result)
     }
 
     /// How many paths in the tree a row's stretch changed, when it was
     /// measured.
-    pub fn changed(&self, id: TaskId) -> Option<u32> {
+    pub fn changed(&self, id: NodeId) -> Option<u32> {
         self.tree().changed(id)
     }
 
     /// Record what a stretch changed, after it settled: the row says which
     /// paths moved, and the count is how many there were. What its answer
     /// cannot say for it is either.
-    pub fn changed_to(&self, id: TaskId, paths: Vec<String>) -> Result<()> {
+    pub fn changed_to(&self, id: NodeId, paths: Vec<String>) -> Result<()> {
         self.tree().changed_to(id, paths)
     }
 
     /// The line a settled row leaves for the row after it.
-    pub fn handover_of(&self, id: TaskId) -> Option<String> {
+    pub fn handover_of(&self, id: NodeId) -> Option<String> {
         self.tree().handover_of(id)
     }
 
@@ -701,17 +701,17 @@ impl Queue {
 
     /// Leave the row after this one the line it needs: what was promised, what
     /// was billed, what the tree moved. Written once, when the row settles.
-    pub fn leave(&self, id: TaskId, handover: impl Into<String>) -> Result<()> {
+    pub fn leave(&self, id: NodeId, handover: impl Into<String>) -> Result<()> {
         self.tree().leave(id, handover)
     }
 
     /// End a task in error; it may be retried.
-    pub fn fail(&self, id: TaskId, error: impl Into<String>) -> Result<Vec<Event>> {
+    pub fn fail(&self, id: NodeId, error: impl Into<String>) -> Result<Vec<Event>> {
         self.tree().fail(id, error)
     }
 
     /// Retry a failed task back to the queue.
-    pub fn retry(&self, id: TaskId) -> Result<Vec<Event>> {
+    pub fn retry(&self, id: NodeId) -> Result<Vec<Event>> {
         self.tree().retry(id)
     }
 
@@ -719,7 +719,7 @@ impl Queue {
     /// held. Earlier rows and their subtrees stay held, so the row the human
     /// pointed at is where the work starts again. The place the row sits in
     /// opens too: a held topic would otherwise keep all of its parts waiting.
-    pub fn start_from(&self, id: TaskId) -> Result<Vec<Event>> {
+    pub fn start_from(&self, id: NodeId) -> Result<Vec<Event>> {
         self.tree().start_from(id)
     }
 
@@ -728,11 +728,11 @@ impl Queue {
     /// human's reading material, but it is not a fact that must stay on the
     /// list for ever: this is the only removal there is, and it refuses a task
     /// that is still alive, so no work is lost by pressing it too early.
-    pub fn withdraw(&self, id: TaskId) -> Result<Vec<Event>> {
+    pub fn withdraw(&self, id: NodeId) -> Result<Vec<Event>> {
         self.tree().withdraw(id)
     }
 
-    pub fn cancel(&self, id: TaskId) -> Result<Vec<Event>> {
+    pub fn cancel(&self, id: NodeId) -> Result<Vec<Event>> {
         self.tree().cancel(id)
     }
 
@@ -741,7 +741,7 @@ impl Queue {
     /// Only while none of them has run. A round that ran under a topic
     /// belongs to that topic, and moving it afterwards would make the log
     /// say the work was done somewhere it was not.
-    pub fn dissolve(&self, id: TaskId) -> Result<Vec<Event>> {
+    pub fn dissolve(&self, id: NodeId) -> Result<Vec<Event>> {
         self.tree().dissolve(id)
     }
 
@@ -750,19 +750,19 @@ impl Queue {
     /// Only work that has not started can become one: a task that has asked
     /// the model for words already has entries, and those entries belong to the
     /// conversation they were spoken in -- the shared line.
-    pub fn promote(&self, id: TaskId) -> Result<Vec<Event>> {
+    pub fn promote(&self, id: NodeId) -> Result<Vec<Event>> {
         self.tree().promote(id)
     }
 
     // --- the single-focus view ---------------------------------------------
 
     /// Move the focus cursor to a node.
-    pub fn focus_on(&self, id: TaskId) -> Result<()> {
+    pub fn focus_on(&self, id: NodeId) -> Result<()> {
         self.tree().focus_on(id)
     }
 
     /// Narrow the view to a node's children (drill in).
-    pub fn narrow(&self, id: TaskId) -> Result<()> {
+    pub fn narrow(&self, id: NodeId) -> Result<()> {
         self.tree().narrow(id)
     }
 
@@ -779,13 +779,13 @@ impl Queue {
     }
 
     /// The level the human's next words land on, as the screen should say it.
-    pub fn level(&self) -> Option<TaskId> {
+    pub fn level(&self) -> Option<NodeId> {
         self.tree().place_level()
     }
 
     /// The flat list at the current level: the roots, or the scoped node's
     /// children. This is what the surface renders and the human edits.
-    pub fn view(&self) -> Vec<TaskNode> {
+    pub fn view(&self) -> Vec<Node> {
         self.tree().view()
     }
 
@@ -832,11 +832,11 @@ impl Queue {
     /// tool noise. This carries what was reached, which is what a person reads
     /// off the same screen, and it keeps two lines of work from having to share
     /// a conversation to know about each other.
-    pub fn digest(&self, before: Option<TaskId>) -> String {
+    pub fn digest(&self, before: Option<NodeId>) -> String {
         self.tree().digest(before)
     }
 
-    pub fn next_queued(&self) -> Option<TaskId> {
+    pub fn next_queued(&self) -> Option<NodeId> {
         self.tree().next_queued()
     }
 }
@@ -859,11 +859,11 @@ impl<'de> Deserialize<'de> for Queue {
 }
 
 impl Tree {
-    fn node(&self, id: TaskId) -> Result<&TaskNode> {
+    fn node(&self, id: NodeId) -> Result<&Node> {
         self.nodes.get(&id).ok_or(QueueError::Unknown(id))
     }
 
-    fn node_mut(&mut self, id: TaskId) -> Result<&mut TaskNode> {
+    fn node_mut(&mut self, id: NodeId) -> Result<&mut Node> {
         self.nodes.get_mut(&id).ok_or(QueueError::Unknown(id))
     }
 
@@ -880,7 +880,7 @@ impl Tree {
     /// level carries these, so the healing belongs on the way in, at both doors
     /// a queue can come through.
     fn heal(&mut self) {
-        let known: HashSet<TaskId> = self.nodes.keys().copied().collect();
+        let known: HashSet<NodeId> = self.nodes.keys().copied().collect();
         self.roots.retain(|r| known.contains(r));
         for node in self.nodes.values_mut() {
             node.children.retain(|c| known.contains(c));
@@ -893,7 +893,7 @@ impl Tree {
         }
     }
 
-    fn expect(&self, id: TaskId, expected: NodeState, label: &'static str) -> Result<()> {
+    fn expect(&self, id: NodeId, expected: NodeState, label: &'static str) -> Result<()> {
         let n = self.node(id)?;
         if n.state == expected {
             Ok(())
@@ -906,7 +906,7 @@ impl Tree {
         }
     }
 
-    fn set_state(&mut self, id: TaskId, to: NodeState) -> Result<Event> {
+    fn set_state(&mut self, id: NodeId, to: NodeState) -> Result<Event> {
         let n = self.node_mut(id)?;
         let from = n.state;
         // The row's clock runs while the task is at work and stops when it
@@ -924,12 +924,12 @@ impl Tree {
         Ok(Event::StateChanged { id, from, to })
     }
 
-    fn place(&mut self, request: Request, position: Position) -> Result<(TaskId, Vec<Event>)> {
+    fn place(&mut self, request: Request, position: Position) -> Result<(NodeId, Vec<Event>)> {
         self.land(request, position, Landing::Free)
     }
 
     /// Place the words a human typed: the row is theirs to start.
-    fn place_held(&mut self, request: Request, position: Position) -> Result<(TaskId, Vec<Event>)> {
+    fn place_held(&mut self, request: Request, position: Position) -> Result<(NodeId, Vec<Event>)> {
         self.land(request, position, Landing::Held)
     }
 
@@ -938,7 +938,7 @@ impl Tree {
         request: Request,
         position: Position,
         landing: Landing,
-    ) -> Result<(TaskId, Vec<Event>)> {
+    ) -> Result<(NodeId, Vec<Event>)> {
         // Nothing typed is not a task. A row with no text costs a model request
         // that has no question in it, and on a resume it is a row nobody can
         // read either. The door a human types into refuses here, so every
@@ -953,7 +953,7 @@ impl Tree {
                 Ok((target, vec![]))
             }
             Form::Task | Form::Topic => {
-                let id = TaskId::new();
+                let id = NodeId::new();
                 let title = request.title.clone();
                 let form = request.form;
                 // The level is read before the row is made, because it is the
@@ -991,7 +991,7 @@ impl Tree {
                 }
                 match position {
                     Position::Into(parent) => {
-                        let mut node = TaskNode::with_form(id, Some(parent), title.clone(), form);
+                        let mut node = Node::with_form(id, Some(parent), title.clone(), form);
                         node.parent = Some(parent);
                         node.serial = self.stamped();
                         self.nodes.insert(id, node);
@@ -1006,7 +1006,7 @@ impl Tree {
                         // arrived at the root's end, outside the topic whose
                         // rows it was standing among.
                         let focus = self.focus;
-                        let mut node = TaskNode::with_form(id, level, title.clone(), form);
+                        let mut node = Node::with_form(id, level, title.clone(), form);
                         node.parent = level;
                         node.serial = self.stamped();
                         self.nodes.insert(id, node);
@@ -1052,7 +1052,7 @@ impl Tree {
     /// being started: a settled topic holding a row the human has not released
     /// has nothing for the runner to take, and a `Done` badge over a line that
     /// now holds an unrun part would be a lie about the line.
-    fn reopen(&mut self, id: TaskId) -> Result<()> {
+    fn reopen(&mut self, id: NodeId) -> Result<()> {
         let node = self.node_mut(id)?;
         if node.form == Form::Topic && matches!(node.state, NodeState::Done | NodeState::Failed) {
             node.state = NodeState::Queued;
@@ -1069,7 +1069,7 @@ impl Tree {
     /// looked at at all. So the host opens. It does not start: it is as
     /// finished as its parts are, and the part that woke it is the human's to
     /// start.
-    fn open_host(&mut self, id: TaskId) -> Result<()> {
+    fn open_host(&mut self, id: NodeId) -> Result<()> {
         let host = self.node_mut(id)?;
         if host.held {
             host.held = false;
@@ -1098,7 +1098,7 @@ impl Tree {
     /// The surface asks this before it decides whether a new topic has a root
     /// to start on, so the answer it reads and the answer `place` uses are the
     /// same answer.
-    fn place_level(&self) -> Option<TaskId> {
+    fn place_level(&self) -> Option<NodeId> {
         match self.aim {
             Aim::Level(level) => level,
             Aim::Cursor => match self.focus.and_then(|f| self.nodes.get(&f)) {
@@ -1112,7 +1112,7 @@ impl Tree {
     /// One level, read: the same rows `side` writes. A reader that only looks
     /// -- the cursor deciding which row is left to stand on -- must not ask for
     /// the writable door and hold it while it thinks.
-    fn level(&self, level: Option<TaskId>) -> Result<&[TaskId]> {
+    fn level(&self, level: Option<NodeId>) -> Result<&[NodeId]> {
         match level {
             Some(parent) => Ok(self.node(parent)?.children.as_slice()),
             None => Ok(&self.roots),
@@ -1123,14 +1123,14 @@ impl Tree {
     ///
     /// Placing a task means inserting into the list the human sees, and the
     /// list they see is the scope's children when they are inside a topic.
-    fn side(&mut self, level: Option<TaskId>) -> Result<&mut Vec<TaskId>> {
+    fn side(&mut self, level: Option<NodeId>) -> Result<&mut Vec<NodeId>> {
         match level {
             Some(parent) => Ok(&mut self.node_mut(parent)?.children),
             None => Ok(&mut self.roots),
         }
     }
 
-    fn take(&mut self, id: TaskId) -> Result<(TaskId, Vec<Event>)> {
+    fn take(&mut self, id: NodeId) -> Result<(NodeId, Vec<Event>)> {
         // A lift is a place change, not a state change: any row can be picked
         // up, including one at work, and the row keeps the state it had. A row
         // that is running goes on running -- its entries name the task, not
@@ -1185,7 +1185,7 @@ impl Tree {
     }
 
     /// Take a node out of the order it sits in, leaving the node itself alone.
-    fn detach(&mut self, id: TaskId) {
+    fn detach(&mut self, id: NodeId) {
         self.roots.retain(|r| *r != id);
         let parent = self.nodes.get(&id).and_then(|n| n.parent);
         if let Some(parent) = parent {
@@ -1201,7 +1201,7 @@ impl Tree {
     }
 
     /// A node and everything under it, in order.
-    fn descendants(&self, id: TaskId) -> Vec<TaskId> {
+    fn descendants(&self, id: NodeId) -> Vec<NodeId> {
         let mut out = vec![id];
         let mut at = 0;
         while at < out.len() {
@@ -1215,7 +1215,7 @@ impl Tree {
 
     /// The tasks a place acts with: every part under it that has not settled,
     /// at any depth, because `␠` on a topic is one word for the work it holds.
-    fn parts(&self, id: TaskId) -> Vec<TaskId> {
+    fn parts(&self, id: NodeId) -> Vec<NodeId> {
         self.descendants(id)
             .into_iter()
             .skip(1)
@@ -1229,17 +1229,17 @@ impl Tree {
 
     /// A row that is not going to be dispatched until the human says so: a
     /// paused row, or a queued one held where it stands.
-    fn is_stopped(&self, id: TaskId) -> bool {
+    fn is_stopped(&self, id: NodeId) -> bool {
         self.nodes.get(&id).is_some_and(|n| {
             n.state == NodeState::Paused || (n.state == NodeState::Queued && n.held)
         })
     }
 
-    fn parts_can_run(&self, id: TaskId) -> bool {
+    fn parts_can_run(&self, id: NodeId) -> bool {
         self.parts(id).iter().any(|part| self.is_stopped(*part))
     }
 
-    fn parts_can_pause(&self, id: TaskId) -> bool {
+    fn parts_can_pause(&self, id: NodeId) -> bool {
         self.parts(id).iter().any(|part| {
             self.nodes
                 .get(part)
@@ -1251,7 +1251,7 @@ impl Tree {
     /// part that is free to start. Work in flight is not touched either way --
     /// a part the runner is holding is stopped on the part itself, with the
     /// key the human pressed on it.
-    fn toggle_parts(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn toggle_parts(&mut self, id: NodeId) -> Result<Vec<Event>> {
         let node = self.node(id)?.clone();
         if node.form != Form::Topic {
             return Err(Verb::Hold.wrong_state(id, node.state));
@@ -1284,7 +1284,7 @@ impl Tree {
         Ok(events)
     }
 
-    fn place_node(&mut self, id: TaskId, position: Position) -> Result<Vec<Event>> {
+    fn place_node(&mut self, id: NodeId, position: Position) -> Result<Vec<Event>> {
         // The move is finished the moment the row lands: the hole it left was
         // only ever a way of seeing where it would go, and a hole that stays
         // after the landing is drawn on top of whatever took the place.
@@ -1377,7 +1377,7 @@ impl Tree {
         Ok(events.into_iter().chain(self.notify_parent(id)).collect())
     }
 
-    fn retitle(&mut self, id: TaskId, title: impl Into<String>) -> Result<Vec<Event>> {
+    fn retitle(&mut self, id: NodeId, title: impl Into<String>) -> Result<Vec<Event>> {
         let title = title.into();
         if title.trim().is_empty() {
             return Err(QueueError::Empty);
@@ -1393,7 +1393,7 @@ impl Tree {
         self.serial
     }
 
-    fn put_back(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn put_back(&mut self, id: NodeId) -> Result<Vec<Event>> {
         let Some(restore) = self.restore.filter(|r| r.id == id) else {
             return Err(QueueError::Unknown(id));
         };
@@ -1458,7 +1458,7 @@ impl Tree {
         Ok(events)
     }
 
-    fn append(&mut self, title: impl Into<String>) -> (TaskId, Vec<Event>) {
+    fn append(&mut self, title: impl Into<String>) -> (NodeId, Vec<Event>) {
         // The convenience is for a title somebody wrote down, so an empty
         // one is a mistake in the caller rather than a thing a human typed:
         // the doors that take a human's words go through `place` and are
@@ -1473,9 +1473,9 @@ impl Tree {
 
     fn add_child(
         &mut self,
-        parent: TaskId,
+        parent: NodeId,
         title: impl Into<String>,
-    ) -> Result<(TaskId, Vec<Event>)> {
+    ) -> Result<(NodeId, Vec<Event>)> {
         let state = self.node(parent)?.state;
         // A finished task cannot grow work: its answer is written, and a child
         // added under it would run with nothing waiting for the result.
@@ -1487,9 +1487,9 @@ impl Tree {
 
     fn continue_after(
         &mut self,
-        row: TaskId,
+        row: NodeId,
         title: impl Into<String>,
-    ) -> Result<(TaskId, Vec<Event>)> {
+    ) -> Result<(NodeId, Vec<Event>)> {
         let title = title.into();
         // Nothing typed is not a row, for the same reason a human's door
         // refuses it: a row with no words costs a request with no question.
@@ -1500,8 +1500,8 @@ impl Tree {
         if let Some(parent) = parent {
             self.open_host(parent)?;
         }
-        let id = TaskId::new();
-        let mut node = TaskNode::with_form(id, parent, title.clone(), Form::Task);
+        let id = NodeId::new();
+        let mut node = Node::with_form(id, parent, title.clone(), Form::Task);
         node.parent = parent;
         node.serial = self.stamped();
         self.nodes.insert(id, node);
@@ -1518,7 +1518,7 @@ impl Tree {
         Ok((id, vec![Event::Appended { id, title }]))
     }
 
-    fn steer(&mut self, id: TaskId, text: impl Into<String>) -> Result<Vec<Event>> {
+    fn steer(&mut self, id: NodeId, text: impl Into<String>) -> Result<Vec<Event>> {
         let state = self.node(id)?.state;
         // A task waiting on an answer can still be steered: the human may want
         // to change what it was asked rather than answer it. A stopped one can
@@ -1533,7 +1533,7 @@ impl Tree {
         Ok(vec![])
     }
 
-    fn drain_steering(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn drain_steering(&mut self, id: NodeId) -> Result<Vec<Event>> {
         self.expect(id, NodeState::Running, "running")?;
         let drained: Vec<Steering> = std::mem::take(&mut self.node_mut(id)?.steering);
         Ok(drained
@@ -1544,10 +1544,10 @@ impl Tree {
 
     fn preempt(
         &mut self,
-        id: TaskId,
+        id: NodeId,
         urgent_title: impl Into<String>,
         progress: impl Into<String>,
-    ) -> Result<(TaskId, Vec<Event>)> {
+    ) -> Result<(NodeId, Vec<Event>)> {
         self.expect(id, NodeState::Running, "running")?;
         self.node_mut(id)?.frame = Some(Frame {
             progress: progress.into(),
@@ -1560,7 +1560,7 @@ impl Tree {
         Ok((urgent, events))
     }
 
-    fn hold(&mut self, id: TaskId, progress: impl Into<String>) -> Result<Vec<Event>> {
+    fn hold(&mut self, id: NodeId, progress: impl Into<String>) -> Result<Vec<Event>> {
         let node = self.node(id)?.clone();
         if node.form == Form::Topic {
             return Err(Verb::Hold.wrong_state(id, node.state));
@@ -1584,7 +1584,7 @@ impl Tree {
         }
     }
 
-    fn run(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn run(&mut self, id: NodeId) -> Result<Vec<Event>> {
         let n = self.node(id)?.clone();
         if n.form == Form::Topic {
             return Err(Verb::Run.wrong_state(id, n.state));
@@ -1615,7 +1615,7 @@ impl Tree {
         }
     }
 
-    fn redirect(&mut self, id: TaskId, new_title: impl Into<String>) -> Result<Vec<Event>> {
+    fn redirect(&mut self, id: NodeId, new_title: impl Into<String>) -> Result<Vec<Event>> {
         let state = self.node(id)?.state;
         let new_title = new_title.into();
         match state {
@@ -1648,7 +1648,7 @@ impl Tree {
         }
     }
 
-    fn start(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn start(&mut self, id: NodeId) -> Result<Vec<Event>> {
         self.expect(id, NodeState::Queued, "queued")?;
         // The line a row left was for the row after it; a row that runs again
         // is not read through it, and its answer this time is its own.
@@ -1656,19 +1656,19 @@ impl Tree {
         Ok(vec![self.set_state(id, NodeState::Running)?])
     }
 
-    fn note(&mut self, id: TaskId, act: impl Into<String>) -> Result<Vec<Event>> {
+    fn note(&mut self, id: NodeId, act: impl Into<String>) -> Result<Vec<Event>> {
         self.expect(id, NodeState::Running, "running")?;
         self.node_mut(id)?.activity = Some(act.into());
         Ok(vec![])
     }
 
-    fn notice(&mut self, id: TaskId, round: usize, text: impl Into<String>) -> Result<Vec<Event>> {
+    fn notice(&mut self, id: NodeId, round: usize, text: impl Into<String>) -> Result<Vec<Event>> {
         self.notice_at(id, "", round, text)
     }
 
     fn notice_at(
         &mut self,
-        id: TaskId,
+        id: NodeId,
         when: &str,
         round: usize,
         text: impl Into<String>,
@@ -1708,19 +1708,19 @@ impl Tree {
         Ok(vec![])
     }
 
-    fn thought(&mut self, id: TaskId, text: impl Into<String>) -> Result<Vec<Event>> {
+    fn thought(&mut self, id: NodeId, text: impl Into<String>) -> Result<Vec<Event>> {
         self.expect(id, NodeState::Running, "running")?;
         self.node_mut(id)?.reasoning = Some(text.into());
         Ok(vec![])
     }
 
-    fn ask(&mut self, id: TaskId, question: impl Into<String>) -> Result<Vec<Event>> {
+    fn ask(&mut self, id: NodeId, question: impl Into<String>) -> Result<Vec<Event>> {
         self.expect(id, NodeState::Running, "running")?;
         self.node_mut(id)?.question = Some(question.into());
         Ok(vec![self.set_state(id, NodeState::AwaitingInput)?])
     }
 
-    fn answer(&mut self, id: TaskId, text: impl Into<String>) -> Result<Vec<Event>> {
+    fn answer(&mut self, id: NodeId, text: impl Into<String>) -> Result<Vec<Event>> {
         self.expect(id, NodeState::AwaitingInput, "awaiting-input")?;
         self.node_mut(id)?.question = None;
         let mut events = vec![self.set_state(id, NodeState::Running)?];
@@ -1728,18 +1728,18 @@ impl Tree {
         Ok(events)
     }
 
-    fn changed(&self, id: TaskId) -> Option<u32> {
+    fn changed(&self, id: NodeId) -> Option<u32> {
         self.node(id).ok().and_then(|n| n.changed)
     }
 
-    fn changed_to(&mut self, id: TaskId, paths: Vec<String>) -> Result<()> {
+    fn changed_to(&mut self, id: NodeId, paths: Vec<String>) -> Result<()> {
         let node = self.node_mut(id)?;
         node.changed = Some(paths.len() as u32);
         node.changed_paths = paths;
         Ok(())
     }
 
-    fn handover_of(&self, id: TaskId) -> Option<String> {
+    fn handover_of(&self, id: NodeId) -> Option<String> {
         self.node(id).ok().and_then(|n| n.handover.clone())
     }
 
@@ -1754,12 +1754,12 @@ impl Tree {
             .collect()
     }
 
-    fn leave(&mut self, id: TaskId, handover: impl Into<String>) -> Result<()> {
+    fn leave(&mut self, id: NodeId, handover: impl Into<String>) -> Result<()> {
         self.node_mut(id)?.handover = Some(handover.into());
         Ok(())
     }
 
-    fn complete(&mut self, id: TaskId, result: impl Into<String>) -> Result<Vec<Event>> {
+    fn complete(&mut self, id: NodeId, result: impl Into<String>) -> Result<Vec<Event>> {
         self.expect(id, NodeState::Running, "running")?;
         self.node_mut(id)?.result = Some(result.into());
         // A paused child is out of the parent's hands, not still in them:
@@ -1775,7 +1775,7 @@ impl Tree {
         }
     }
 
-    fn fail(&mut self, id: TaskId, error: impl Into<String>) -> Result<Vec<Event>> {
+    fn fail(&mut self, id: NodeId, error: impl Into<String>) -> Result<Vec<Event>> {
         self.expect(id, NodeState::Running, "running")?;
         self.node_mut(id)?.error = Some(error.into());
         let mut events = vec![self.set_state(id, NodeState::Failed)?];
@@ -1786,7 +1786,7 @@ impl Tree {
     /// The resume promise has a starting point: this row, then the rest of
     /// the list below it. Nothing here starts a round -- that is the
     /// runner's job -- and nothing earlier on the list is woken up.
-    fn start_from(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn start_from(&mut self, id: NodeId) -> Result<Vec<Event>> {
         let node = self.node(id)?.clone();
         if !Verb::Start.accepts_form(node.state, node.held, node.form) {
             return Err(Verb::Start.wrong_state(id, node.state));
@@ -1820,7 +1820,7 @@ impl Tree {
         Ok(events)
     }
 
-    fn collect_unsettled(&self, id: TaskId, into: &mut Vec<TaskId>) {
+    fn collect_unsettled(&self, id: NodeId, into: &mut Vec<NodeId>) {
         let Some(node) = self.nodes.get(&id) else {
             return;
         };
@@ -1835,7 +1835,7 @@ impl Tree {
     /// Make a row dispatchable without moving it or spending a round. A
     /// question from an earlier process has no loop on this side of the
     /// resume; the row goes back into line carrying what the human said.
-    fn release(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn release(&mut self, id: NodeId) -> Result<Vec<Event>> {
         let node = self.node(id)?.clone();
         let mut events = Vec::new();
         if node.held {
@@ -1857,7 +1857,7 @@ impl Tree {
         Ok(events)
     }
 
-    fn retry(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn retry(&mut self, id: NodeId) -> Result<Vec<Event>> {
         let state = self.node(id)?.state;
         if !matches!(
             state,
@@ -1871,7 +1871,7 @@ impl Tree {
         Ok(vec![self.set_state(id, NodeState::Queued)?])
     }
 
-    fn promote(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn promote(&mut self, id: NodeId) -> Result<Vec<Event>> {
         let node = self.node(id)?.clone();
         if node.parent.is_some() {
             return Err(QueueError::WrongState {
@@ -1898,7 +1898,7 @@ impl Tree {
     }
 
     /// Move every part of one topic into another, then let the empty one go.
-    fn merge(&mut self, from: TaskId, into: TaskId) -> Result<Vec<Event>> {
+    fn merge(&mut self, from: NodeId, into: NodeId) -> Result<Vec<Event>> {
         if from == into {
             return Err(Verb::Join.wrong_state(from, NodeState::Queued));
         }
@@ -1937,7 +1937,7 @@ impl Tree {
     /// refusal that will not take apart a topic whose messages already belong
     /// to it, and the table that offers its keys -- and they read it here so
     /// that they cannot come to different answers about the same line.
-    fn parts_started(&self, id: TaskId) -> bool {
+    fn parts_started(&self, id: NodeId) -> bool {
         self.nodes
             .get(&id)
             .map(|n| {
@@ -1949,7 +1949,7 @@ impl Tree {
             .unwrap_or(false)
     }
 
-    fn dissolve(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn dissolve(&mut self, id: NodeId) -> Result<Vec<Event>> {
         let node = self.node(id)?.clone();
         if node.form != Form::Topic {
             return Err(Verb::Dissolve.wrong_state(id, node.state));
@@ -2007,7 +2007,7 @@ impl Tree {
     /// row in the hand was standing inside the row that went, so it belongs
     /// where that row stood, in its own order among the rows that took its
     /// place -- not inside a node nothing answers to, which is a ␛ that fails.
-    fn rehome_hand(&mut self, gone: TaskId, level: Option<TaskId>, at: usize) {
+    fn rehome_hand(&mut self, gone: NodeId, level: Option<NodeId>, at: usize) {
         self.restore = match self.restore {
             None => None,
             Some(r) if r.id == gone => None,
@@ -2030,7 +2030,7 @@ impl Tree {
     /// to send the cursor to the topic's own id, which the list does not draw
     /// while the human is inside it, so the next key acted on a row that was
     /// not on the screen.
-    fn cursor_after(&self, level: Option<TaskId>, at: usize) -> Option<TaskId> {
+    fn cursor_after(&self, level: Option<NodeId>, at: usize) -> Option<NodeId> {
         let took_its_place = self
             .level(level)
             .ok()
@@ -2041,7 +2041,7 @@ impl Tree {
         })
     }
 
-    fn withdraw(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn withdraw(&mut self, id: NodeId) -> Result<Vec<Event>> {
         let node = self.node(id)?.clone();
         if !node.is_settled() {
             return Err(Verb::Drop.wrong_state(id, node.state));
@@ -2080,7 +2080,7 @@ impl Tree {
         Ok(vec![])
     }
 
-    fn cancel(&mut self, id: TaskId) -> Result<Vec<Event>> {
+    fn cancel(&mut self, id: NodeId) -> Result<Vec<Event>> {
         let n = self.node(id)?;
         if n.is_settled() {
             return Err(QueueError::Terminal(id));
@@ -2097,7 +2097,7 @@ impl Tree {
     }
 
     /// When a child settles, let the parent finish if it was waiting on it.
-    fn notify_parent(&mut self, child: TaskId) -> Vec<Event> {
+    fn notify_parent(&mut self, child: NodeId) -> Vec<Event> {
         let Some(parent) = self.nodes.get(&child).and_then(|n| n.parent) else {
             return vec![];
         };
@@ -2123,7 +2123,7 @@ impl Tree {
         events
     }
 
-    fn focus_on(&mut self, id: TaskId) -> Result<()> {
+    fn focus_on(&mut self, id: NodeId) -> Result<()> {
         self.node(id)?;
         self.focus = Some(id);
         // Pointing somewhere else is aiming somewhere else: a level said for
@@ -2149,7 +2149,7 @@ impl Tree {
         self.aim = Aim::Level(out);
     }
 
-    fn narrow(&mut self, id: TaskId) -> Result<()> {
+    fn narrow(&mut self, id: NodeId) -> Result<()> {
         self.node(id)?;
         self.scope = Some(id);
         self.focus = self.node(id)?.children.first().copied();
@@ -2203,7 +2203,7 @@ impl Tree {
     }
 
     /// The nearest topic ancestor of a node.
-    fn topic_of_node(&self, id: TaskId) -> Option<TaskId> {
+    fn topic_of_node(&self, id: NodeId) -> Option<NodeId> {
         let mut at = self.nodes.get(&id).and_then(|n| n.parent);
         while let Some(parent) = at {
             let node = self.nodes.get(&parent)?;
@@ -2216,8 +2216,8 @@ impl Tree {
     }
 
     /// The rows a request for `id` may read, as the ids the log stamps.
-    fn context_tasks(&self, id: TaskId) -> std::collections::HashSet<String> {
-        fn walk(tree: &Tree, at: TaskId, rows: &mut Vec<TaskId>) {
+    fn context_tasks(&self, id: NodeId) -> std::collections::HashSet<String> {
+        fn walk(tree: &Tree, at: NodeId, rows: &mut Vec<NodeId>) {
             let Some(node) = tree.nodes.get(&at) else {
                 return;
             };
@@ -2242,8 +2242,8 @@ impl Tree {
             .collect()
     }
 
-    fn view(&self) -> Vec<TaskNode> {
-        let ids: &[TaskId] = match self.scope {
+    fn view(&self) -> Vec<Node> {
+        let ids: &[NodeId] = match self.scope {
             None => &self.roots,
             Some(id) => self.node(id).map(|n| n.children.as_slice()).unwrap_or(&[]),
         };
@@ -2253,7 +2253,7 @@ impl Tree {
         // shape of the line of work is the shape of the rows.
         let mut out = Vec::new();
         let mut at = 0;
-        let mut rows: Vec<TaskId> = ids.to_vec();
+        let mut rows: Vec<NodeId> = ids.to_vec();
         while at < rows.len() {
             let id = rows[at];
             at += 1;
@@ -2270,12 +2270,12 @@ impl Tree {
     /// are its decomposition, so the parts run before the whole. A held child
     /// holds its parent too -- the human paused a part, and running the whole
     /// without it would answer a question they stopped asking.
-    fn digest(&self, before: Option<TaskId>) -> String {
+    fn digest(&self, before: Option<NodeId>) -> String {
         // The list tells the model what work is done, not what the human
         // intends to ask next. A row below the one in hand carries its request
         // in its title; printing it once is enough for a task to answer a
         // question nobody put to it. Stop at the row in hand, depth first.
-        fn collapsed(node: &TaskNode, tree: &Tree) -> String {
+        fn collapsed(node: &Node, tree: &Tree) -> String {
             let done = node
                 .children
                 .iter()
@@ -2309,8 +2309,8 @@ impl Tree {
 
         fn walk(
             tree: &Tree,
-            id: TaskId,
-            before: Option<TaskId>,
+            id: NodeId,
+            before: Option<NodeId>,
             depth: usize,
             past: &mut bool,
             out: &mut Vec<String>,
@@ -2378,7 +2378,7 @@ impl Tree {
         // Only the line of work the task stands in is printed row by row; the
         // rest of the list is named and counted. A queue of two hundred rows is
         // still a page of context, and what it says is that they exist.
-        let mut chain: Vec<TaskId> = Vec::new();
+        let mut chain: Vec<NodeId> = Vec::new();
         if let Some(start) = before {
             let mut at = self.nodes.get(&start).and_then(|n| n.parent);
             while let Some(id) = at {
@@ -2406,14 +2406,14 @@ impl Tree {
         out.join("\n")
     }
 
-    fn next_queued(&self) -> Option<TaskId> {
+    fn next_queued(&self) -> Option<NodeId> {
         self.roots.iter().find_map(|id| self.ready(*id))
     }
 
     /// The first runnable node in this subtree, or the node itself when every
     /// child has settled. A failed child is settled: the parent reads the
     /// failure and decides, rather than being stranded by it.
-    fn ready(&self, id: TaskId) -> Option<TaskId> {
+    fn ready(&self, id: NodeId) -> Option<NodeId> {
         let node = self.nodes.get(&id)?;
         // A held node is the human having stopped that work, so nothing under
         // it runs either: a paused topic would otherwise go on through its

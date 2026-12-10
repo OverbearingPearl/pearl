@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::TaskId;
+use crate::NodeId;
 
 #[derive(Debug, Default)]
 struct Reading {
@@ -17,7 +17,7 @@ struct Reading {
     /// for the whole directory said "something folded" about a row the human
     /// was looking at and never folded, and said nothing about which line
     /// gave its history up.
-    folds: HashMap<TaskId, u32>,
+    folds: HashMap<NodeId, u32>,
     cost: crate::Cost,
     /// Cumulative, because a per-request rate jumps with every round and the
     /// figure worth watching is what the log has saved so far.
@@ -79,12 +79,12 @@ impl Gauge {
     }
 
     /// `id`'s own history folded once more.
-    pub fn folded(&self, id: TaskId) {
+    pub fn folded(&self, id: NodeId) {
         *self.reading().folds.entry(id).or_insert(0) += 1;
     }
 
     /// How often `id`'s own history has folded.
-    pub fn folds(&self, id: TaskId) -> u32 {
+    pub fn folds(&self, id: NodeId) -> u32 {
         self.reading().folds.get(&id).copied().unwrap_or(0)
     }
 
@@ -120,7 +120,7 @@ impl Gauge {
     /// `↑1.2k+7.4k` says what was new and what came back, in the two numbers
     /// the bill was made of, where a rate was a third number the human had to
     /// divide before it meant anything. One row, one spelling.
-    pub fn beside(&self, id: Option<TaskId>) -> Vec<String> {
+    pub fn beside(&self, id: Option<NodeId>) -> Vec<String> {
         let Some(id) = id else {
             return Vec::new();
         };
@@ -131,7 +131,7 @@ impl Gauge {
     }
 
     /// The whole reading as one line, for the surfaces that have one line.
-    pub fn describe(&self, window: u32, id: Option<TaskId>) -> String {
+    pub fn describe(&self, window: u32, id: Option<NodeId>) -> String {
         let mut line = self.fill(window);
         for part in self.beside(id) {
             line = format!("{line} | {part}");

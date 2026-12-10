@@ -28,7 +28,7 @@ fn app_with(tasks: usize) -> App {
 }
 
 /// A surface whose cursor sits on a topic with one part in it, and the topic.
-fn topic_with_one_part() -> (App, pearl_core::TaskId) {
+fn topic_with_one_part() -> (App, pearl_core::NodeId) {
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     queue.add_child(topic, "lexer").unwrap();

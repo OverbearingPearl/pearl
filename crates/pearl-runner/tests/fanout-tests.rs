@@ -5,7 +5,7 @@
 //! These stories are about the reach -- the model asks for children and gets
 //! their answers back in the same round.
 
-use pearl_core::{NodeState, Queue, Settings, TaskId};
+use pearl_core::{NodeId, NodeState, Queue, Settings};
 use pearl_log::Store;
 use pearl_provider::{
     Completion, CompletionRequest, Function, Provider, ProviderError, Role, ToolCall, Usage,
@@ -614,7 +614,7 @@ async fn given_a_child_that_landed_when_it_settles_then_its_copy_is_thrown_away(
 struct CancelledMidFlight {
     calls: Arc<AtomicUsize>,
     queue: Queue,
-    parent: Arc<OnceLock<TaskId>>,
+    parent: Arc<OnceLock<NodeId>>,
 }
 
 impl Provider for CancelledMidFlight {

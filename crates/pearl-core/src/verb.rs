@@ -7,7 +7,7 @@
 //! running" where the row said nothing of the kind. Both read this table.
 
 use crate::node::{Form, NodeState};
-use crate::{QueueError, TaskId};
+use crate::{NodeId, QueueError};
 
 /// A move the human can make on one task.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,7 +142,7 @@ impl Verb {
     }
 
     /// The refusal, when the verb does not apply.
-    pub fn wrong_state(self, id: TaskId, state: NodeState) -> QueueError {
+    pub fn wrong_state(self, id: NodeId, state: NodeState) -> QueueError {
         QueueError::WrongState {
             id,
             found: state,

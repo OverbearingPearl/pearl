@@ -7,7 +7,7 @@
 //! not name is a list nobody can aim.
 
 use crossterm::event::KeyCode;
-use pearl_core::{Queue, TaskId};
+use pearl_core::{NodeId, Queue};
 use pearl_tui::{App, key, screen};
 use rstest::rstest;
 
@@ -18,7 +18,7 @@ fn typed(app: &mut App, text: &str) {
     app.handle_key(key(KeyCode::Enter));
 }
 
-fn parts(app: &App, id: TaskId) -> Vec<String> {
+fn parts(app: &App, id: NodeId) -> Vec<String> {
     app.queue
         .get(id)
         .map(|n| n.children.clone())
@@ -28,7 +28,7 @@ fn parts(app: &App, id: TaskId) -> Vec<String> {
         .collect()
 }
 
-fn id_of(app: &App, title: &str) -> TaskId {
+fn id_of(app: &App, title: &str) -> NodeId {
     app.queue
         .view()
         .iter()
@@ -38,7 +38,7 @@ fn id_of(app: &App, title: &str) -> TaskId {
 }
 
 /// A surface whose cursor stands on a topic with one part in it.
-fn topic_with_a_part() -> (App, TaskId) {
+fn topic_with_a_part() -> (App, NodeId) {
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     queue.add_child(topic, "the lexer").unwrap();

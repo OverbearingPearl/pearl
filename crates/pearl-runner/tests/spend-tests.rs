@@ -80,7 +80,7 @@ fn setup(dir: &TempDir, plan: Billed) -> Runner<Billed> {
         .with_tools(dir.path(), Policy::WorkspaceWrite)
 }
 
-fn spend_notices(runner: &Runner<Billed>, id: pearl_core::TaskId) -> Vec<String> {
+fn spend_notices(runner: &Runner<Billed>, id: pearl_core::NodeId) -> Vec<String> {
     runner
         .queue
         .get(id)

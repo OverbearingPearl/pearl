@@ -13,8 +13,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::draft;
 use pearl_core::{
-    Aside, Effort, Form, Gauge, Keys, NodeState, Position, Queue, QueueError, Request, Settings,
-    TaskId,
+    Aside, Effort, Form, Gauge, Keys, NodeId, NodeState, Position, Queue, QueueError, Request,
+    Settings,
 };
 use pearl_text::{Buffer, Code, Command, Encoding, Key, KeyMap, Outcome};
 use pearl_tools::Scope;
@@ -732,13 +732,13 @@ pub enum InputKind {
     /// Start a topic at the end of the roots: a topic for a line of work.
     Topic,
     /// Annotate a task with steering.
-    Steer(TaskId),
+    Steer(NodeId),
     /// Answer the question a task is waiting on.
-    Answer(TaskId),
+    Answer(NodeId),
     /// Nest a part under a task: the parts run first, then the whole.
-    Nest(TaskId),
+    Nest(NodeId),
     /// Replace a task's objective.
-    Redirect(TaskId),
+    Redirect(NodeId),
     /// Edit the title of the request in the hand.
     EditHand,
     /// Ask a side question that enters neither the queue nor the log.
@@ -813,12 +813,12 @@ pub struct App {
     /// A taken request awaiting placement -- the loose part, made visible.
     /// The lifted node: a task or a topic, kept whole. The hand is an id, not
     /// a request, because a topic taken off the list must keep its parts.
-    pub hand: Option<TaskId>,
+    pub hand: Option<NodeId>,
     /// The merge the last `a` proposed, and the two rows it would join. A
     /// merge takes a name off the list and there is no undo for a name, so the
     /// key that would do it says what it would do first, and the same key
     /// again does it. Any other key lets the question go.
-    pub merge_asked: Option<(TaskId, TaskId)>,
+    pub merge_asked: Option<(NodeId, NodeId)>,
     /// A side question held outside the queue, until dismissed.
     pub aside: Option<Aside>,
     /// Why the last key did nothing. A refused key that says nothing leaves the
@@ -866,7 +866,7 @@ pub struct App {
     pub pending_copy: Option<String>,
     /// Questions the human has already put down. A task that asks again on the
     /// next frame would take the line back from someone who refused it once.
-    declined: Vec<pearl_core::TaskId>,
+    declined: Vec<pearl_core::NodeId>,
     /// The whole legend on a screen of its own, for a window too narrow to
     /// carry it and for a human who wants to read it once.
     /// How many rows a page is in each window. A page is what the drawing
@@ -900,14 +900,14 @@ pub struct App {
     /// the ledger.
     pub read_text: Option<String>,
     /// The task whose file report was asked for, waiting on the caller.
-    pub files_requested: Option<TaskId>,
+    pub files_requested: Option<NodeId>,
     /// Whether a key can be found for an endpoint. Injected because finding
     /// one is the provider's business, not the surface's.
     key_probe: Option<KeyProbe>,
     suggested: Vec<String>,
     /// The row whose writes the human asked to take back. A row and not an
     /// op: one row's ops write over each other (ADR 65).
-    pub undo_requested: Option<TaskId>,
+    pub undo_requested: Option<NodeId>,
     /// The human asked to keep the knobs. One key saves all of them: a save
     /// per knob is a chore nobody performs, and the defaults then drift from
     /// what the screen says.
@@ -932,7 +932,7 @@ pub struct App {
     /// The task the page was chosen in. A page belongs to a task, not to the
     /// window: a distance carried across a change of task is a distance nobody
     /// asked for in the report that arrives.
-    report_of: Option<TaskId>,
+    report_of: Option<NodeId>,
     /// Whether the model's thinking is unfolded in the report. Folded by
     /// default: the answer is what the human came for.
     pub show_thinking: bool,
@@ -951,7 +951,7 @@ pub struct App {
     /// The task the cursor was on, and the state it was in, as of the last
     /// frame. A task that settles has to be noticed once: noticed twice it
     /// would drag the cursor off the answer the human is reading.
-    seen: Option<(TaskId, pearl_core::NodeState)>,
+    seen: Option<(NodeId, pearl_core::NodeState)>,
     pub quit: bool,
 }
 
@@ -1080,7 +1080,7 @@ impl App {
     /// in and the state the move needed, which is what the human has to know.
     /// Say a key cannot act on this task, before it asks for words it cannot
     /// use: the queue's own wording, so the two refusals never disagree.
-    fn refused(&mut self, said: &str, verb: pearl_core::Verb, id: TaskId, found: NodeState) {
+    fn refused(&mut self, said: &str, verb: pearl_core::Verb, id: NodeId, found: NodeState) {
         self.notice = Some(format!(
             "{said}: {}",
             self.reason(&verb.wrong_state(id, found))
@@ -1275,7 +1275,7 @@ impl App {
     }
 
     /// The focused id, or a notice saying there is nothing to act on.
-    fn target(&mut self, verb: &str) -> Option<TaskId> {
+    fn target(&mut self, verb: &str) -> Option<NodeId> {
         match self.focused() {
             Some(id) => Some(id),
             None => {
@@ -1301,7 +1301,7 @@ impl App {
     /// The line a landing leaves behind: where the row went, and the one key
     /// it is owed when it is stopped. A move starts and stops nothing, so the
     /// sentence never promises a run the human did not ask for.
-    fn landed(&self, said: &str, level: Option<TaskId>, waits: bool) -> String {
+    fn landed(&self, said: &str, level: Option<NodeId>, waits: bool) -> String {
         let mut line = format!(
             "{said} {}",
             match level {
@@ -1315,7 +1315,7 @@ impl App {
         line
     }
 
-    fn title_of(&self, id: TaskId) -> String {
+    fn title_of(&self, id: NodeId) -> String {
         self.queue
             .get(id)
             .map(|n| n.title.clone())
@@ -1330,7 +1330,7 @@ impl App {
     }
 
     /// The focused node's id and form, when the focus is on a node in view.
-    fn focused_form(&self) -> Option<(TaskId, Form)> {
+    fn focused_form(&self) -> Option<(NodeId, Form)> {
         let focus = self.queue.focus()?;
         self.queue
             .view()
@@ -1340,7 +1340,7 @@ impl App {
     }
 
     /// The focused node's id, if the focus is on a node in the current view.
-    fn focused(&self) -> Option<TaskId> {
+    fn focused(&self) -> Option<NodeId> {
         let focus = self.queue.focus()?;
         self.queue
             .view()
@@ -1351,7 +1351,7 @@ impl App {
 
     /// Move the focus by `delta` within the flat view, clamped to the ends.
     fn move_focus(&mut self, delta: isize) {
-        let ids: Vec<TaskId> = self.queue.view().iter().map(|n| n.id).collect();
+        let ids: Vec<NodeId> = self.queue.view().iter().map(|n| n.id).collect();
         if ids.is_empty() {
             return;
         }
@@ -1408,7 +1408,7 @@ impl App {
         // parked cursor move nothing. What the cursor wants is the first row
         // inside it that does move. A held place hides everything inside it,
         // because the scheduler does not go in either.
-        fn first_below(queue: &Queue, id: TaskId, waited: bool) -> Option<TaskId> {
+        fn first_below(queue: &Queue, id: NodeId, waited: bool) -> Option<NodeId> {
             let node = queue.get(id)?;
             let over = matches!(
                 node.state,
@@ -1428,10 +1428,10 @@ impl App {
             }
             Some(id)
         }
-        fn first_movable(queue: &Queue, id: TaskId) -> Option<TaskId> {
+        fn first_movable(queue: &Queue, id: NodeId) -> Option<NodeId> {
             first_below(queue, id, false).or_else(|| first_below(queue, id, true))
         }
-        let alive = |n: &pearl_core::TaskNode| first_movable(&self.queue, n.id);
+        let alive = |n: &pearl_core::Node| first_movable(&self.queue, n.id);
         match self
             .queue
             .focus()
@@ -3050,7 +3050,7 @@ impl App {
     /// words were worth saying, so they become a task a `Tab` and an `Enter`
     /// away, and the notice says so -- a kept sentence with no way home is a
     /// lost one.
-    fn keep_aimed_draft(&mut self, kind: InputKind, aim: TaskId, text: String) {
+    fn keep_aimed_draft(&mut self, kind: InputKind, aim: NodeId, text: String) {
         let settled = self.queue.get(aim).map(|n| n.is_settled()).unwrap_or(true);
         if !settled {
             self.keep_draft(kind, text);
@@ -3445,7 +3445,7 @@ impl App {
     /// The row and the key both ask this, so a row that says `c dissolve` is a
     /// key that dissolves: written twice, the two answers drifted into a line
     /// that promised to stop a topic it went on to take apart.
-    fn c_verb(&self, id: TaskId) -> Option<pearl_core::Verb> {
+    fn c_verb(&self, id: NodeId) -> Option<pearl_core::Verb> {
         [
             pearl_core::Verb::Dissolve,
             pearl_core::Verb::Cancel,
@@ -4343,7 +4343,7 @@ pub fn key(code: KeyCode) -> KeyEvent {
 }
 
 /// The form a steering request takes (re-exported for the surface's callers).
-pub fn steering(title: impl Into<String>, target: TaskId) -> Request {
+pub fn steering(title: impl Into<String>, target: NodeId) -> Request {
     Request {
         title: title.into(),
         form: Form::Steering,

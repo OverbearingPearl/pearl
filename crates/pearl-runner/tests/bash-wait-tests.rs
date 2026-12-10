@@ -229,7 +229,7 @@ fn bounded() -> Settings {
 /// Asks for one shell command that never ends, then answers. With `presses`,
 /// the human's key lands while that command is running.
 struct Slowy {
-    presses: Option<(Queue, Arc<OnceLock<pearl_core::TaskId>>)>,
+    presses: Option<(Queue, Arc<OnceLock<pearl_core::NodeId>>)>,
 }
 
 impl pearl_provider::Provider for Slowy {

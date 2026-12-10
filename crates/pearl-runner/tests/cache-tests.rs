@@ -78,7 +78,7 @@ fn setup(dir: &TempDir, plan: Trend) -> Runner<Trend> {
         .with_tools(dir.path(), Policy::WorkspaceWrite)
 }
 
-fn cache_notices(runner: &Runner<Trend>, id: pearl_core::TaskId) -> Vec<String> {
+fn cache_notices(runner: &Runner<Trend>, id: pearl_core::NodeId) -> Vec<String> {
     runner
         .queue
         .get(id)

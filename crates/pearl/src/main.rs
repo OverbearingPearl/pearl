@@ -237,7 +237,7 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
     let undo_ops = ops.clone();
     // The row is the unit: a surface has a row in hand, not an op id, and the
     // ops of one row write over each other (ADR 65).
-    let undo = move |row: pearl_core::TaskId| {
+    let undo = move |row: pearl_core::NodeId| {
         undo_ops
             .take_back(&row.to_string())
             .map(|undone| {

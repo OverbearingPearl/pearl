@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use pearl_core::{NodeState, Queue, TaskId};
+use pearl_core::{NodeId, NodeState, Queue};
 use pearl_log::Store;
 use pearl_provider::{Completion, CompletionRequest, Provider, ProviderError, Usage};
 use pearl_runner::Runner;
@@ -65,7 +65,7 @@ fn written(app: &mut App, text: &str) {
     app.handle_key(key(KeyCode::Char(' ')));
 }
 
-async fn until(queue: &Queue, id: TaskId, want: NodeState) {
+async fn until(queue: &Queue, id: NodeId, want: NodeState) {
     for _ in 0..200 {
         if queue.get(id).map(|n| n.state) == Some(want) {
             return;

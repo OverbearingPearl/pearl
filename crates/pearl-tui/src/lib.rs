@@ -39,7 +39,7 @@ use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
-use pearl_core::TaskId;
+use pearl_core::NodeId;
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Layout, Rect};
 
@@ -291,7 +291,7 @@ pub fn run_with(app: App, answer: impl FnMut(&str) -> Result<Reply, String>) -> 
 pub fn run_with_hooks(
     app: App,
     answer: impl FnMut(&str) -> Result<Reply, String>,
-    undo: impl FnMut(TaskId) -> Result<String, String>,
+    undo: impl FnMut(NodeId) -> Result<String, String>,
 ) -> io::Result<()> {
     run_with_save(app, answer, undo, || {
         Err(String::from("no config path attached"))
@@ -303,7 +303,7 @@ pub fn run_with_hooks(
 pub fn run_with_save(
     mut app: App,
     mut answer: impl FnMut(&str) -> Result<Reply, String>,
-    mut undo: impl FnMut(TaskId) -> Result<String, String>,
+    mut undo: impl FnMut(NodeId) -> Result<String, String>,
     mut save: impl FnMut() -> Result<String, String>,
 ) -> io::Result<()> {
     run_with_files(&mut app, &mut answer, &mut undo, &mut save, |_| {
@@ -316,7 +316,7 @@ pub fn run_with_save(
 pub fn run_with_files(
     app: &mut App,
     mut answer: impl FnMut(&str) -> Result<Reply, String>,
-    mut undo: impl FnMut(TaskId) -> Result<String, String>,
+    mut undo: impl FnMut(NodeId) -> Result<String, String>,
     mut save: impl FnMut() -> Result<String, String>,
     mut files: impl FnMut(&str) -> Result<String, String>,
 ) -> io::Result<()> {
@@ -330,7 +330,7 @@ pub fn run_with_files(
 pub fn run_with_usage(
     app: &mut App,
     mut answer: impl FnMut(&str) -> Result<Reply, String>,
-    mut undo: impl FnMut(TaskId) -> Result<String, String>,
+    mut undo: impl FnMut(NodeId) -> Result<String, String>,
     mut save: impl FnMut() -> Result<String, String>,
     mut files: impl FnMut(&str) -> Result<String, String>,
     mut done: impl FnMut(&App),
@@ -1027,7 +1027,7 @@ fn event_loop(
     app: &mut App,
     log: &mut Option<std::fs::File>,
     answer: &mut impl FnMut(&str) -> Result<Reply, String>,
-    undo: &mut impl FnMut(TaskId) -> Result<String, String>,
+    undo: &mut impl FnMut(NodeId) -> Result<String, String>,
     save: &mut impl FnMut() -> Result<String, String>,
     files: &mut impl FnMut(&str) -> Result<String, String>,
 ) -> io::Result<()> {

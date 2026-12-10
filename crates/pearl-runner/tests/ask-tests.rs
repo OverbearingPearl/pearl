@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use pearl_core::{NodeState, Queue, TaskId};
+use pearl_core::{NodeId, NodeState, Queue};
 use pearl_log::{Role, Store};
 use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
 use pearl_runner::Runner;
@@ -181,7 +181,7 @@ impl Provider for Remembering {
 /// Ask, wait, and hand the row to `shape` before answering. What `shape` says
 /// on a waiting row must still reach the model that asked.
 async fn shaped_while_waiting(
-    shape: impl FnOnce(&Queue, TaskId) + Send + 'static,
+    shape: impl FnOnce(&Queue, NodeId) + Send + 'static,
 ) -> (Vec<String>, NodeState, Option<String>) {
     let dir = TempDir::new().unwrap();
     let store = Store::open(dir.path().join("log.jsonl")).unwrap();

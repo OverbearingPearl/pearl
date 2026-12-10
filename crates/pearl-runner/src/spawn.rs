@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use pearl_core::{Queue, TaskId};
+use pearl_core::{NodeId, Queue};
 use pearl_log::Store;
 use pearl_tools::{Image, Own, copy_workspace_hashed};
 
@@ -22,14 +22,14 @@ pub const CHILD_COPY: &str = ".pearl-children";
 
 /// The log a child's rounds are written to, under a directory beside the
 /// parent's log.
-pub fn child_log(dir: &Path, child: TaskId) -> PathBuf {
+pub fn child_log(dir: &Path, child: NodeId) -> PathBuf {
     dir.join(CHILD_LOGS).join(format!("parent-{child}.jsonl"))
 }
 
 /// The copy of the trunk a child works in. Beside the trunk and never inside
 /// it: a copy within the source would copy itself, and the parent's baseline
 /// would snapshot the children's work as if it were the human's.
-pub fn child_copy(root: &Path, child: TaskId) -> PathBuf {
+pub fn child_copy(root: &Path, child: NodeId) -> PathBuf {
     root.parent()
         .unwrap_or(root)
         .join(CHILD_COPY)
@@ -72,7 +72,7 @@ pub fn read_base(log: &Path) -> Option<Vec<(PathBuf, Image)>> {
 /// A spawned child, the derived run it works in, and the copy it works on.
 #[derive(Debug, Clone)]
 pub struct Spawned {
-    pub child: TaskId,
+    pub child: NodeId,
     pub log: PathBuf,
     pub workspace: PathBuf,
     /// The copy as it was handed to the child, by fingerprint. The landing
@@ -111,7 +111,7 @@ impl SubagentPool {
     pub fn spawn(
         &self,
         queue: &mut Queue,
-        parent: TaskId,
+        parent: NodeId,
         titles: &[impl AsRef<str>],
         workspace: Option<&std::path::Path>,
     ) -> Result<Vec<Spawned>, RunnerError> {

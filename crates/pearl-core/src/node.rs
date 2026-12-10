@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::TaskId;
+use crate::id::NodeId;
 
 /// Where a request is placed relative to the level the human is aiming at.
 ///
@@ -33,7 +33,7 @@ pub enum Position {
     /// rather than read from the cursor, for a caller that is not the surface
     /// -- the surface places at the level the words are aimed at, which is what
     /// makes `a` and `i` one place seen from its two ends.
-    Into(TaskId),
+    Into(NodeId),
     /// At the end of the roots, whatever level the cursor is aimed at. A topic
     /// is a root by nature: starting one over another topic's row is starting a
     /// line of work beside it, never a part of it.
@@ -62,7 +62,7 @@ pub struct Request {
     pub title: String,
     pub form: Form,
     /// The task a steering form attaches to; `None` for an independent task.
-    pub target: Option<TaskId>,
+    pub target: Option<NodeId>,
 }
 
 impl Request {
@@ -74,7 +74,7 @@ impl Request {
         }
     }
 
-    pub fn steering(title: impl Into<String>, target: TaskId) -> Self {
+    pub fn steering(title: impl Into<String>, target: NodeId) -> Self {
         Self {
             title: title.into(),
             form: Form::Steering,
@@ -137,22 +137,23 @@ pub struct Report {
     pub bills: Vec<crate::Bill>,
 }
 
-/// One task in the queue tree.
+/// One entry in the queue tree: a task with work of its own, or a topic that
+/// holds work and runs none of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TaskNode {
-    pub id: TaskId,
+pub struct Node {
+    pub id: NodeId,
     /// The order the row was placed in, on this tree only: the ledger the
     /// model reads quotes the last few priced rows, and a hash map has no
     /// last. Old snapshots carry none, and sort before every new row.
     #[serde(default)]
     pub serial: u64,
-    pub parent: Option<TaskId>,
+    pub parent: Option<NodeId>,
     /// What this node is: a task with work of its own, or a topic that holds
     /// work and runs none of it.
     pub form: Form,
     pub title: String,
     pub state: NodeState,
-    pub children: Vec<TaskId>,
+    pub children: Vec<NodeId>,
     pub steering: Vec<Steering>,
     /// What this row said its work would cost, in the first message it wrote.
     /// It lives on the row rather than in the conversation because a fold
@@ -227,16 +228,16 @@ pub struct TaskNode {
     pub held: bool,
 }
 
-impl TaskNode {
-    pub fn new(id: TaskId, parent: Option<TaskId>, title: impl Into<String>) -> Self {
+impl Node {
+    pub fn new(id: NodeId, parent: Option<NodeId>, title: impl Into<String>) -> Self {
         Self::with_form(id, parent, title, Form::Task)
     }
 
     /// A node of a given form: a task, a topic, never a steering hint (that is
     /// a request, not a node).
     pub fn with_form(
-        id: TaskId,
-        parent: Option<TaskId>,
+        id: NodeId,
+        parent: Option<NodeId>,
         title: impl Into<String>,
         form: Form,
     ) -> Self {
@@ -284,7 +285,7 @@ impl TaskNode {
     }
 
     /// Whether every child has settled, so a waiting parent may finish.
-    pub fn children_settled(&self, nodes: &std::collections::HashMap<TaskId, TaskNode>) -> bool {
+    pub fn children_settled(&self, nodes: &std::collections::HashMap<NodeId, Node>) -> bool {
         self.children
             .iter()
             .all(|c| nodes.get(c).map(|n| n.is_settled()).unwrap_or(true))
@@ -297,10 +298,7 @@ impl TaskNode {
     /// that could not finish until then would sit running for as long as the
     /// person is away. So the parent settles and reports what it heard, and
     /// the paused row stays where the person left it.
-    pub fn children_out_of_hand(
-        &self,
-        nodes: &std::collections::HashMap<TaskId, TaskNode>,
-    ) -> bool {
+    pub fn children_out_of_hand(&self, nodes: &std::collections::HashMap<NodeId, Node>) -> bool {
         self.children.iter().all(|c| {
             nodes
                 .get(c)

@@ -4,7 +4,7 @@
 //! The human is owed the fill of the window and the fact that history folded,
 //! while they are looking at the queue rather than after they quit.
 
-use pearl_core::{Gauge, TaskId};
+use pearl_core::{Gauge, NodeId};
 use rstest::rstest;
 
 #[rstest]
@@ -18,7 +18,7 @@ fn given_a_shared_gauge_when_the_runner_reports_a_cost_then_the_surface_sees_it(
 #[rstest]
 fn given_a_fold_when_it_is_recorded_then_the_count_rises() {
     let gauge = Gauge::new();
-    let id = TaskId::new();
+    let id = NodeId::new();
     assert_eq!(gauge.folds(id), 0);
     gauge.folded(id);
     gauge.folded(id);
@@ -32,7 +32,7 @@ fn given_a_fold_when_it_is_recorded_then_the_count_rises() {
 #[rstest]
 fn given_folds_on_two_rows_when_each_row_is_read_then_each_counts_its_own() {
     let gauge = Gauge::new();
-    let (one, two) = (TaskId::new(), TaskId::new());
+    let (one, two) = (NodeId::new(), NodeId::new());
     gauge.folded(one);
     gauge.folded(two);
     gauge.folded(two);
@@ -40,13 +40,13 @@ fn given_folds_on_two_rows_when_each_row_is_read_then_each_counts_its_own() {
     assert_eq!(gauge.folds(two), 2);
     assert_eq!(gauge.beside(Some(one)), vec![String::from("folded 1x")]);
     // A row that never folded says nothing, rather than the directory's total.
-    assert!(gauge.beside(Some(TaskId::new())).is_empty());
+    assert!(gauge.beside(Some(NodeId::new())).is_empty());
 }
 
 #[rstest]
 fn given_a_gauge_and_a_window_when_it_is_described_then_it_reads_as_fill_and_folds() {
     let gauge = Gauge::new();
-    let id = TaskId::new();
+    let id = NodeId::new();
     gauge.spent(48_000);
     gauge.folded(id);
     let line = gauge.describe(128_000, Some(id));

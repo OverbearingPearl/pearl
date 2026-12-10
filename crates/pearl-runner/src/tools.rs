@@ -5,7 +5,7 @@
 //! policy (so bash is confined). The loop calls `call` with a tool name
 //! and JSON arguments; the result is text the model reads on the next round.
 
-use pearl_core::{NodeState, Queue, TaskId};
+use pearl_core::{NodeId, NodeState, Queue};
 use pearl_provider::ToolSpec;
 use pearl_tools::sandbox::{self, ConfinedChild, Policy};
 use pearl_tools::{
@@ -48,7 +48,7 @@ pub struct ToolRegistry {
     /// The row whose calls these are, when a row is running them. A shell
     /// command is the one thing in a round that cannot be walked away from
     /// between calls, so the wait asks the row whether it is still wanted.
-    row: Option<(Queue, TaskId)>,
+    row: Option<(Queue, NodeId)>,
     /// The longest a command may run, from the human's settings. `None` is a
     /// launch that asked for no bound.
     limit: Option<Duration>,
@@ -92,7 +92,7 @@ impl ToolRegistry {
     /// Name the row whose calls these are, so a shell command running inside
     /// it can be taken away the same way a round can: by the human pressing
     /// on the row.
-    pub fn for_row(&mut self, queue: Queue, id: TaskId) {
+    pub fn for_row(&mut self, queue: Queue, id: NodeId) {
         self.row = Some((queue, id));
     }
 

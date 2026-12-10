@@ -9,7 +9,7 @@
 use crate::facts;
 use crate::spawn::{Spawned, SubagentPool, child_copy, child_log, read_base};
 use crate::tools::ToolRegistry;
-use pearl_core::{Event, Form, Gauge, NodeState, Queue, Scheduler, Settings, TaskId};
+use pearl_core::{Event, Form, Gauge, NodeId, NodeState, Queue, Scheduler, Settings};
 use pearl_log::{Entry, Meter, Role as EntryRole, Store, StoreError};
 use pearl_provider::wire::{Width, refusal_width};
 use pearl_provider::{
@@ -313,7 +313,7 @@ const TAKEN_AWAY: &str = "stopped: the human took this task away";
 /// Whether nothing more should be spent on a row. A queued row is not started
 /// yet and a running one is in hand; anything else has been settled by the
 /// human's press or by the loop itself, and a round spent on it buys nothing.
-fn stopped(queue: &Queue, id: TaskId) -> bool {
+fn stopped(queue: &Queue, id: NodeId) -> bool {
     !matches!(
         queue.get(id).map(|node| node.state),
         Some(NodeState::Running)
@@ -359,13 +359,13 @@ pub struct Runner<P: Provider> {
     topic: Option<String>,
     /// The task in flight. The digest leaves it and its parts out: a task is
     /// not told what it is about to do.
-    task: Option<TaskId>,
+    task: Option<NodeId>,
     /// The request of the task in flight: the task, its sequence in the log,
     /// and the words the human used. The kept tail of a fold is rounds of
     /// answers, so a summary can stand in for the question too -- and a model
     /// shown the answers without it reads the queue digest as the ask. The
     /// wire view puts this message back when the fold took it.
-    request: Option<(TaskId, u64, String)>,
+    request: Option<(NodeId, u64, String)>,
     /// How many of the task's rounds the log has been told about. A round's
     /// bill is final only once its tools have run, so it is written after the
     /// round rather than inside it.
@@ -397,14 +397,14 @@ pub struct Runner<P: Provider> {
     /// How many whole windows each row has been told it paid. The notice is
     /// a fact about the row's spend, said once per window rather than once
     /// per round, so a long row carries the fact without burying its report.
-    spend_told: std::collections::HashMap<TaskId, u32>,
+    spend_told: std::collections::HashMap<NodeId, u32>,
     /// The share of each row's last request the endpoint served from cache,
     /// in percent. A row whose cache held and then collapses has had its
     /// prefix rewritten or let go, and the bill shows it before any eye does.
-    cache_seen: std::collections::HashMap<TaskId, u8>,
+    cache_seen: std::collections::HashMap<NodeId, u8>,
     /// The rows that have been told their cache collapsed. Once per row: the
     /// fact is the same fact every round after it, and the report is read.
-    cache_told: std::collections::HashMap<TaskId, ()>,
+    cache_told: std::collections::HashMap<NodeId, ()>,
     /// The question the row in flight is waiting on, while it waits. The human
     /// answers with a number or a name, and a fold can take the round that
     /// offered the list the number counts: on the log this was read from, a row
@@ -474,7 +474,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// Take a row's writes back, restoring the workspace to how it was before
     /// the row began. The row is the unit (ADR 65); `None` when this runner
     /// works without tools and has nothing to take back.
-    pub fn take_back(&mut self, id: TaskId) -> Result<Option<String>, RunnerError> {
+    pub fn take_back(&mut self, id: NodeId) -> Result<Option<String>, RunnerError> {
         let Some(tools) = &mut self.tools else {
             return Ok(None);
         };
@@ -529,7 +529,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// node for the screen. Neither is sent back to the endpoint.
     fn keep_thinking(
         &mut self,
-        id: TaskId,
+        id: NodeId,
         done: &pearl_provider::Completion,
     ) -> Result<(), RunnerError> {
         if let Some(thought) = &done.reasoning {
@@ -542,7 +542,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// What this node's settled children found, one line each. A child that
     /// failed reports its failure: the parent decides what to do about a part
     /// that could not be done, rather than being stranded by it.
-    fn findings(&self, parent: TaskId) -> Vec<String> {
+    fn findings(&self, parent: NodeId) -> Vec<String> {
         let Some(node) = self.queue.get(parent) else {
             return Vec::new();
         };
@@ -595,7 +595,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// Fan this node out and wait for the children, then report what each one
     /// found. A refusal is a tool result, not a dead task: the parent reads it
     /// and decides what to do next.
-    async fn fanout(&mut self, parent: TaskId, arguments: &str) -> String {
+    async fn fanout(&mut self, parent: NodeId, arguments: &str) -> String {
         let args: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
         let titles: Vec<String> = args
             .get("titles")
@@ -773,7 +773,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// be run again.
     fn fold_round(
         &mut self,
-        id: TaskId,
+        id: NodeId,
         messages: &mut Vec<ChatMessage>,
         rounds: usize,
     ) -> Result<(), RunnerError> {
@@ -908,7 +908,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// carries the page and the newest work verbatim (ADR 75) -- nothing is
     /// summarised, nothing is truncated, and no second model is asked to read
     /// the transcript the first one wrote.
-    fn take_page(&mut self, id: TaskId, round: usize, said: &str) -> Result<bool, RunnerError> {
+    fn take_page(&mut self, id: NodeId, round: usize, said: &str) -> Result<bool, RunnerError> {
         let Some(page) = facts::carry(said) else {
             return Ok(false);
         };
@@ -1030,7 +1030,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// in the provider's scale rather than in a character count.
     fn learn(
         &mut self,
-        id: TaskId,
+        id: NodeId,
         messages: &[ChatMessage],
         usage: pearl_provider::Usage,
         ms: u64,
@@ -1086,14 +1086,14 @@ impl<P: Provider + Sync> Runner<P> {
     /// through here, so the report never has to guess.
     fn noticed(
         &mut self,
-        id: TaskId,
+        id: NodeId,
         round: usize,
         said: impl Into<String>,
     ) -> std::result::Result<Vec<Event>, pearl_core::QueueError> {
         self.queue.notice_at(id, &clock(), round, said)
     }
 
-    fn tell_the_spend(&mut self, id: TaskId, first_round: bool) {
+    fn tell_the_spend(&mut self, id: NodeId, first_round: bool) {
         let window = u64::from(self.settings.window());
         if window == 0 {
             return;
@@ -1153,7 +1153,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// the fall, which is the part a person can act on. Said once per row,
     /// and never on a round that had no cache to lose: a task's first
     /// request and the first after a fold are billed whole by design.
-    fn tell_the_cache(&mut self, id: TaskId, grew: bool, up: u32, cached: u32) {
+    fn tell_the_cache(&mut self, id: NodeId, grew: bool, up: u32, cached: u32) {
         // A cliff, not a wobble: a row riding its cache loses a few points
         // to the tail's growth, and a row that never had cache sits at nought
         // without owing anyone an explanation.
@@ -1190,7 +1190,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// Run one task to completion: dispatch, ask the model, execute any tool
     /// calls and ask again, then finish. Returns the task id, or `None` when
     /// the queue has nothing dispatchable.
-    pub async fn step(&mut self) -> Result<Option<TaskId>, RunnerError> {
+    pub async fn step(&mut self) -> Result<Option<NodeId>, RunnerError> {
         // A row settles without a round ending it too: the human cancels while
         // the runner is between rounds, and then there is no last word to land
         // on. So whatever was in hand is closed before the next row starts. A
@@ -1242,7 +1242,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// in hand is left whole, and so is one the human has held or one that ran
     /// out of rounds: those are waiting for an answer that is still unwritten,
     /// and their rounds are what that answer will be made of.
-    fn close_the_row(&mut self, id: TaskId) -> Result<(), RunnerError> {
+    fn close_the_row(&mut self, id: NodeId) -> Result<(), RunnerError> {
         let settled = matches!(
             self.queue.get(id).map(|node| node.state),
             Some(NodeState::Done | NodeState::Failed | NodeState::Cancelled)
@@ -1272,7 +1272,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// seen. The bill is the round's own, and the round is over once its
     /// tools have run: that is why it is written here and not when the model
     /// answers.
-    fn log_bills(&mut self, id: TaskId) -> Result<(), RunnerError> {
+    fn log_bills(&mut self, id: NodeId) -> Result<(), RunnerError> {
         for bill in self.queue.bills_since(id, self.billed) {
             let bill =
                 serde_json::to_string(&bill).map_err(|e| RunnerError::Record(e.to_string()))?;
@@ -1282,7 +1282,7 @@ impl<P: Provider + Sync> Runner<P> {
         Ok(())
     }
 
-    async fn step_task(&mut self, id: TaskId) -> Result<Option<TaskId>, RunnerError> {
+    async fn step_task(&mut self, id: NodeId) -> Result<Option<NodeId>, RunnerError> {
         // The rounds already on the row are the rounds the log has seen: a
         // bill is written when a stretch ends, and a row comes back from the
         // log carrying its bills. Starting from nought here wrote the first
@@ -1980,7 +1980,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// as the human's next message, so the model reads it where a person would
     /// put it. A task taken away, finished or failed while the question stands
     /// ends the wait -- a question nobody can answer is not a reason to hang.
-    async fn wait_for_human(&mut self, id: TaskId, question: &str) -> String {
+    async fn wait_for_human(&mut self, id: NodeId, question: &str) -> String {
         // The line is written while the row is still running: a note is only
         // kept on a running row, and asking first put the row in the state
         // that refused it -- so the one line that said the loop was waiting on
@@ -2021,7 +2021,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// reads it from the record rather than being told it twice. A task whose
     /// state has moved on drains nothing: the words stay on the row for
     /// whoever picks the work up next.
-    fn read_steering(&mut self, id: TaskId) -> Result<Vec<String>, RunnerError> {
+    fn read_steering(&mut self, id: NodeId) -> Result<Vec<String>, RunnerError> {
         let mut read = Vec::new();
         let mut asking = self.asking.take();
         for event in Scheduler::new().at_boundary(&mut self.queue, id) {
@@ -2051,7 +2051,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// it takes to read a question -- and the answer that came later arrived
     /// at a row no loop was standing on. The human answered, the row said it
     /// was running, and the round never moved again.
-    fn halted(&self, id: TaskId) -> bool {
+    fn halted(&self, id: NodeId) -> bool {
         !matches!(
             self.queue.get(id).map(|node| node.state),
             Some(NodeState::Running | NodeState::AwaitingInput)
@@ -2132,7 +2132,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// focus on the parent. The parent finishes only when every child settles.
     pub fn spawn(
         &mut self,
-        parent: TaskId,
+        parent: NodeId,
         titles: &[impl AsRef<str>],
     ) -> Result<Vec<Spawned>, RunnerError> {
         let pool = SubagentPool::new(self.store.dir()).with_own(
@@ -2153,7 +2153,7 @@ impl<P: Provider + Sync> Runner<P> {
     pub async fn run_children(
         &mut self,
         spawned: &[Spawned],
-        row: TaskId,
+        row: NodeId,
     ) -> Result<usize, RunnerError> {
         // A child has the hands its parent has, because its work lands: the
         // copy keeps two children from colliding, and `land` puts what one of
@@ -2214,7 +2214,7 @@ impl<P: Provider + Sync> Runner<P> {
         &mut self,
         spawn: &Spawned,
         ended: Result<Ending, String>,
-        row: TaskId,
+        row: NodeId,
     ) -> Result<(), RunnerError> {
         let child = spawn.child;
         // Where the row stands decides what its last stretch leaves behind.
@@ -2285,7 +2285,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// the key that goes on with a row goes on with this one -- the same log,
     /// the same copy, and the same before-image, so the second stretch reads
     /// the first as work in progress and what it writes lands as its own.
-    async fn resume_child(&mut self, id: TaskId) -> Result<Option<TaskId>, RunnerError> {
+    async fn resume_child(&mut self, id: NodeId) -> Result<Option<NodeId>, RunnerError> {
         let title = self
             .queue
             .get(id)
@@ -2346,7 +2346,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// Put a child's files into the trunk as one op. What differs from the
     /// copy the child was handed is what it changed, and a path the trunk has
     /// moved on from since is refused whole rather than overwritten (ADR 48).
-    fn land(&self, spawned: &Spawned, row: TaskId) -> Result<Option<String>, String> {
+    fn land(&self, spawned: &Spawned, row: NodeId) -> Result<Option<String>, String> {
         let Some(tools) = &self.tools else {
             return Ok(None);
         };
@@ -2452,7 +2452,7 @@ async fn run_child<P: Provider>(
     mut store: Store,
     mut tools: Option<ToolRegistry>,
     queue: Queue,
-    id: TaskId,
+    id: NodeId,
     gauge: pearl_core::Gauge,
 ) -> Result<Ending, String> {
     // A child's entries belong to the child, so its own log says whose they
@@ -2661,7 +2661,7 @@ fn child_tools(
     queue: &Queue,
     workspace: &Path,
     log: &Path,
-    child: TaskId,
+    child: NodeId,
 ) -> Option<ToolRegistry> {
     if workspace.as_os_str().is_empty() {
         return None;
