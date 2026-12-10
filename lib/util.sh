@@ -37,6 +37,16 @@ ci_tools_bin() {
     printf '%s\n' "$bin"
 }
 
+# Run the tool's own tests. The suite has no project of its own, so a test
+# skipped here is a test nobody runs. Silent unless it fails.
+ci_tools_test() {
+    local suite="$1" out
+    if ! out="$(cd "$suite/tools" && cargo test --quiet 2>&1)"; then
+        printf '%s\n' "$out" >&2
+        return 1
+    fi
+}
+
 # A scratch directory cleaned on exit. Caller sets CI_TMP.
 ci_mktemp() {
     CI_TMP="$(mktemp -d "${TMPDIR:-/tmp}/ci-rust.XXXXXX")"

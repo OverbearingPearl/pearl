@@ -147,6 +147,19 @@ fn header_comment(cfg: &Config, root: &Path, files: &[String]) -> Vec<Finding> {
 
 // --- 05 comment-width -----------------------------------------------------
 
+/// Whether a line is a comment rather than code, as far as its width goes.
+///
+/// A block comment's continuation line is a `*` followed by a space; a star
+/// packed against an expression is a dereference, and code lines are
+/// `rustfmt`'s business (`MANUAL.md`, 05).
+fn is_comment_line(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with("//")
+        || t.starts_with("/*")
+        || t.starts_with("* ")
+        || t.starts_with("*/")
+}
+
 fn comment_width(cfg: &Config, root: &Path, files: &[String]) -> Vec<Finding> {
     let mut out = Vec::new();
     for f in files {
@@ -155,9 +168,8 @@ fn comment_width(cfg: &Config, root: &Path, files: &[String]) -> Vec<Finding> {
         }
         let Some(text) = read(root, f) else { continue };
         for (i, line) in lines(&text).iter().enumerate() {
-            let t = line.trim_start();
-            let is_comment = t.starts_with("//") || t.starts_with("/*") || t.starts_with("*");
-            if is_comment && line.chars().count() > cfg.comment_width && !line.contains("http") {
+            let wide = line.chars().count() > cfg.comment_width;
+            if is_comment_line(line) && wide && !line.contains("http") {
                 out.push(Finding::error(
                     "comment-width",
                     f,
@@ -747,4 +759,37 @@ fn stub_orphans(cfg: &Config, root: &Path, files: &[String]) -> Vec<Finding> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_comment_line;
+
+    /// The 98-column line `rustfmt` makes of a dereference assignment.
+    const DEREF: &str = "*self.seen.lock().unwrap() = self.target.messages.iter()\
+        .cloned().collect();";
+
+    #[test]
+    fn a_dereference_is_not_a_comment() {
+        assert!(!is_comment_line(DEREF));
+    }
+
+    #[test]
+    fn a_line_comment_is_a_comment() {
+        assert!(is_comment_line(
+            "// the width of a comment is this check's business"
+        ));
+    }
+
+    #[test]
+    fn a_block_comment_continuation_is_a_comment() {
+        assert!(is_comment_line(
+            " * the width of a comment is this check's business"
+        ));
+    }
+
+    #[test]
+    fn a_block_comment_close_is_a_comment() {
+        assert!(is_comment_line("*/"));
+    }
 }
