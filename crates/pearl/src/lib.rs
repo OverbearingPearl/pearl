@@ -81,8 +81,9 @@ struct Cli {
     #[arg(long, short = 'C', default_value = ".", global = true)]
     root: PathBuf,
     /// Where the conversation is written and read. Defaults to
-    /// `pearl-log.jsonl` in the root. A file named with `--log` must already
-    /// hold a conversation: `--fresh` is how a new one is begun.
+    /// `pearl-log.jsonl` in the root. A relative name lands in `--root`, not in
+    /// the shell's directory. A file named with `--log` must already hold a
+    /// conversation: `--fresh` is how a new one is begun.
     // A log is every run in a directory: each launch opens this file, the
     // log is replayed on every request, and fold only folds at the
     // threshold. So the file has to be nameable from the default entry point
