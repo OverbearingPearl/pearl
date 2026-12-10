@@ -68,8 +68,10 @@ comment. `vendor` is exempt.
 
 ### 05-comment-width
 Comment lines stay within `comment-width` columns (default 80). A line carrying
-a URL is excused. Code lines are not this check's business — `rustfmt` owns
-those.
+a URL is excused. A line is a comment when it opens with `//`, `/*`, `*/`, or a
+`*` followed by a space, which is how a block comment continues. Code lines are
+not this check's business — `rustfmt` owns those — so a `*` packed against an
+expression (a dereference) is never read as a comment.
 
 ### 06-banned-construct
 No line matches a `[[banned]]` regex from the policy. Each match shows the
