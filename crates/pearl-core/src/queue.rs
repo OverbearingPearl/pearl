@@ -250,11 +250,7 @@ impl Queue {
     /// the badge that means "waits for the human", and nothing runs until they
     /// let it go. A topic lands like any other place -- a topic has no round of
     /// its own -- so the parts written inside it wait in turn.
-    pub fn place_held(
-        &self,
-        request: Request,
-        position: Position,
-    ) -> Result<(TaskId, Vec<Event>)> {
+    pub fn place_held(&self, request: Request, position: Position) -> Result<(TaskId, Vec<Event>)> {
         self.tree().place_held(request, position)
     }
 
@@ -501,9 +497,7 @@ impl Queue {
             return match verb {
                 Verb::Hold | Verb::Run => false,
                 Verb::Take => true,
-                Verb::Dissolve => {
-                    n.state == NodeState::Queued && !tree.parts_started(id)
-                }
+                Verb::Dissolve => n.state == NodeState::Queued && !tree.parts_started(id),
                 _ => verb.accepts_form(n.state, n.held, n.form),
             };
         }
@@ -517,10 +511,7 @@ impl Queue {
     /// to say the word the key would say.
     pub fn parts_can_run(&self, id: TaskId) -> bool {
         let tree = self.tree();
-        tree.nodes
-            .get(&id)
-            .is_some_and(|n| n.form == Form::Topic)
-            && tree.parts_can_run(id)
+        tree.nodes.get(&id).is_some_and(|n| n.form == Form::Topic) && tree.parts_can_run(id)
     }
 
     /// Whether `␠` on this place would pause its parts: at least one is queued
@@ -528,10 +519,7 @@ impl Queue {
     /// does not touch it.
     pub fn parts_can_pause(&self, id: TaskId) -> bool {
         let tree = self.tree();
-        tree.nodes
-            .get(&id)
-            .is_some_and(|n| n.form == Form::Topic)
-            && tree.parts_can_pause(id)
+        tree.nodes.get(&id).is_some_and(|n| n.form == Form::Topic) && tree.parts_can_pause(id)
     }
 
     /// Say the one word `␠` says on a place: run the parts that are stopped,
@@ -1187,7 +1175,13 @@ impl Tree {
         if self.focus == Some(id) {
             self.focus = next;
         }
-        Ok((id, events.into_iter().chain([Event::Withdrawn { id }]).collect()))
+        Ok((
+            id,
+            events
+                .into_iter()
+                .chain([Event::Withdrawn { id }])
+                .collect(),
+        ))
     }
 
     /// Take a node out of the order it sits in, leaving the node itself alone.
@@ -1702,7 +1696,12 @@ impl Tree {
         // changed" every round for twenty rounds has said it once, and a
         // report that repeats it twenty times is a wall a human scrolls past
         // to find the line that mattered.
-        if self.node(id)?.notices.iter().any(|said| said.ends_with(&text)) {
+        if self
+            .node(id)?
+            .notices
+            .iter()
+            .any(|said| said.ends_with(&text))
+        {
             return Ok(vec![]);
         }
         self.node_mut(id)?.notices.push(line);

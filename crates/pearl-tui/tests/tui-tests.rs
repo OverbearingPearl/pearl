@@ -131,7 +131,8 @@ fn given_a_queued_task_when_space_is_pressed_then_the_row_is_drawn_differently()
 /// names that level -- a part drawn at the root is inside its topic, and a
 /// header that said only "queue" would name a place nothing lands in.
 #[rstest]
-fn given_a_cursor_on_a_part_drawn_at_the_root_when_rendered_then_the_header_names_the_level_it_stands_on() {
+fn given_a_cursor_on_a_part_drawn_at_the_root_when_rendered_then_the_header_names_the_level_it_stands_on()
+ {
     let queue = Queue::new();
     let (parent, _) = queue.topic("parent").unwrap();
     let (child, _) = queue.add_child(parent, "child").unwrap();

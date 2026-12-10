@@ -144,8 +144,7 @@ async fn given_a_row_that_settled_under_one_window_when_its_row_is_read_then_no_
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_keeps_paying_windows_when_each_is_crossed_then_the_row_is_told_again()
- {
+async fn given_a_row_that_keeps_paying_windows_when_each_is_crossed_then_the_row_is_told_again() {
     let dir = TempDir::new().unwrap();
     let plan = Billed::new(vec![
         vec![("read", r#"{"path":"a.txt"}"#)],

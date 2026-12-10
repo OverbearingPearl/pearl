@@ -63,8 +63,7 @@ impl Provider for Paging {
 }
 
 /// A page that does what it must: says what it did and what is still owed.
-const PAGE: &str =
-    "```carry\nPAGE: a.txt and b.txt were read; what is left is the answer.\nstill owed: none.\n```\n";
+const PAGE: &str = "```carry\nPAGE: a.txt and b.txt were read; what is left is the answer.\nstill owed: none.\n```\n";
 
 fn said(request: &CompletionRequest) -> String {
     request
@@ -103,18 +102,18 @@ impl Provider for FoldsFirst {
     }
 }
 
-
 /// A page longer than everything it would stand in for: taking it would make
 /// the next request bigger rather than smaller.
 #[rstest]
 #[tokio::test]
-async fn given_a_page_heavier_than_the_rounds_it_would_replace_when_the_answer_is_read_then_the_reads_stay() {
+async fn given_a_page_heavier_than_the_rounds_it_would_replace_when_the_answer_is_read_then_the_reads_stay()
+ {
     let dir = TempDir::new().unwrap();
-    let body = "the row's own words, said again until the page is heavier than what it would replace. "
-        .repeat(32);
-    let page: &'static str = Box::leak(
-        format!("```carry\nPAGE: {body}\nstill owed: none.\n```\n").into_boxed_str(),
-    );
+    let body =
+        "the row's own words, said again until the page is heavier than what it would replace. "
+            .repeat(32);
+    let page: &'static str =
+        Box::leak(format!("```carry\nPAGE: {body}\nstill owed: none.\n```\n").into_boxed_str());
     let provider = Night::heavy(20, 20).page(page);
     let asked = provider.asked.clone();
     let mut a = setup_night(&dir, provider);
@@ -199,16 +198,13 @@ impl Provider for Night {
 
 fn setup_night(dir: &TempDir, provider: Night) -> Runner<Night> {
     for n in 0..provider.reads {
-        std::fs::write(
-            dir.path().join(format!("f{n:02}.txt")),
-            {
-                let mut body = format!("mark{n:02}");
-                while body.len() < provider.size {
-                    body.push_str(&format!("mark{n:02}"));
-                }
-                format!("{body}\n")
-            },
-        )
+        std::fs::write(dir.path().join(format!("f{n:02}.txt")), {
+            let mut body = format!("mark{n:02}");
+            while body.len() < provider.size {
+                body.push_str(&format!("mark{n:02}"));
+            }
+            format!("{body}\n")
+        })
         .unwrap();
     }
     let store = Store::open(dir.path().join("log.jsonl")).unwrap();
@@ -302,7 +298,8 @@ async fn given_a_night_of_reads_when_the_row_writes_a_page_then_the_request_carr
 
 #[rstest]
 #[tokio::test]
-async fn given_a_night_of_reads_when_the_report_is_read_then_it_says_what_the_page_folded_and_what_it_kept() {
+async fn given_a_night_of_reads_when_the_report_is_read_then_it_says_what_the_page_folded_and_what_it_kept()
+ {
     let dir = TempDir::new().unwrap();
     let provider = Night::new(20);
     let mut a = setup_night(&dir, provider);
@@ -377,8 +374,8 @@ async fn given_a_tail_heavier_than_a_quarter_of_the_point_when_a_page_is_written
 
 #[rstest]
 #[tokio::test]
-async fn given_a_page_that_does_not_say_what_is_still_owed_when_it_is_written_then_the_fold_is_not_taken(
-) {
+async fn given_a_page_that_does_not_say_what_is_still_owed_when_it_is_written_then_the_fold_is_not_taken()
+ {
     let dir = TempDir::new().unwrap();
     let provider = Paging::new(
         "```carry\nPAGE: a.txt and b.txt were read; what is left is the answer.\n```\n",

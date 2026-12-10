@@ -131,7 +131,7 @@ async fn given_a_mock_provider_when_complete_then_it_answers_offline() {
 #[rstest]
 #[tokio::test]
 async fn given_a_key_copied_with_a_trailing_line_break_when_the_answer_is_asked_for_then_it_arrives_whole()
-{
+ {
     let (url, handle) = serve_once(r#"{"model":"m","choices":[{"message":{"content":"ok"}}]}"#);
     let provider = OpenAiProvider::new(url, "sk-abc\n");
     let done = provider.complete(request()).await.unwrap();
@@ -142,7 +142,10 @@ async fn given_a_key_copied_with_a_trailing_line_break_when_the_answer_is_asked_
         .find(|line| line.to_lowercase().starts_with("authorization:"))
         .expect("the key never reached the wire");
     assert!(
-        authorization.to_lowercase().trim_end().ends_with("bearer sk-abc"),
+        authorization
+            .to_lowercase()
+            .trim_end()
+            .ends_with("bearer sk-abc"),
         "the line break travelled in the header: {authorization:?}"
     );
 }
@@ -150,7 +153,7 @@ async fn given_a_key_copied_with_a_trailing_line_break_when_the_answer_is_asked_
 #[rstest]
 #[tokio::test]
 async fn given_a_key_that_holds_a_line_break_inside_when_the_answer_is_asked_for_then_the_refusal_names_the_key()
-{
+ {
     let provider = OpenAiProvider::new(
         "https://llm-l5plvn5p70xoh8n5.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
         "sk-abc\ndef",
@@ -169,7 +172,7 @@ async fn given_a_key_that_holds_a_line_break_inside_when_the_answer_is_asked_for
 #[rstest]
 #[tokio::test]
 async fn given_an_address_written_without_a_scheme_when_the_answer_is_asked_for_then_the_refusal_names_the_address()
-{
+ {
     let provider = OpenAiProvider::new(
         "llm-l5plvn5p70xoh8n5.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
         "",

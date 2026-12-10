@@ -57,8 +57,8 @@ fn given_a_host_when_the_provider_is_named_then_the_house_is_named() {
 }
 
 #[rstest]
-fn given_a_machine_whose_first_label_is_a_deployment_when_the_provider_is_named_then_the_vendor_is_named(
-) {
+fn given_a_machine_whose_first_label_is_a_deployment_when_the_provider_is_named_then_the_vendor_is_named()
+ {
     // The key is filed under the house, and a shell can only set a name without
     // a hyphen: reading the deployment id would make `DASHSCOPE_API_KEY`
     // unreachable for the endpoint it belongs to.
@@ -288,7 +288,8 @@ fn given_both_forms_when_the_path_is_chosen_then_the_plaintext_one_wins() {
 }
 
 #[rstest]
-fn given_an_authinfo_file_when_its_machines_are_listed_then_the_hosts_are_named_without_their_keys() {
+fn given_an_authinfo_file_when_its_machines_are_listed_then_the_hosts_are_named_without_their_keys()
+{
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("authinfo");
     std::fs::write(&path, FILE).unwrap();

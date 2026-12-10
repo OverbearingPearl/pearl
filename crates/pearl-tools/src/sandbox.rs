@@ -329,7 +329,9 @@ pub fn denied_program(output: &str) -> Option<String> {
             .iter()
             .copied()
             .find(|said| line.ends_with(&format!(": {said}")))?;
-        let head = line[..line.len() - said.len()].trim_end().strip_suffix(':')?;
+        let head = line[..line.len() - said.len()]
+            .trim_end()
+            .strip_suffix(':')?;
         let path = head.split_whitespace().next_back()?;
         let named = std::path::Path::new(path);
         if !named.is_file() {
@@ -397,9 +399,7 @@ pub fn scratch_dirs() -> Vec<std::path::PathBuf> {
 /// path where the policy was measured in milliseconds.
 pub fn repository_dirs(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     static ASKED: std::sync::OnceLock<
-        std::sync::Mutex<
-            std::collections::HashMap<std::path::PathBuf, Vec<std::path::PathBuf>>,
-        >,
+        std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, Vec<std::path::PathBuf>>>,
     > = std::sync::OnceLock::new();
     let asked = ASKED.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     let key = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());

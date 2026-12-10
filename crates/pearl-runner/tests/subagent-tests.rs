@@ -7,8 +7,8 @@ use pearl_log::Store;
 use pearl_provider::{
     Completion, CompletionRequest, Function, Provider, ProviderError, Role, ToolCall, Usage,
 };
-use pearl_tools::sandbox::Policy;
 use pearl_runner::{Runner, ToolRegistry};
+use pearl_tools::sandbox::Policy;
 use rstest::rstest;
 use std::sync::Mutex;
 use tempfile::TempDir;
@@ -132,10 +132,8 @@ async fn given_a_child_when_it_answers_then_its_own_log_carries_what_the_round_c
     // appear in it, or the parent pays for two reports of the same work.
     let ours = a.log().read().unwrap();
     assert!(
-        !ours
-            .iter()
-            .any(|e| e.role == pearl_log::Role::Bill && e.task.as_deref()
-                == Some(spawned[0].child.to_string().as_str())),
+        !ours.iter().any(|e| e.role == pearl_log::Role::Bill
+            && e.task.as_deref() == Some(spawned[0].child.to_string().as_str())),
         "the child's bill was written into the parent's log"
     );
 }
@@ -164,8 +162,8 @@ impl Provider for Serving {
 
 #[rstest]
 #[tokio::test]
-async fn given_a_child_round_the_endpoint_served_from_cache_when_it_is_billed_then_the_row_keeps_the_saving(
-) {
+async fn given_a_child_round_the_endpoint_served_from_cache_when_it_is_billed_then_the_row_keeps_the_saving()
+ {
     let dir = TempDir::new().unwrap();
     let gauge = Gauge::new();
     let store = Store::open(dir.path().join("parent.jsonl")).unwrap();
@@ -226,8 +224,7 @@ impl Provider for Writer {
 
 #[rstest]
 #[tokio::test]
-async fn given_a_read_only_launch_when_a_child_tries_to_write_then_the_copy_stays_clean()
-{
+async fn given_a_read_only_launch_when_a_child_tries_to_write_then_the_copy_stays_clean() {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();
     let store = Store::open(dir.path().join("parent.jsonl")).unwrap();
@@ -355,7 +352,7 @@ fn after_the_clock(line: &str) -> &str {
 #[rstest]
 #[tokio::test]
 async fn given_a_child_that_reads_the_same_file_when_it_keeps_going_then_its_older_outputs_are_a_line()
-{
+ {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("work.txt"), "abcdefghij\n".repeat(60)).unwrap();
     let store = Store::open(dir.path().join("parent.jsonl")).unwrap();
@@ -366,7 +363,10 @@ async fn given_a_child_that_reads_the_same_file_when_it_keeps_going_then_its_old
     a.queue.start(parent).unwrap();
     let spawned = a.spawn(parent, &["read it"]).unwrap();
     a.run_children(&spawned, parent).await.unwrap();
-    assert_eq!(a.queue.get(spawned[0].child).unwrap().state, NodeState::Done);
+    assert_eq!(
+        a.queue.get(spawned[0].child).unwrap().state,
+        NodeState::Done
+    );
 
     let asked = a.provider().asked.lock().unwrap();
     let last_child = asked

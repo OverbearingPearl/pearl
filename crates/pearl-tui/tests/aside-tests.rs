@@ -160,6 +160,12 @@ fn given_an_aside_answered_with_a_block_of_moves_when_the_line_is_read_then_only
         .unwrap();
     let line = surface.aside_line().unwrap();
     assert!(line.contains("because it moved"));
-    assert!(!line.contains("```"), "the block was shown as a fence: {line}");
-    assert!(!line.contains("read the borrow"), "unpressable moves were shown: {line}");
+    assert!(
+        !line.contains("```"),
+        "the block was shown as a fence: {line}"
+    );
+    assert!(
+        !line.contains("read the borrow"),
+        "unpressable moves were shown: {line}"
+    );
 }

@@ -71,10 +71,7 @@ fn given_two_anchors_when_edited_in_one_call_then_both_change() {
     let mut ws = Workspace::new(dir.path());
     ws.edit_many(
         "a.txt",
-        &[
-            ("fee".into(), "FEA".into()),
-            ("fum".into(), "FUM".into()),
-        ],
+        &[("fee".into(), "FEA".into()), ("fum".into(), "FUM".into())],
     )
     .unwrap();
     assert_eq!(ws.read("a.txt").unwrap(), "FEA fie foe FUM");
@@ -90,10 +87,7 @@ fn given_a_batch_whose_second_anchor_is_missing_when_edited_then_the_file_is_unt
     assert!(matches!(
         ws.edit_many(
             "a.txt",
-            &[
-                ("fee".into(), "FEA".into()),
-                ("nope".into(), "X".into()),
-            ],
+            &[("fee".into(), "FEA".into()), ("nope".into(), "X".into()),],
         ),
         Err(ToolError::AnchorNotFound)
     ));
@@ -114,10 +108,7 @@ fn given_a_batch_whose_second_anchor_appears_only_after_the_first_edit_then_it_s
     let mut ws = Workspace::new(dir.path());
     ws.edit_many(
         "a.txt",
-        &[
-            ("one".into(), "three".into()),
-            ("three".into(), "3".into()),
-        ],
+        &[("one".into(), "three".into()), ("three".into(), "3".into())],
     )
     .unwrap();
     assert_eq!(ws.read("a.txt").unwrap(), "3 two");
@@ -130,10 +121,7 @@ fn given_a_batch_when_reverted_then_the_whole_batch_returns() {
     let mut ws = Workspace::new(dir.path());
     ws.edit_many(
         "a.txt",
-        &[
-            ("fee".into(), "FEA".into()),
-            ("fum".into(), "FUM".into()),
-        ],
+        &[("fee".into(), "FEA".into()), ("fum".into(), "FUM".into())],
     )
     .unwrap();
     ws.revert("a.txt").unwrap();

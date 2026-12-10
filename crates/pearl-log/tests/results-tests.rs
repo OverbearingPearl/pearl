@@ -36,10 +36,7 @@ fn rule(at: u32) -> Fold {
 fn fold(entries: &mut [Entry], at: u32) -> usize {
     fold_results(
         entries,
-        |e| {
-            (e.role == Role::Tool && e.call.is_some())
-                .then(|| (Some(e.seq), e.content.as_str()))
-        },
+        |e| (e.role == Role::Tool && e.call.is_some()).then(|| (Some(e.seq), e.content.as_str())),
         |e| &mut e.content,
         &rule(at),
     )
@@ -149,10 +146,7 @@ fn given_twelve_outputs_too_big_for_the_tail_when_the_request_is_built_then_the_
     let at = 48_000;
     let folded = fold_results(
         &mut entries,
-        |e| {
-            (e.role == Role::Tool && e.call.is_some())
-                .then(|| (Some(e.seq), e.content.as_str()))
-        },
+        |e| (e.role == Role::Tool && e.call.is_some()).then(|| (Some(e.seq), e.content.as_str())),
         |e| &mut e.content,
         &rule(at),
     );
@@ -181,10 +175,7 @@ fn given_one_output_of_its_own_when_the_request_is_built_then_it_is_carried_thou
     let mut entries = night(1, 200_000);
     let folded = fold_results(
         &mut entries,
-        |e| {
-            (e.role == Role::Tool && e.call.is_some())
-                .then(|| (Some(e.seq), e.content.as_str()))
-        },
+        |e| (e.role == Role::Tool && e.call.is_some()).then(|| (Some(e.seq), e.content.as_str())),
         |e| &mut e.content,
         &Fold::new(12, 16, 4_000),
     );
@@ -201,10 +192,7 @@ fn given_no_address_when_an_output_is_folded_then_the_line_says_what_was_there_a
     let mut entries = night(40, 2_000);
     let folded = fold_results(
         &mut entries,
-        |e| {
-            (e.role == Role::Tool && e.call.is_some())
-                .then(|| (None, e.content.as_str()))
-        },
+        |e| (e.role == Role::Tool && e.call.is_some()).then(|| (None, e.content.as_str())),
         |e| &mut e.content,
         &rule(48_000),
     );

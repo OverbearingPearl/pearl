@@ -24,12 +24,14 @@ fn typed(app: &mut App, text: &str) {
 fn given_an_ignored_file_when_the_human_includes_it_then_search_finds_it_and_the_header_says_so() {
     let dir = TempDir::new().unwrap();
     let root = dir.path();
-    assert!(Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(root)
-        .status()
-        .unwrap()
-        .success());
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success()
+    );
     std::fs::write(root.join(".gitignore"), "secret.txt\n").unwrap();
     std::fs::write(root.join("secret.txt"), "needle in the ignored file\n").unwrap();
     std::fs::write(root.join("public.txt"), "needle in the kept file\n").unwrap();
@@ -39,7 +41,11 @@ fn given_an_ignored_file_when_the_human_includes_it_then_search_finds_it_and_the
 
     // The git-ignored file is not part of discovery until a person says so.
     let before = search::lines_with_scope(root, None, "needle", false, None, &scope).unwrap();
-    assert_eq!(before.hits.len(), 1, "the ignored file was found: {before:?}");
+    assert_eq!(
+        before.hits.len(),
+        1,
+        "the ignored file was found: {before:?}"
+    );
     assert!(
         before.hits[0].contains("public.txt"),
         "the wrong file was found: {:?}",
@@ -63,7 +69,11 @@ fn given_an_ignored_file_when_the_human_includes_it_then_search_finds_it_and_the
     );
 
     let after = search::lines_with_scope(root, None, "needle", false, None, &scope).unwrap();
-    assert_eq!(after.hits.len(), 2, "the included file stayed hidden: {after:?}");
+    assert_eq!(
+        after.hits.len(),
+        2,
+        "the included file stayed hidden: {after:?}"
+    );
     assert!(
         after.hits.iter().any(|h| h.contains("secret.txt")),
         "the included file was not searched: {:?}",

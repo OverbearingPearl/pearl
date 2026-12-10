@@ -8,7 +8,8 @@
 use pearl_core::Plan;
 
 #[test]
-fn given_a_plan_that_counts_before_it_names_when_it_is_read_then_the_price_is_the_one_that_was_said() {
+fn given_a_plan_that_counts_before_it_names_when_it_is_read_then_the_price_is_the_one_that_was_said()
+ {
     let said = "I'll search the tree for the workflow and answer in a file and a line.\n\n\
                 ```plan\n2 rounds\n12k tokens\n2 minutes\n```\n";
 
@@ -16,7 +17,8 @@ fn given_a_plan_that_counts_before_it_names_when_it_is_read_then_the_price_is_th
 }
 
 #[test]
-fn given_a_plan_that_names_before_it_counts_when_it_is_read_then_the_price_is_the_one_that_was_said() {
+fn given_a_plan_that_names_before_it_counts_when_it_is_read_then_the_price_is_the_one_that_was_said()
+ {
     let said = "Three edits, then the suite.\n\n```plan\nrounds: 3\ntokens: 60k\nminutes: 9\n```\n";
 
     assert_eq!(Plan::parse(said), Some(Plan::new(3, 60_000, 9)));
@@ -42,8 +44,8 @@ fn given_a_plan_outside_its_fence_when_the_answer_is_read_then_it_is_prose_and_n
 /// repository's own log, and the row settled unpriced: `promised nothing` on
 /// the line it left behind, one round later.
 #[test]
-fn given_a_plan_whose_three_counts_share_one_line_when_it_is_read_then_the_price_is_the_one_that_was_said(
-) {
+fn given_a_plan_whose_three_counts_share_one_line_when_it_is_read_then_the_price_is_the_one_that_was_said()
+ {
     let said = "我先查一下仓库里 pre-commit / checks hook 的实际行为。\n\n\
                 ```plan\nrounds: 3, tokens: 25k, minutes: 3\n```\n";
 

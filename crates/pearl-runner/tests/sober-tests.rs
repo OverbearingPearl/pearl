@@ -106,10 +106,7 @@ async fn given_a_row_that_writes_a_file_when_the_next_round_is_asked_then_the_to
     let provider = Looping {
         asked: Arc::new(Mutex::new(Vec::new())),
         round: AtomicUsize::new(0),
-        calls: vec![(
-            "write",
-            r#"{"path":"b.txt","content":"bravo\n"}"#,
-        )],
+        calls: vec![("write", r#"{"path":"b.txt","content":"bravo\n"}"#)],
         rounds: 3,
     };
     let asked = provider.asked.clone();

@@ -104,10 +104,7 @@ async fn given_a_row_whose_cache_held_when_one_round_is_billed_mostly_fresh_then
     assert_eq!(a.queue.get(id).unwrap().state, NodeState::Done);
 
     let said = cache_notices(&a, id);
-    assert!(
-        said.len() == 1,
-        "one collapse is one notice, got {said:?}"
-    );
+    assert!(said.len() == 1, "one collapse is one notice, got {said:?}");
     assert!(
         said[0].contains("cache: 10% of 5.0k was served from cache -- the rest was full price"),
         "the notice does not say the share that fell or what it cost: {:?}",
@@ -122,8 +119,7 @@ async fn given_a_row_whose_cache_held_when_one_round_is_billed_mostly_fresh_then
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_whose_cache_held_to_the_end_when_it_settles_then_no_cache_notice_stands()
- {
+async fn given_a_row_whose_cache_held_to_the_end_when_it_settles_then_no_cache_notice_stands() {
     let dir = TempDir::new().unwrap();
     let plan = Trend::new(vec![(600, 600), (600, 600), (5_000, 4_800)]);
     let mut a = setup(&dir, plan);
@@ -140,8 +136,7 @@ async fn given_a_row_whose_cache_held_to_the_end_when_it_settles_then_no_cache_n
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_never_had_cache_when_a_fresh_billed_round_arrives_then_nothing_is_said()
- {
+async fn given_a_row_that_never_had_cache_when_a_fresh_billed_round_arrives_then_nothing_is_said() {
     let dir = TempDir::new().unwrap();
     let plan = Trend::new(vec![(600, 0), (600, 0), (5_000, 0)]);
     let mut a = setup(&dir, plan);

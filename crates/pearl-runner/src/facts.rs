@@ -161,7 +161,9 @@ const NAMED: &[&str] = &[
 /// fullwidth pipes, or a `<|` and the `|>` that closes it.
 fn in_pipe_fences(line: &str) -> bool {
     line.matches("｜｜").count() >= 2
-        || line.find("<|").is_some_and(|at| line[at + 2..].contains("|>"))
+        || line
+            .find("<|")
+            .is_some_and(|at| line[at + 2..].contains("|>"))
 }
 
 /// What a round is told when its words carried a call the wire did not.
@@ -173,7 +175,7 @@ pub fn call_in_words() -> String {
     String::from(
         "[a tool call written in words does not run: this round's content carried call markup \
          and the wire carried no call, so nothing happened and nothing changed. Ask for what you \
-         need with a tool call, or answer in words]"
+         need with a tool call, or answer in words]",
     )
 }
 

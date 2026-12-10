@@ -288,7 +288,8 @@ fn given_a_new_conversation_when_the_ground_is_written_then_the_model_is_told_it
 }
 
 #[rstest]
-fn given_a_new_conversation_when_the_ground_is_written_then_the_shell_is_named_the_wrong_tool_for_reading_and_writing() {
+fn given_a_new_conversation_when_the_ground_is_written_then_the_shell_is_named_the_wrong_tool_for_reading_and_writing()
+ {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("ground.jsonl");
     let store = pearl::log(&path, false).unwrap();

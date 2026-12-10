@@ -8,7 +8,9 @@
 
 use pearl_core::{Queue, Settings};
 use pearl_log::Store;
-use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall, Usage};
+use pearl_provider::{
+    Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall, Usage,
+};
 use pearl_runner::{Policy, Runner};
 use rstest::rstest;
 use serde_json::json;
@@ -48,7 +50,11 @@ impl Provider for Heavy {
         // program on Windows and the sandbox cannot start it, so thirteen
         // six-kilobyte outputs would arrive as thirteen short errors and
         // nothing would ever fold.
-        let verb = if cfg!(windows) { "type" } else { "head -c 6000" };
+        let verb = if cfg!(windows) {
+            "type"
+        } else {
+            "head -c 6000"
+        };
         let billed: u32 = request
             .messages
             .iter()
@@ -113,7 +119,10 @@ async fn given_a_row_whose_outputs_outgrew_the_work_in_hand_when_the_report_is_r
     // request that carries twelve outputs and one that carries six cost very
     // different money, and the ledger is where the difference is counted.
     let cost = queue.get(id).map(|n| n.cost).unwrap_or_default();
-    assert!(cost.folded > 0, "the row never folded, so the story proves nothing");
+    assert!(
+        cost.folded > 0,
+        "the row never folded, so the story proves nothing"
+    );
     assert!(
         report.contains("folded"),
         "the report does not say the row folded:\n{report}"
@@ -202,7 +211,10 @@ async fn given_a_request_the_window_would_not_take_when_the_report_is_read_then_
     // nothing.
     let cost = queue.get(id).map(|n| n.cost).unwrap_or_default();
     assert_eq!(cost.window_full, 1, "the refusal was not counted");
-    assert!(cost.folded > 0, "the retry did not fold, so nothing was measured");
+    assert!(
+        cost.folded > 0,
+        "the retry did not fold, so nothing was measured"
+    );
     assert!(
         report.contains("window was full"),
         "the report does not say the window refused it:\n{report}"

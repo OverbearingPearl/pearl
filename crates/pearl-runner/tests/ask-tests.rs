@@ -235,7 +235,10 @@ async fn given_a_task_that_waits_when_the_human_rewrites_it_then_the_new_objecti
         .iter()
         .position(|m| m.contains("New objective: collect the parts from the other crate"));
     let answer = seen.iter().position(|m| m.contains("the tools one"));
-    assert!(objective.is_some(), "the new objective never reached the model");
+    assert!(
+        objective.is_some(),
+        "the new objective never reached the model"
+    );
     assert!(answer.is_some(), "the answer never reached the model");
     assert!(
         objective < answer,
@@ -266,7 +269,8 @@ struct Listed {
 }
 
 /// The list the human answers by number.
-const GLYPHS: &str = "which glyph reads as a cursor?\\n\\n1 \u{203a}  2 \u{276f}  3 \u{21a0}  4 \u{21a6}";
+const GLYPHS: &str =
+    "which glyph reads as a cursor?\\n\\n1 \u{203a}  2 \u{276f}  3 \u{21a0}  4 \u{21a6}";
 
 impl Provider for Listed {
     async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
@@ -313,7 +317,7 @@ impl Provider for Listed {
 #[rstest]
 #[tokio::test]
 async fn given_a_row_that_answered_a_question_when_its_history_folds_then_the_request_still_names_the_list()
-{
+ {
     let dir = TempDir::new().unwrap();
     // A history already over the window, so the round that asked is inside what
     // a fold covers and the answer is nearly all that is left of it.
@@ -359,7 +363,11 @@ async fn given_a_row_that_answered_a_question_when_its_history_folds_then_the_re
     let asked = runner.provider().asked.lock().unwrap();
     let last = asked
         .iter()
-        .filter(|r| !r.messages.iter().any(|m| m.content.contains("You are folding")))
+        .filter(|r| {
+            !r.messages
+                .iter()
+                .any(|m| m.content.contains("You are folding"))
+        })
         .next_back()
         .expect("the run made no request of the task");
     let said = last

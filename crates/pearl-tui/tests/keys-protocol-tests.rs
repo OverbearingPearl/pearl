@@ -69,7 +69,7 @@ fn given_the_flags_were_pushed_when_the_screen_is_restored_then_the_flags_are_po
 
 #[test]
 fn given_the_flags_were_pushed_when_the_screen_is_restored_then_the_pop_comes_after_leaving_the_screen()
-{
+ {
     let sent = written(|out| restore(out, true));
 
     // The Windows console sends no pop, so there is no order to assert there.
@@ -119,7 +119,8 @@ impl std::io::Write for Tape {
 
 impl Tape {
     fn sent(&self) -> String {
-        String::from_utf8(self.0.borrow().clone()).expect("the terminal was sent bytes that are not text")
+        String::from_utf8(self.0.borrow().clone())
+            .expect("the terminal was sent bytes that are not text")
     }
 }
 

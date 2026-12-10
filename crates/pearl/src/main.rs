@@ -176,10 +176,10 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
     app = app
         .with_suggested_endpoints(suggested_endpoints())
         .with_key_probe(|endpoint| {
-        Houses::new(endpoint.to_string(), String::new)
-            .credential()
-            .is_some()
-    });
+            Houses::new(endpoint.to_string(), String::new)
+                .credential()
+                .is_some()
+        });
     // Coming back to a directory carries on with it; only `--fresh` begins
     // again. A directory with nothing in it is a beginning either way.
     let (store, resumed) = match pearl::log(&path, resumed) {
@@ -351,7 +351,13 @@ fn credential() -> Option<pearl_provider::auth::Credential> {
     pearl_provider::auth::resolve(&host, from_env, &path)
 }
 
-async fn run(task: String, model: String, log: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
+async fn run(
+    task: String,
+    model: String,
+    log: PathBuf,
+    root: PathBuf,
+    resumed: bool,
+) -> Result<()> {
     let house = pearl_provider::auth::provider_name(&pearl_provider::auth::host_of(&base_url()));
     let settings = pearl::knobs(&model, &house);
     let provider = houses(&settings);

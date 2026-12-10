@@ -8,8 +8,8 @@ use pearl_log::Store;
 use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
 use pearl_runner::{Policy, Runner};
 use rstest::rstest;
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
 /// A provider that reads a plan of tool calls, one round at a time, and
@@ -175,7 +175,7 @@ async fn given_three_rounds_in_a_row_that_each_ran_one_command_when_the_next_is_
 #[rstest]
 #[tokio::test]
 async fn given_a_round_that_asked_for_two_reads_when_they_are_answered_then_both_are_there_in_order()
-{
+ {
     let dir = TempDir::new().unwrap();
     let plan = Plan::new(vec![vec![
         ("read", r#"{"path":"a.txt"}"#),
@@ -190,8 +190,14 @@ async fn given_a_round_that_asked_for_two_reads_when_they_are_answered_then_both
     let asked = asked.lock().unwrap();
     let got = answers(&asked[1]);
     assert_eq!(got.len(), 2, "one of the two readings is missing: {got:?}");
-    assert!(got[0].contains("alpha"), "the first answer is not a's: {got:?}");
-    assert!(got[1].contains("bravo"), "the second answer is not b's: {got:?}");
+    assert!(
+        got[0].contains("alpha"),
+        "the first answer is not a's: {got:?}"
+    );
+    assert!(
+        got[1].contains("bravo"),
+        "the second answer is not b's: {got:?}"
+    );
     assert!(
         !got[1].contains("the loop:"),
         "a round that asked for two calls was told it asked for one: {got:?}"
@@ -233,7 +239,7 @@ fn after_the_clock(line: &str) -> &str {
 #[rstest]
 #[tokio::test]
 async fn given_a_row_that_reads_past_the_kept_results_when_the_older_fold_then_the_notice_names_the_row_s_round()
-{
+ {
     // Thirty files, each read once: past the kept dozen the older outputs
     // fold, and the notice must say the round the row is on -- its lifetime
     // count, not a stretch's -- because a resumed row re-derives the folds it
@@ -241,8 +247,15 @@ async fn given_a_row_that_reads_past_the_kept_results_when_the_older_fold_then_t
     let dir = TempDir::new().unwrap();
     let mut plan = Vec::new();
     for i in 0..30 {
-        std::fs::write(dir.path().join(format!("f{i}.txt")), "x".repeat(60).repeat(5)).unwrap();
-        plan.push(vec![("read", format!(r#"{{"path":"f{i}.txt"}}"#).leak() as &str)]);
+        std::fs::write(
+            dir.path().join(format!("f{i}.txt")),
+            "x".repeat(60).repeat(5),
+        )
+        .unwrap();
+        plan.push(vec![(
+            "read",
+            format!(r#"{{"path":"f{i}.txt"}}"#).leak() as &str,
+        )]);
     }
     let plan = Plan::new(plan);
     let mut a = setup(&dir, plan);
@@ -274,7 +287,11 @@ async fn given_a_row_the_human_gave_another_stretch_when_the_older_outputs_refol
     let dir = TempDir::new().unwrap();
     let mut rounds = Vec::new();
     for i in 0..40 {
-        std::fs::write(dir.path().join(format!("f{i}.txt")), "x".repeat(60).repeat(5)).unwrap();
+        std::fs::write(
+            dir.path().join(format!("f{i}.txt")),
+            "x".repeat(60).repeat(5),
+        )
+        .unwrap();
         rounds.push(vec![
             // Slow enough that a human's keypress can land between rounds.
             ("bash", r#"{"command":"sleep 0.05"}"#),
@@ -327,7 +344,7 @@ async fn given_a_row_the_human_gave_another_stretch_when_the_older_outputs_refol
 #[rstest]
 #[tokio::test]
 async fn given_a_look_that_touches_a_file_already_read_when_the_answer_is_read_then_the_repeat_is_named()
-{
+ {
     let dir = TempDir::new().unwrap();
     let plan = Plan::new(vec![
         vec![("bash", r#"{"command":"cat a.txt"}"#)],
@@ -374,7 +391,7 @@ async fn given_a_file_written_between_looks_when_the_look_comes_again_then_the_r
 #[rstest]
 #[tokio::test]
 async fn given_a_row_that_only_looked_for_five_rounds_when_the_next_round_is_asked_then_it_is_told_how_it_reads()
-{
+ {
     let dir = TempDir::new().unwrap();
     // Six reads of the same file: nothing written, nothing changed. The loop
     // used to spend a wall here and hand the row to the human; the round says
@@ -408,7 +425,8 @@ async fn given_a_row_that_only_looked_for_five_rounds_when_the_next_round_is_ask
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_read_without_writing_when_it_settles_then_the_row_says_the_tree_is_as_it_was() {
+async fn given_a_row_that_read_without_writing_when_it_settles_then_the_row_says_the_tree_is_as_it_was()
+ {
     let dir = TempDir::new().unwrap();
     let plan = Plan::new(vec![
         vec![("read", r#"{"path":"a.txt"}"#)],
@@ -451,7 +469,8 @@ async fn given_a_row_that_wrote_a_file_when_it_settles_then_the_row_counts_that_
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_read_and_then_answered_when_the_tree_is_untouched_then_the_request_says_so() {
+async fn given_a_row_that_read_and_then_answered_when_the_tree_is_untouched_then_the_request_says_so()
+ {
     // The claim a loop cannot read: the row says the work is done, and the
     // tree is exactly as it found it. The loop does not argue -- it says the
     // fact in the round the model is deciding in, and the row is not held, so
@@ -484,10 +503,7 @@ async fn given_a_row_that_wrote_and_then_read_when_the_next_round_is_asked_then_
  {
     let dir = TempDir::new().unwrap();
     let plan = Plan::new(vec![
-        vec![(
-            "write",
-            r#"{"path":"a.txt","content":"alpha\nbeta\n"}"#,
-        )],
+        vec![("write", r#"{"path":"a.txt","content":"alpha\nbeta\n"}"#)],
         vec![("read", r#"{"path":"a.txt"}"#)],
     ]);
     let asked = plan.asked.clone();

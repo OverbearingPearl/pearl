@@ -275,15 +275,14 @@ const GIT: &str = "git -c user.email=a@b -c user.name=a -c protocol.file.allow=a
 #[rstest]
 #[cfg(not(windows))]
 #[tokio::test]
-async fn given_an_op_that_committed_when_it_is_taken_back_then_the_sentence_says_the_commit_stands() {
+async fn given_an_op_that_committed_when_it_is_taken_back_then_the_sentence_says_the_commit_stands()
+{
     let dir = TempDir::new().unwrap();
     // A tree with a history already in it, made outside the op: the op's
     // snapshot therefore has a HEAD of its own, which is the thing a commit
     // moves and no file image follows.
     fs::write(dir.path().join("a.txt"), "one").unwrap();
-    let setup = format!(
-        "{GIT} init -q -b main . && {GIT} add a.txt && {GIT} commit -qm first",
-    );
+    let setup = format!("{GIT} init -q -b main . && {GIT} add a.txt && {GIT} commit -qm first",);
     assert!(
         std::process::Command::new("sh")
             .arg("-c")
@@ -309,7 +308,11 @@ async fn given_an_op_that_committed_when_it_is_taken_back_then_the_sentence_says
 
     let undone = tools.take_back().unwrap();
     assert!(undone.paths >= 1, "the file came back: {undone:?}");
-    assert_eq!(undone.commits, Some(1), "the commit was counted: {undone:?}");
+    assert_eq!(
+        undone.commits,
+        Some(1),
+        "the commit was counted: {undone:?}"
+    );
     // The file is back to what it was before the op, and the commit the op
     // made is still in the history: the sentence is the only thing that says
     // so, which is why it has to.

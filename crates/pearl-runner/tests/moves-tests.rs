@@ -7,13 +7,12 @@
 //! recommended is asking to be believed rather than read, and the choice in
 //! front of the human is not which move is best but what the row should be.
 
-use pearl_runner::ground;
 use pearl_runner::Policy;
+use pearl_runner::ground;
 use rstest::rstest;
 
 #[rstest]
-fn given_a_row_a_human_will_read_when_its_words_are_written_then_the_answer_ends_in_three_kinds()
-{
+fn given_a_row_a_human_will_read_when_its_words_are_written_then_the_answer_ends_in_three_kinds() {
     let words = ground::words(std::path::Path::new("/tmp/tree"), Policy::WorkspaceWrite);
     for kind in [
         "the move that finishes what this row promised",

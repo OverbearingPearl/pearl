@@ -63,7 +63,11 @@ async fn given_a_task_the_model_answered_when_the_command_ends_then_its_words_ar
     );
     // The bill is in the log and stays there; the point is which of the two a
     // person reading the terminal is handed.
-    let newest = store.newest().unwrap().map(|e| e.content).unwrap_or_default();
+    let newest = store
+        .newest()
+        .unwrap()
+        .map(|e| e.content)
+        .unwrap_or_default();
     assert!(
         newest.starts_with('{'),
         "the story's premise is gone: the log no longer ends with a bill ({newest})"

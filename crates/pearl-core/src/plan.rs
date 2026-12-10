@@ -87,7 +87,9 @@ impl Plan {
                 let Some(word_kind) = kind else {
                     match count(word) {
                         Some(number) => match wanting.take() {
-                            Some(kind) => said(kind, number, &mut rounds, &mut tokens, &mut minutes),
+                            Some(kind) => {
+                                said(kind, number, &mut rounds, &mut tokens, &mut minutes)
+                            }
                             None => last = Some(number),
                         },
                         None => {}
@@ -118,7 +120,13 @@ impl Plan {
 }
 
 /// File one number under the thing it counts.
-fn said(kind: &str, number: u32, rounds: &mut Option<u32>, tokens: &mut Option<u32>, minutes: &mut Option<u32>) {
+fn said(
+    kind: &str,
+    number: u32,
+    rounds: &mut Option<u32>,
+    tokens: &mut Option<u32>,
+    minutes: &mut Option<u32>,
+) {
     match kind {
         "round" => *rounds = Some(number),
         "token" => *tokens = Some(number),

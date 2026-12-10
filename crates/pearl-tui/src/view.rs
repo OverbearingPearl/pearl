@@ -162,7 +162,13 @@ const NAMED_PATHS: usize = 5;
 /// The key is written where the eye looks for a beginning, and the sentence
 /// wraps under itself rather than under the key: a move is read as one thing to
 /// do, and a second line that starts at the margin reads as a second move.
-fn move_rows(number: usize, said: &str, width: usize, dim: Style, keys: Keys) -> Vec<Line<'static>> {
+fn move_rows(
+    number: usize,
+    said: &str,
+    width: usize,
+    dim: Style,
+    keys: Keys,
+) -> Vec<Line<'static>> {
     let lead = format!("{}{number}  ", key_name(keys));
     let hang = crate::fit::width_of(&lead);
     let room = width.saturating_sub(hang).max(1);
@@ -341,7 +347,10 @@ pub fn report_lines(app: &App, width: usize) -> std::sync::Arc<Vec<Line<'static>
         // The moves are drawn on their keys, and the keys are spelled the way
         // the human's editor spells meta: a style changed mid-run changes the
         // rows, or the pane would keep `Alt-1` under an emacs hand.
-        digest = fold(digest, crate::view::key_name(app.settings.keys()).as_bytes());
+        digest = fold(
+            digest,
+            crate::view::key_name(app.settings.keys()).as_bytes(),
+        );
         if let Some(n) = node {
             digest = fold(digest, n.title.as_bytes());
             digest = fold(digest, badge_of(n).as_bytes());
@@ -381,9 +390,10 @@ pub fn report_lines(app: &App, width: usize) -> std::sync::Arc<Vec<Line<'static>
         }
         let laid = app.report.borrow();
         if let Some(laid) = laid.as_ref()
-            && laid.digest == digest {
-                return std::sync::Arc::clone(&laid.lines);
-            }
+            && laid.digest == digest
+        {
+            return std::sync::Arc::clone(&laid.lines);
+        }
         let (lines, answer) = lay_out(app, node, width);
         let lines = std::sync::Arc::new(lines);
         drop(laid);
@@ -462,16 +472,17 @@ fn lay_out(
     // history folded to fit the window. Neither is the model's words, and an
     // answer shaped by them is not the whole record without them.
     if let Some(n) = node
-        && !n.notices.is_empty() {
-            lines.push(Line::styled(String::from("noted"), dim));
-            for notice in &n.notices {
-                // The bullet hangs two cells in, the way the round bills do, so
-                // the eye that scans the left edge finds the topic once.
-                let said = format!("· {notice}");
-                lines.extend(wrap(&said, width).into_iter().map(|l| Line::styled(l, dim)));
-            }
-            lines.push(Line::default());
+        && !n.notices.is_empty()
+    {
+        lines.push(Line::styled(String::from("noted"), dim));
+        for notice in &n.notices {
+            // The bullet hangs two cells in, the way the round bills do, so
+            // the eye that scans the left edge finds the topic once.
+            let said = format!("· {notice}");
+            lines.extend(wrap(&said, width).into_iter().map(|l| Line::styled(l, dim)));
         }
+        lines.push(Line::default());
+    }
     // What the row did to the tree, said before its answer: an answer is
     // words, and the fact a human checks first is whether anything is
     // different now. A row that ended with the tree as it found it says so,
@@ -485,12 +496,7 @@ fn lay_out(
             1 => String::from("one path changed"),
             n => format!("{n} paths changed"),
         };
-        let mut names: Vec<String> = n
-            .changed_paths
-            .iter()
-            .take(NAMED_PATHS)
-            .cloned()
-            .collect();
+        let mut names: Vec<String> = n.changed_paths.iter().take(NAMED_PATHS).cloned().collect();
         let rest = n.changed_paths.len().saturating_sub(names.len());
         if rest > 0 {
             names.push(format!("and {rest} more"));
@@ -542,11 +548,7 @@ fn lay_out(
         && let Some(question) = n.question.as_deref()
     {
         lines.push(Line::styled(String::from("question"), dim));
-        lines.extend(
-            wrap(question, width)
-                .into_iter()
-                .map(|l| Line::from(l)),
-        );
+        lines.extend(wrap(question, width).into_iter().map(|l| Line::from(l)));
         lines.push(Line::default());
     }
     if let (Some(t), true) = (&thought, app.show_thinking) {
@@ -607,10 +609,12 @@ pub fn report_offset(app: &App, height: usize, len: usize) -> usize {
     // long answer opens in the middle of it. Following the task while it runs
     // still means the bottom, because there is no answer yet and the newest
     // line is the news.
-    if app.report_held() == 0 && !app.report_moved
-        && let Some(answer) = report_answer(app) {
-            return answer.min(room);
-        }
+    if app.report_held() == 0
+        && !app.report_moved
+        && let Some(answer) = report_answer(app)
+    {
+        return answer.min(room);
+    }
     len.saturating_sub(app.report_held().min(room))
         .saturating_sub(height)
 }

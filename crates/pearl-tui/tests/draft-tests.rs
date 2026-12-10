@@ -692,14 +692,19 @@ fn given_a_draft_when_tab_is_pressed_after_a_prefix_then_the_screen_offers_the_p
 /// further press types over the candidate, and the list that was read from
 /// what is no longer there must not answer for it.
 #[rstest]
-fn given_a_completion_that_is_open_when_a_letter_arrives_then_the_list_closes_and_the_word_is_kept() {
+fn given_a_completion_that_is_open_when_a_letter_arrives_then_the_list_closes_and_the_word_is_kept()
+{
     let dir = room_with(&["crates/main.rs", "crates/map.rs"]);
     let mut app = App::new(Queue::new());
     app.workspace = dir.clone();
     app.handle_key(key(KeyCode::Char('a')));
     app.paste("crates/ma");
     app.handle_key(key(KeyCode::Tab));
-    assert_eq!(text(&app), "crates/main.rs", "the first press offered nothing");
+    assert_eq!(
+        text(&app),
+        "crates/main.rs",
+        "the first press offered nothing"
+    );
 
     app.handle_key(key(KeyCode::Char('x')));
     app.handle_key(key(KeyCode::Tab));

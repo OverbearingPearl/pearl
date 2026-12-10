@@ -36,7 +36,11 @@ impl Provider for Full {
         // Read the file in the shell this platform runs. `head` is an MSYS
         // program on Windows and the sandbox cannot start it, so the story
         // would ask for five small errors and never reach the window.
-        let verb = if cfg!(windows) { "type" } else { "head -c 9000" };
+        let verb = if cfg!(windows) {
+            "type"
+        } else {
+            "head -c 9000"
+        };
         let size = Self::weigh(&request);
         self.asked.lock().unwrap().push(size);
         if size > 30_000 {
@@ -50,7 +54,10 @@ impl Provider for Full {
         }
         let round = self.rounds.fetch_add(1, Ordering::SeqCst);
         if round >= 5 {
-            return Ok(Completion::text("work.txt is the same line a thousand times.", "mock"));
+            return Ok(Completion::text(
+                "work.txt is the same line a thousand times.",
+                "mock",
+            ));
         }
         Ok(Completion {
             content: String::new(),
@@ -70,7 +77,8 @@ impl Provider for Full {
 }
 
 #[tokio::test]
-async fn given_a_request_the_window_will_not_take_when_the_row_tries_again_then_the_lines_carry_it_and_no_round_is_left_out() {
+async fn given_a_request_the_window_will_not_take_when_the_row_tries_again_then_the_lines_carry_it_and_no_round_is_left_out()
+ {
     let dir = TempDir::new().unwrap();
     let work = "x".repeat(9_000);
     std::fs::write(dir.path().join("work.txt"), work).unwrap();
@@ -119,7 +127,9 @@ async fn given_a_request_the_window_will_not_take_when_the_row_tries_again_then_
         .iter()
         .position(|size| *size > 30_000)
         .expect("the story's premise is gone: nothing was refused");
-    let after = *asked.get(refused + 1).expect("the retry never reached the endpoint");
+    let after = *asked
+        .get(refused + 1)
+        .expect("the retry never reached the endpoint");
     assert!(
         after <= 30_000,
         "the retry was refused too: {after} characters ({asked:?})"

@@ -188,11 +188,13 @@ fn given_the_doors_offered_to_a_model_when_the_writing_one_is_read_then_the_name
 async fn given_a_confined_command_when_it_starts_a_program_the_machine_will_not_hand_over_then_the_notice_names_it()
  {
     let dir = TempDir::new().unwrap();
-    let mut tools =
-        ToolRegistry::new(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+    let mut tools = ToolRegistry::new(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
 
     let out = tools
-        .call("bash", serde_json::json!({ "command": "/bin/ps -p 1 -o pid=" }))
+        .call(
+            "bash",
+            serde_json::json!({ "command": "/bin/ps -p 1 -o pid=" }),
+        )
         .await;
 
     assert!(

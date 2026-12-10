@@ -133,7 +133,10 @@ async fn given_a_task_whose_queue_changes_as_it_runs_when_a_request_is_read_then
     // say: a lone task's digest is empty, and an empty one is not sent.
     let (earlier, _) = runner.queue.append("earlier: the other row's work");
     runner.queue.start(earlier).unwrap();
-    runner.queue.complete(earlier, "the other row is done").unwrap();
+    runner
+        .queue
+        .complete(earlier, "the other row is done")
+        .unwrap();
     runner.queue.append("read work.txt until you are sure");
 
     runner.run().await.unwrap();
@@ -282,8 +285,7 @@ async fn given_a_row_whose_cache_fell_mid_task_when_the_report_is_read_then_the_
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_whose_cache_held_when_the_report_is_read_then_no_cache_line_stands()
- {
+async fn given_a_row_whose_cache_held_when_the_report_is_read_then_no_cache_line_stands() {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
     let store = Store::open(dir.path().join("log.jsonl")).unwrap();

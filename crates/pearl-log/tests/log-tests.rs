@@ -1,9 +1,9 @@
 //! Stories for the log: one writer, appended, resumable.
 
 use pearl_log::{Coverage, Entry, Role, Store, view};
+use rstest::{fixture, rstest};
 use std::fs::OpenOptions;
 use std::io::Write;
-use rstest::{fixture, rstest};
 use tempfile::TempDir;
 
 /// Given a fresh temporary directory for a log file.
@@ -91,7 +91,9 @@ fn given_two_threads_appending_at_once_when_the_log_is_read_then_no_line_is_torn
     });
     let b = std::thread::spawn(move || {
         for i in 0..200 {
-            second.append(Role::Queue, format!("{{\"i\":{i}}}")).unwrap();
+            second
+                .append(Role::Queue, format!("{{\"i\":{i}}}"))
+                .unwrap();
         }
     });
     a.join().unwrap();
@@ -121,7 +123,11 @@ fn given_a_write_cut_short_when_the_log_is_opened_then_the_rest_is_readable(dir:
     drop(file);
     let mut store = Store::open(&path).unwrap();
     let entries = store.read().unwrap();
-    assert_eq!(entries.len(), 2, "a torn record was kept or the log refused");
+    assert_eq!(
+        entries.len(),
+        2,
+        "a torn record was kept or the log refused"
+    );
     assert_eq!(store.append(Role::User, "after the kill").unwrap(), 2);
 }
 
@@ -148,9 +154,7 @@ fn given_a_record_whose_newline_was_lost_when_the_log_is_opened_then_it_is_kept(
 }
 
 #[rstest]
-fn given_a_log_whose_last_record_is_torn_when_it_is_opened_then_it_is_refused(
-    dir: TempDir,
-) {
+fn given_a_log_whose_last_record_is_torn_when_it_is_opened_then_it_is_refused(dir: TempDir) {
     let path = dir.path().join("l.jsonl");
     {
         let mut store = Store::open(&path).unwrap();
@@ -170,9 +174,7 @@ fn given_a_log_whose_last_record_is_torn_when_it_is_opened_then_it_is_refused(
 }
 
 #[rstest]
-fn given_a_log_whose_middle_is_unreadable_when_it_is_opened_then_the_read_refuses_it(
-    dir: TempDir,
-) {
+fn given_a_log_whose_middle_is_unreadable_when_it_is_opened_then_the_read_refuses_it(dir: TempDir) {
     let path = dir.path().join("l.jsonl");
     {
         let mut store = Store::open(&path).unwrap();
@@ -226,12 +228,20 @@ fn given_a_fold_that_covers_the_round_a_human_answered_in_when_the_view_is_read_
 ) {
     let path = dir.path().join("log.jsonl");
     let mut store = Store::open(&path).unwrap();
-    store.append(Role::User, "which glyph reads as a cursor?").unwrap();
     store
-        .append_asked("[{\"id\":\"c1\",\"function\":{\"name\":\"ask\"}}]", "[calling 1 tool(s)]")
+        .append(Role::User, "which glyph reads as a cursor?")
         .unwrap();
     store
-        .append_answered("c1", "the human has answered; their answer is the next message")
+        .append_asked(
+            "[{\"id\":\"c1\",\"function\":{\"name\":\"ask\"}}]",
+            "[calling 1 tool(s)]",
+        )
+        .unwrap();
+    store
+        .append_answered(
+            "c1",
+            "the human has answered; their answer is the next message",
+        )
         .unwrap();
     store.append(Role::User, "换一批").unwrap();
     store.append(Role::Assistant, "round two").unwrap();

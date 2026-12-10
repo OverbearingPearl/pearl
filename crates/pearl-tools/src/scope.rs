@@ -85,9 +85,8 @@ impl Scope {
     /// but never over the vault of version control itself: `.git` is not a
     /// place a search can be pointed at from the keyboard.
     pub fn include(&self, path: impl AsRef<Path>) -> Result<String, String> {
-        let rel = Self::relative(path.as_ref()).ok_or_else(|| {
-            String::from("a scope exception must be a path inside the workspace")
-        })?;
+        let rel = Self::relative(path.as_ref())
+            .ok_or_else(|| String::from("a scope exception must be a path inside the workspace"))?;
         if rel.starts_with(".git") {
             return Err(String::from(".git is not part of the workspace's work"));
         }
@@ -167,11 +166,7 @@ impl Scope {
         // The human named this path, or a directory holding it, or a file in
         // a directory they named: all three are the same act of saying "look
         // here" from a different side of the walk.
-        if guard
-            .exceptions
-            .iter()
-            .any(|e| related(e, &rel))
-        {
+        if guard.exceptions.iter().any(|e| related(e, &rel)) {
             return false;
         }
         let first = rel.components().next().and_then(|c| c.as_os_str().to_str());

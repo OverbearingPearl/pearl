@@ -611,7 +611,10 @@ async fn given_a_night_of_outputs_heavier_than_the_work_in_hand_holds_when_the_r
     // the budget wins, because the alternative is a request past the point the
     // fold was aiming at.
     assert_eq!(outputs.len(), 13, "the night did not happen");
-    let stubs = outputs.iter().filter(|out| out.starts_with("[folded:")).count();
+    let stubs = outputs
+        .iter()
+        .filter(|out| out.starts_with("[folded:"))
+        .count();
     let whole = outputs.len() - stubs;
     assert!(
         stubs > 0,

@@ -5,7 +5,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use pearl_core::{Queue, Settings};
-use pearl_tui::{screen, App};
+use pearl_tui::{App, screen};
 use rstest::rstest;
 
 fn key(code: KeyCode) -> KeyEvent {
@@ -66,7 +66,10 @@ fn given_a_write_behind_you_when_undo_is_pressed_then_the_surface_asks_for_it() 
     queue.append("write the parser");
     let mut app = App::new(queue);
     app.handle_key(key(KeyCode::Char('z')));
-    assert!(app.undo_requested.is_some(), "the undo key did nothing at all");
+    assert!(
+        app.undo_requested.is_some(),
+        "the undo key did nothing at all"
+    );
 }
 
 #[rstest]
@@ -92,7 +95,7 @@ fn given_nothing_to_undo_when_it_settles_then_the_surface_says_so() {
 
 #[rstest]
 fn given_a_window_partly_full_when_the_screen_is_drawn_then_the_fill_the_ceiling_and_the_share_are_on_it()
-{
+ {
     let gauge = pearl_core::Gauge::new();
     let queue = Queue::new();
     let (id, _) = queue.append("work");
@@ -149,7 +152,8 @@ fn given_a_log_that_folded_and_hit_cache_when_the_header_is_read_then_the_window
 // rate on the row at all now: the money says the two halves the bill was made
 // of, and says them once.
 #[rstest]
-fn given_a_log_that_folded_and_hit_cache_when_the_status_row_is_read_then_the_money_is_named_once() {
+fn given_a_log_that_folded_and_hit_cache_when_the_status_row_is_read_then_the_money_is_named_once()
+{
     let gauge = pearl_core::Gauge::new();
     let queue = Queue::new();
     let (id, _) = queue.append("work");
@@ -254,7 +258,7 @@ fn given_a_row_with_no_room_for_both_when_the_header_is_drawn_then_the_window_ke
 // knobs a person owns: `w`/`W` the ceiling, the trigger the share of it.
 #[rstest]
 fn given_a_fold_point_inside_the_window_when_the_status_is_read_then_the_share_it_folds_at_is_named()
-{
+ {
     let settings = pearl_core::Settings::new("deepseek-chat");
     let app = App::new(Queue::new()).with_settings(settings.clone());
     let line = app.settings_line();

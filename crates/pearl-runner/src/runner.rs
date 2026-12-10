@@ -155,11 +155,7 @@ fn a_look(name: &str, args: &str) -> bool {
         "read" | "search" => true,
         "bash" => serde_json::from_str::<Value>(args)
             .ok()
-            .and_then(|v| {
-                v.get("command")
-                    .and_then(Value::as_str)
-                    .map(only_reads)
-            })
+            .and_then(|v| v.get("command").and_then(Value::as_str).map(only_reads))
             .unwrap_or(false),
         _ => false,
     }
@@ -174,9 +170,30 @@ fn only_reads(command: &str) -> bool {
         return false;
     }
     const READS: &[&str] = &[
-        "grep", "rg", "cat", "ls", "find", "head", "tail", "wc", "awk", "sed", "diff", "echo",
-        "sort", "uniq", "pwd", "which", "file", "stat", "env", "git log", "git show",
-        "git diff", "git status", "git branch",
+        "grep",
+        "rg",
+        "cat",
+        "ls",
+        "find",
+        "head",
+        "tail",
+        "wc",
+        "awk",
+        "sed",
+        "diff",
+        "echo",
+        "sort",
+        "uniq",
+        "pwd",
+        "which",
+        "file",
+        "stat",
+        "env",
+        "git log",
+        "git show",
+        "git diff",
+        "git status",
+        "git branch",
     ];
     READS.iter().any(|w| c.starts_with(w))
 }
@@ -477,7 +494,6 @@ impl<P: Provider + Sync> Runner<P> {
         self.settings.clone()
     }
 
-
     /// The meter that decides how full the context is.
     pub fn meter(&self) -> Meter {
         self.meter
@@ -673,11 +689,9 @@ impl<P: Provider + Sync> Runner<P> {
         // apart from it: the summary measures the view, and what the human said
         // goes on the wire after the summary. A fold summarizes rounds, and the
         // human's turn is not a round.
-        let (view, said) = self.store.read_view_scoped_spared(
-            self.topic.as_deref(),
-            &owners,
-            allowed.as_ref(),
-        )?;
+        let (view, said) =
+            self.store
+                .read_view_scoped_spared(self.topic.as_deref(), &owners, allowed.as_ref())?;
         // A row that settled left a line for the row after it, and the rounds
         // it left are that line's to skip: what the next row needs is what was
         // promised and what was spent, not the transcript that produced them.
@@ -706,8 +720,11 @@ impl<P: Provider + Sync> Runner<P> {
         // said it, right after the summary and the request: an answer to a
         // question whose list is in the summary is still an answer, and a
         // number alone is not.
-        let mut at =
-            view.iter().take_while(|e| e.role == EntryRole::Fold).count() + usize::from(asked);
+        let mut at = view
+            .iter()
+            .take_while(|e| e.role == EntryRole::Fold)
+            .count()
+            + usize::from(asked);
         for entry in said {
             if view.iter().any(|e| e.seq == entry.seq) {
                 continue;
@@ -765,8 +782,8 @@ impl<P: Provider + Sync> Runner<P> {
         // where the line leaves it. The meter weighs the tail in the
         // provider's own scale, because a budget in tokens is only a budget if
         // the count is in tokens.
-        let fold = pearl_log::Fold::new(KEEP_RESULTS, RESULT_STEP, self.fold_at())
-            .metered(self.meter);
+        let fold =
+            pearl_log::Fold::new(KEEP_RESULTS, RESULT_STEP, self.fold_at()).metered(self.meter);
         let folded = pearl_log::fold_results(
             messages,
             |m| m.tool_call_id.as_ref().map(|_| (None, m.content.as_str())),
@@ -802,7 +819,11 @@ impl<P: Provider + Sync> Runner<P> {
                     "results: folded {} older tool {} to a line each, kept the \
                      newest {} whole ({} of {} tokens); the log keeps them whole",
                     folded.folded,
-                    if folded.folded == 1 { "output" } else { "outputs" },
+                    if folded.folded == 1 {
+                        "output"
+                    } else {
+                        "outputs"
+                    },
                     folded.whole,
                     folded.carried,
                     fold.tail().tokens()
@@ -1241,7 +1262,8 @@ impl<P: Provider + Sync> Runner<P> {
                 NodeState::Cancelled => Some(String::from("the human stopped it")),
                 _ => None,
             };
-            self.queue.leave(id, facts::handover(&row, stopped.as_deref()))?;
+            self.queue
+                .leave(id, facts::handover(&row, stopped.as_deref()))?;
         }
         Ok(())
     }
@@ -1556,13 +1578,7 @@ impl<P: Provider + Sync> Runner<P> {
                     // and how many rounds the retry had to leave out.
                     self.queue.window_full(id, dropped);
                     if dropped > 0 {
-                        messages.insert(
-                            1,
-                            ChatMessage::new(
-                                Role::User,
-                                facts::left_out(dropped),
-                            ),
-                        );
+                        messages.insert(1, ChatMessage::new(Role::User, facts::left_out(dropped)));
                     }
                     messages.push(ChatMessage::new(Role::User, facts::page_needed()));
                     continue;
@@ -1696,7 +1712,9 @@ impl<P: Provider + Sync> Runner<P> {
                             .collect();
                         for (at, args) in &asked {
                             let call = &completion.tool_calls[*at];
-                            let _ = self.queue.note(id, act(&call.function.name, args, Some(&root)));
+                            let _ = self
+                                .queue
+                                .note(id, act(&call.function.name, args, Some(&root)));
                         }
                         // Three calls in one message are the round the ground
                         // asks for; one call is a round that re-sends the whole
@@ -1741,11 +1759,9 @@ impl<P: Provider + Sync> Runner<P> {
                                 tools.inspect(&call.function.name, args.clone())
                             });
                             for output in futures::future::join_all(futures).await {
-                                outputs.push(
-                                    output.unwrap_or_else(|| {
-                                        pearl_tools::ToolOutput::err("not a reading tool")
-                                    }),
-                                );
+                                outputs.push(output.unwrap_or_else(|| {
+                                    pearl_tools::ToolOutput::err("not a reading tool")
+                                }));
                             }
                         } else {
                             for (at, args) in &asked {
@@ -1770,10 +1786,8 @@ impl<P: Provider + Sync> Runner<P> {
                             // folded away, the model would be told to look at
                             // text it can no longer see.
                             if call.function.name == "read" {
-                                let held = messages
-                                    .iter()
-                                    .filter(|m| m.tool_call_id.is_some())
-                                    .count();
+                                let held =
+                                    messages.iter().filter(|m| m.tool_call_id.is_some()).count();
                                 match reads.get(&call.function.arguments) {
                                     Some((at, round, body))
                                         if *body == output.content
@@ -1795,7 +1809,8 @@ impl<P: Provider + Sync> Runner<P> {
                             // The log keeps the answer as the tool gave it:
                             // the round number is the loop talking, not the
                             // tool, and a replay must not inherit it.
-                            self.store.append_answered(call.id.clone(), output.content.clone())?;
+                            self.store
+                                .append_answered(call.id.clone(), output.content.clone())?;
                             let mut said = output.content;
                             // A look at a file this stretch already read is
                             // named once: the window was paid to carry the
@@ -1805,8 +1820,7 @@ impl<P: Provider + Sync> Runner<P> {
                             // have written -- a file the row itself changed
                             // is a file whose old text is gone, and a look
                             // at it again is fresh.
-                            let is_look =
-                                a_look(&call.function.name, &call.function.arguments);
+                            let is_look = a_look(&call.function.name, &call.function.arguments);
                             for path in touched(&call.function.name, &call.function.arguments) {
                                 match seen.get(&path).copied() {
                                     Some((at, false)) if is_look => {
@@ -1834,8 +1848,12 @@ impl<P: Provider + Sync> Runner<P> {
                                 ));
                             }
                             if call.function.name == "bash" {
-                                if let Ok(args) = serde_json::from_str::<Value>(&call.function.arguments) {
-                                    if let Some(command) = args.get("command").and_then(Value::as_str) {
+                                if let Ok(args) =
+                                    serde_json::from_str::<Value>(&call.function.arguments)
+                                {
+                                    if let Some(command) =
+                                        args.get("command").and_then(Value::as_str)
+                                    {
                                         if let Some(nudge) = sed_range_nudge(command) {
                                             said.push_str(&format!("\n[the loop: {nudge}]"));
                                         }
@@ -1897,7 +1915,10 @@ impl<P: Provider + Sync> Runner<P> {
                 // The price is not the work. The round after it is, so the
                 // loop goes on with the words the row owes itself: a row that
                 // answers with a price has answered nothing yet.
-                messages.push(ChatMessage::new(Role::Assistant, completion.content.clone()));
+                messages.push(ChatMessage::new(
+                    Role::Assistant,
+                    completion.content.clone(),
+                ));
                 messages.push(ChatMessage::new(Role::User, facts::plan_taken(Some(plan))));
                 continue;
             }
@@ -2045,10 +2066,7 @@ impl<P: Provider + Sync> Runner<P> {
     /// one charge nothing writes down: handed back, it can be shown in the line
     /// that shows the answer, and a total holding a charge no line explains
     /// stops being unexplainable.
-    pub async fn btw(
-        &mut self,
-        question: &str,
-    ) -> Result<(String, pearl_core::Cost), RunnerError> {
+    pub async fn btw(&mut self, question: &str) -> Result<(String, pearl_core::Cost), RunnerError> {
         let mut messages = self.messages()?;
         messages.push(ChatMessage::new(Role::User, question.to_string()));
         let request = CompletionRequest {
@@ -2156,33 +2174,25 @@ impl<P: Provider + Sync> Runner<P> {
         let queue = &self.queue;
         let gauge = &self.gauge;
         let hands = self.tools.as_ref();
-        let runs = spawned.iter().zip(titles).map(|(s, title)| {
-            async move {
-                let settled = match Store::open(&s.log) {
-                    Ok(store) => {
-                        let tools = child_tools(
-                            hands,
-                            queue,
-                            &s.workspace,
-                            &s.log,
-                            s.child,
-                        );
-                        run_child(
-                            provider,
-                            settings,
-                            title,
-                            store,
-                            tools,
-                            queue.clone(),
-                            s.child,
-                            gauge.clone(),
-                        )
-                        .await
-                    }
-                    Err(e) => Err(e.to_string()),
-                };
-                (s.child, settled)
-            }
+        let runs = spawned.iter().zip(titles).map(|(s, title)| async move {
+            let settled = match Store::open(&s.log) {
+                Ok(store) => {
+                    let tools = child_tools(hands, queue, &s.workspace, &s.log, s.child);
+                    run_child(
+                        provider,
+                        settings,
+                        title,
+                        store,
+                        tools,
+                        queue.clone(),
+                        s.child,
+                        gauge.clone(),
+                    )
+                    .await
+                }
+                Err(e) => Err(e.to_string()),
+            };
+            (s.child, settled)
         });
         let outcomes = futures::future::join_all(runs).await;
 
@@ -2241,8 +2251,7 @@ impl<P: Provider + Sync> Runner<P> {
                     }
                     Ok(None) => {}
                     Err(why) => {
-                        let _ = self
-                            .noticed(child, round, format!("not landed: {why}"));
+                        let _ = self.noticed(child, round, format!("not landed: {why}"));
                     }
                 }
                 self.queue.complete(child, text)?;
@@ -2292,13 +2301,7 @@ impl<P: Provider + Sync> Runner<P> {
             .unwrap_or_default();
         self.queue.start(id)?;
         let store = Store::open(&log)?;
-        let tools = child_tools(
-            self.tools.as_ref(),
-            &self.queue,
-            &workspace,
-            &log,
-            id,
-        );
+        let tools = child_tools(self.tools.as_ref(), &self.queue, &workspace, &log, id);
         let ended = run_child(
             &self.provider,
             &self.settings,
@@ -2434,12 +2437,7 @@ impl<P: Provider + Sync> Runner<P> {
         // The row that asked for the child is the row whose undo takes the
         // landing back: the files are in the trunk because of its round, not
         // because of the child's own copy, which is thrown away.
-        ops.record_landing(
-            op,
-            row.to_string(),
-            format!("land {title}"),
-            files,
-        );
+        ops.record_landing(op, row.to_string(), format!("land {title}"), files);
         Ok(Some(format!("landed {landed} file(s) from {title}")))
     }
 }
@@ -2542,7 +2540,10 @@ async fn run_child<P: Provider>(
             stubbed = folded.folded;
             queue.folded(id);
             if rounds > 1 {
-                let said = queue.get(id).map(|n| n.cost.rounds as usize + 1).unwrap_or(rounds);
+                let said = queue
+                    .get(id)
+                    .map(|n| n.cost.rounds as usize + 1)
+                    .unwrap_or(rounds);
                 let _ = queue.notice_at(
                     id,
                     &clock(),
@@ -2551,7 +2552,11 @@ async fn run_child<P: Provider>(
                         "results: folded {} older tool {} to a line each, kept the \
                          newest {} whole ({} of {} tokens); the log keeps them whole",
                         folded.folded,
-                        if folded.folded == 1 { "output" } else { "outputs" },
+                        if folded.folded == 1 {
+                            "output"
+                        } else {
+                            "outputs"
+                        },
                         folded.whole,
                         folded.carried,
                         fold.tail().tokens()
@@ -2895,10 +2900,8 @@ pub fn replay(entries: &[Entry]) -> Vec<ChatMessage> {
     // stopped between the call and its answer, and a row whose rounds were
     // folded to a line, both leave one behind -- and the row that comes next
     // paid for it with a 400 it could do nothing about.
-    let answered: std::collections::HashSet<&str> = entries
-        .iter()
-        .filter_map(|e| e.call.as_deref())
-        .collect();
+    let answered: std::collections::HashSet<&str> =
+        entries.iter().filter_map(|e| e.call.as_deref()).collect();
     // The other half: a result whose call is not in the view is a message with
     // nobody to answer either. A view that begins mid-round -- a fold's
     // boundary, a page's -- can start on a tool entry, and the endpoint refuses

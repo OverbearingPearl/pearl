@@ -30,7 +30,6 @@ pub use view::{
 use std::io::{self, Stdout};
 use std::time::Duration;
 
-use pearl_core::TaskId;
 use crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyModifiers};
 #[cfg(not(windows))]
 use crossterm::event::{
@@ -40,6 +39,7 @@ use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
+use pearl_core::TaskId;
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Layout, Rect};
 
@@ -321,14 +321,7 @@ pub fn run_with_files(
     mut files: impl FnMut(&str) -> Result<String, String>,
 ) -> io::Result<()> {
     let nothing = |_: &App| {};
-    run_with_usage(
-        app,
-        &mut answer,
-        &mut undo,
-        &mut save,
-        &mut files,
-        nothing,
-    )
+    run_with_usage(app, &mut answer, &mut undo, &mut save, &mut files, nothing)
 }
 
 /// The same, with one more thing to say when the surface closes: what the

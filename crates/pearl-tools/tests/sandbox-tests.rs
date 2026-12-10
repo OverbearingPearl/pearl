@@ -763,8 +763,8 @@ fn given_a_tree_whose_repository_lives_outside_it_when_a_command_commits_then_th
 /// repository has to be found from the gitlinks the superproject records.
 #[rstest]
 #[cfg(unix)]
-fn given_a_submodule_whose_repository_lives_outside_the_tree_when_a_command_commits_in_it_then_the_commit_lands(
-) {
+fn given_a_submodule_whose_repository_lives_outside_the_tree_when_a_command_commits_in_it_then_the_commit_lands()
+ {
     let tree = TempDir::new().unwrap();
     let outside = loose("submodule-outside");
     let child = tree.path().join("child");
@@ -854,9 +854,7 @@ fn given_a_tree_with_a_submodule_when_its_repositories_are_listed_then_only_its_
         "the submodule's repository is not in the write root: {listed:?}"
     );
     assert!(
-        !listed
-            .iter()
-            .any(|dir| dir.starts_with(elsewhere.path())),
+        !listed.iter().any(|dir| dir.starts_with(elsewhere.path())),
         "a sibling checkout was granted: {listed:?}"
     );
 }

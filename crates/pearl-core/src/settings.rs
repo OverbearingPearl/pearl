@@ -379,10 +379,7 @@ impl Settings {
                     return Err(String::from("trigger is between 0.1 and 0.95"));
                 }
                 k.trigger = f;
-                Ok(format!(
-                    "trigger {f}, folds at {}",
-                    Self::fold_point_of(&k)
-                ))
+                Ok(format!("trigger {f}, folds at {}", Self::fold_point_of(&k)))
             }
             other => Err(format!(
                 "no setting called {other}: models, add, remove, edit, choose, model, effort, refused, window, trigger, keys, dialect, tests"

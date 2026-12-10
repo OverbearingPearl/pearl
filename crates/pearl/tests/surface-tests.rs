@@ -307,7 +307,7 @@ fn given_a_topic_with_one_running_part_and_one_waiting_when_space_is_pressed_the
 
 #[rstest]
 fn given_a_topic_holding_a_running_part_when_take_is_pressed_then_it_is_lifted_and_the_part_keeps_working()
-{
+ {
     // The hand moves a row and asks nothing of the work inside it: the part at
     // work is written for under its own name, so the topic can be carried
     // while the round goes on.

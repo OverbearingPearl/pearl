@@ -68,9 +68,9 @@ fn given_a_row_that_changed_long_paths_when_the_pane_is_narrow_then_every_name_i
         "crates/pearl-runner/src/runner.rs",
     ] {
         assert!(
-            screen
-                .lines()
-                .any(|line| line.split_whitespace().any(|word| word.trim_end_matches(',') == name)),
+            screen.lines().any(|line| line
+                .split_whitespace()
+                .any(|word| word.trim_end_matches(',') == name)),
             "{name} was split by the width:\n{screen}"
         );
     }
@@ -948,7 +948,7 @@ fn given_a_round_cut_short_when_it_is_drawn_then_the_cut_keeps_whole_words() {
 
 #[rstest]
 fn given_a_task_waiting_on_a_multiline_question_when_the_report_is_read_then_the_whole_question_is_there()
-{
+ {
     // The row names the question in one line; the report is where the
     // human reads it whole -- the options a question offers are the words
     // the answer is chosen from, and a first line alone is a question
@@ -981,7 +981,7 @@ fn given_a_task_waiting_on_a_multiline_question_when_the_report_is_read_then_the
 
 #[rstest]
 fn given_a_task_waiting_on_a_question_when_the_report_is_read_then_the_question_sits_above_the_activity()
-{
+ {
     let queue = Queue::new();
     let (id, _) = queue.append("pick the glyph");
     queue.start(id).unwrap();
@@ -1010,7 +1010,9 @@ fn given_a_row_that_priced_its_work_when_the_report_is_read_then_the_promise_sit
     let queue = Queue::new();
     let (id, _) = queue.append("write the parser");
     queue.start(id).unwrap();
-    queue.plan_the_row(id, pearl_core::Plan::new(2, 20_000, 1)).unwrap();
+    queue
+        .plan_the_row(id, pearl_core::Plan::new(2, 20_000, 1))
+        .unwrap();
     queue.charge(id, round(1));
 
     let said: Vec<String> = pearl_tui::report_lines(&App::new(queue), 80)

@@ -92,7 +92,9 @@ fn given_hand_when_edited_and_placed_now_then_it_returns_at_the_front(mut one_qu
 }
 
 #[rstest]
-fn given_two_tasks_when_the_first_is_let_go_then_it_dispatches_and_the_second_still_waits(mut surface: App) {
+fn given_two_tasks_when_the_first_is_let_go_then_it_dispatches_and_the_second_still_waits(
+    mut surface: App,
+) {
     surface.handle_key(key(KeyCode::Char('a')));
     for c in "A".chars() {
         surface.handle_key(key(KeyCode::Char(c)));
@@ -901,7 +903,10 @@ fn given_an_empty_topic_over_another_one_when_the_hand_is_placed_then_the_screen
 ) {
     let (empty, _) = surface.queue.topic("scribbles").unwrap();
     let (docs, _) = surface.queue.topic("docs").unwrap();
-    surface.queue.add_child(docs, "write the reference").unwrap();
+    surface
+        .queue
+        .add_child(docs, "write the reference")
+        .unwrap();
     surface.queue.focus_on(empty).unwrap();
 
     surface.handle_key(key(KeyCode::Char('t')));
@@ -914,7 +919,10 @@ fn given_an_empty_topic_over_another_one_when_the_hand_is_placed_then_the_screen
         "the empty topic vanished with the hand that held it"
     );
     assert!(
-        surface.notice.as_deref().is_some_and(|said| said.contains('u')),
+        surface
+            .notice
+            .as_deref()
+            .is_some_and(|said| said.contains('u')),
         "the refusal did not name the key that reaches the root: {:?}",
         surface.notice
     );

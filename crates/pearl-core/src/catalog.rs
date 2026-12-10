@@ -137,9 +137,7 @@ pub fn complete_endpoint(typed: &str) -> Result<Completed, String> {
     let host = rest.split('/').next().unwrap_or(rest);
     let bare = bare_host(host).trim_matches(|c| c == '[' || c == ']');
     if bare.is_empty()
-        || (!bare.contains('.')
-            && bare != "localhost"
-            && bare.parse::<std::net::IpAddr>().is_err())
+        || (!bare.contains('.') && bare != "localhost" && bare.parse::<std::net::IpAddr>().is_err())
     {
         return Err(format!(
             "{host:?} is not a host; an address looks like https://openrouter.ai/api/v1"

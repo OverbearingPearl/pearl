@@ -199,11 +199,7 @@ async fn given_a_read_of_a_range_when_the_task_runs_then_the_row_names_the_range
 #[tokio::test]
 async fn given_three_files_when_they_are_read_in_one_call_then_each_answers_under_its_own_name() {
     let dir = TempDir::new().unwrap();
-    for (name, said) in [
-        ("a.txt", "one\n"),
-        ("b.txt", "two\n"),
-        ("c.txt", "three\n"),
-    ] {
+    for (name, said) in [("a.txt", "one\n"), ("b.txt", "two\n"), ("c.txt", "three\n")] {
         std::fs::write(dir.path().join(name), said).unwrap();
     }
     let mut tools = ToolRegistry::new(dir.path(), Policy::WorkspaceWrite);
@@ -213,9 +209,21 @@ async fn given_three_files_when_they_are_read_in_one_call_then_each_answers_unde
         .await;
 
     assert!(!out.is_error, "the read failed: {}", out.content);
-    assert!(out.content.contains("== a.txt\n     1\tone\n"), "{}", out.content);
-    assert!(out.content.contains("== b.txt\n     1\ttwo\n"), "{}", out.content);
-    assert!(out.content.contains("== c.txt\n     1\tthree\n"), "{}", out.content);
+    assert!(
+        out.content.contains("== a.txt\n     1\tone\n"),
+        "{}",
+        out.content
+    );
+    assert!(
+        out.content.contains("== b.txt\n     1\ttwo\n"),
+        "{}",
+        out.content
+    );
+    assert!(
+        out.content.contains("== c.txt\n     1\tthree\n"),
+        "{}",
+        out.content
+    );
 }
 
 #[rstest]
@@ -230,7 +238,11 @@ async fn given_one_file_that_is_not_there_when_several_are_read_then_the_others_
         .call("read", json!({"paths": ["a.txt", "gone.txt", "c.txt"]}))
         .await;
 
-    assert!(!out.is_error, "one missing file failed the whole answer: {}", out.content);
+    assert!(
+        !out.is_error,
+        "one missing file failed the whole answer: {}",
+        out.content
+    );
     assert!(out.content.contains("== a.txt"), "{}", out.content);
     assert!(out.content.contains("== gone.txt"), "{}", out.content);
     assert!(out.content.contains("== c.txt"), "{}", out.content);

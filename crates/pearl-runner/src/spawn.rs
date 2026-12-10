@@ -23,8 +23,7 @@ pub const CHILD_COPY: &str = ".pearl-children";
 /// The log a child's rounds are written to, under a directory beside the
 /// parent's log.
 pub fn child_log(dir: &Path, child: TaskId) -> PathBuf {
-    dir.join(CHILD_LOGS)
-        .join(format!("parent-{child}.jsonl"))
+    dir.join(CHILD_LOGS).join(format!("parent-{child}.jsonl"))
 }
 
 /// The copy of the trunk a child works in. Beside the trunk and never inside

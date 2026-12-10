@@ -238,7 +238,7 @@ async fn given_a_turn_with_two_calls_when_it_is_costed_then_the_note_says_what_e
 
 #[tokio::test]
 async fn given_a_command_longer_than_a_glance_when_it_is_billed_then_the_line_keeps_the_whole_of_it()
-{
+ {
     let dir = TempDir::new().unwrap();
     const SAID: &str = "echo alpha bravo charlie delta echo foxtrot golf hotel india juliet";
     let store = Store::open(dir.path().join("s.jsonl")).unwrap();
@@ -476,8 +476,8 @@ impl Provider for AsksFirst {
 }
 
 #[tokio::test]
-async fn given_a_question_when_the_human_answers_then_that_answer_is_the_message_they_were_promised(
-) {
+async fn given_a_question_when_the_human_answers_then_that_answer_is_the_message_they_were_promised()
+ {
     let dir = TempDir::new().unwrap();
     let store = Store::open(dir.path().join("s.jsonl")).unwrap();
     let queue = Queue::new();
@@ -537,8 +537,7 @@ struct ReadsThenAnswers {
 impl Provider for ReadsThenAnswers {
     async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
-        *self.seen.lock().unwrap() =
-            request.messages.iter().map(|m| m.content.clone()).collect();
+        *self.seen.lock().unwrap() = request.messages.iter().map(|m| m.content.clone()).collect();
         Ok(match n {
             0 => Completion {
                 content: String::new(),
@@ -606,7 +605,8 @@ async fn given_a_row_that_read_a_long_file_when_the_next_row_asks_then_its_round
         "the answer of the row before was dropped, not counted: {seen:?}"
     );
     assert!(
-        seen.iter().any(|m| m.starts_with("handed on: read the file")),
+        seen.iter()
+            .any(|m| m.starts_with("handed on: read the file")),
         "the first row's working is still on the wire: {seen:?}"
     );
     // And what it must not: the twelve thousand characters of the read, billed
@@ -679,8 +679,7 @@ struct CancelledWhileReading {
 impl Provider for CancelledWhileReading {
     async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
-        *self.seen.lock().unwrap() =
-            request.messages.iter().map(|m| m.content.clone()).collect();
+        *self.seen.lock().unwrap() = request.messages.iter().map(|m| m.content.clone()).collect();
         *self.wire.lock().unwrap() = request.messages.clone();
         if n == 1 {
             // The human takes the row away between the call and the answer.
@@ -757,7 +756,8 @@ async fn given_a_row_the_human_cancelled_when_the_next_row_asks_then_it_is_a_lin
     // already read stops being billed to the row that comes next.
     assert!(
         seen.iter()
-            .any(|m| m.starts_with("handed on: read the file") && m.contains("stopped: the human stopped it")),
+            .any(|m| m.starts_with("handed on: read the file")
+                && m.contains("stopped: the human stopped it")),
         "a cancelled row's rounds are still on the next row's request: {seen:?}"
     );
     assert!(
@@ -819,7 +819,7 @@ impl Provider for CancelledAfterTheRead {
 
 #[tokio::test]
 async fn given_a_row_cancelled_after_its_read_when_the_next_row_asks_then_the_call_is_answered_or_gone()
-{
+ {
     let dir = TempDir::new().unwrap();
     let lines: Vec<String> = (0..10).map(|_| "WORKING".repeat(200)).collect();
     std::fs::write(dir.path().join("long.txt"), lines.join("\n")).unwrap();
@@ -850,7 +850,8 @@ async fn given_a_row_cancelled_after_its_read_when_the_next_row_asks_then_the_ca
         unasked_results(&wire)
     );
     assert!(
-        wire.iter().any(|m| m.content.starts_with("handed on: read the file")),
+        wire.iter()
+            .any(|m| m.content.starts_with("handed on: read the file")),
         "the cancelled row left no line: {:?}",
         wire.iter().map(|m| m.content.clone()).collect::<Vec<_>>()
     );
@@ -906,10 +907,7 @@ impl Provider for WillNotTakeMore {
                         // A different window each round: the same file read
                         // again is answered with a line, and this story is
                         // about a conversation that grows.
-                        arguments: format!(
-                            r#"{{"path":"log.txt","offset":{},"limit":10}}"#,
-                            n + 1
-                        ),
+                        arguments: format!(r#"{{"path":"log.txt","offset":{},"limit":10}}"#, n + 1),
                     },
                 }],
                 usage: Default::default(),
@@ -970,7 +968,13 @@ async fn given_an_endpoint_that_refuses_for_length_when_the_row_goes_on_then_it_
     );
     // And the row still answered, which is the point of folding instead of
     // failing: the prompt was paid for once, and the work came back.
-    assert!(a.log().read().unwrap().iter().any(|e| e.content.contains("the log says little")));
+    assert!(
+        a.log()
+            .read()
+            .unwrap()
+            .iter()
+            .any(|e| e.content.contains("the log says little"))
+    );
 }
 
 /// A provider that never answers: the endpoint is gone, which is the commonest
@@ -997,7 +1001,12 @@ async fn given_a_row_whose_endpoint_was_gone_when_the_next_row_asks_then_the_lin
 
     // A row that failed is not a row that said nothing: the next one reads
     // where it stopped and what it had spent, and does not inherit its rounds.
-    let line = a.queue.get(id).unwrap().handover.expect("the row left no line");
+    let line = a
+        .queue
+        .get(id)
+        .unwrap()
+        .handover
+        .expect("the row left no line");
     assert!(line.starts_with("handed on: say something"), "{line}");
     assert!(line.contains("stopped: provider:"), "{line}");
     assert!(line.contains("connection refused"), "{line}");

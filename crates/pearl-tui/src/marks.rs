@@ -290,18 +290,20 @@ fn inline(text: &str, body: Style) -> Vec<Span<'static>> {
         let before = text[..text.len() - rest.len()].chars().next_back();
         let mut handled: Option<(String, Style, &str)> = None;
         if let Some(after) = rest.strip_prefix("**")
-            && let Some(end) = after.find("**") {
-                handled = Some((
-                    after[..end].to_string(),
-                    body.add_modifier(Modifier::BOLD),
-                    &after[end + 2..],
-                ));
-            }
+            && let Some(end) = after.find("**")
+        {
+            handled = Some((
+                after[..end].to_string(),
+                body.add_modifier(Modifier::BOLD),
+                &after[end + 2..],
+            ));
+        }
         if handled.is_none()
             && let Some(after) = rest.strip_prefix('`')
-                && let Some(end) = after.find('`') {
-                    handled = Some((after[..end].to_string(), code, &after[end + 1..]));
-                }
+            && let Some(end) = after.find('`')
+        {
+            handled = Some((after[..end].to_string(), code, &after[end + 1..]));
+        }
         if handled.is_none() {
             let opener = if rest.starts_with('*') {
                 Some('*')
@@ -313,27 +315,29 @@ fn inline(text: &str, body: Style) -> Vec<Span<'static>> {
             if let Some(mark) = opener {
                 let after = &rest[1..];
                 if opens(before, mark, after)
-                    && let Some(end) = closes(after, mark) {
-                        handled = Some((
-                            after[..end].to_string(),
-                            body.add_modifier(Modifier::ITALIC),
-                            &after[end + 1..],
-                        ));
-                    }
+                    && let Some(end) = closes(after, mark)
+                {
+                    handled = Some((
+                        after[..end].to_string(),
+                        body.add_modifier(Modifier::ITALIC),
+                        &after[end + 1..],
+                    ));
+                }
             }
         }
         if handled.is_none()
             && let Some(after) = rest.strip_prefix('[')
-                && let Some(mid) = after.find("](")
-                    && let Some(end) = after[mid..].find(')') {
-                        let words = &after[..mid];
-                        let url = &after[mid + 2..mid + end];
-                        let mut shown = words.to_string();
-                        if !url.is_empty() && url != words {
-                            shown.push_str(&format!(" ({url})"));
-                        }
-                        handled = Some((shown, body, &after[mid + end + 1..]));
-                    }
+            && let Some(mid) = after.find("](")
+            && let Some(end) = after[mid..].find(')')
+        {
+            let words = &after[..mid];
+            let url = &after[mid + 2..mid + end];
+            let mut shown = words.to_string();
+            if !url.is_empty() && url != words {
+                shown.push_str(&format!(" ({url})"));
+            }
+            handled = Some((shown, body, &after[mid + end + 1..]));
+        }
         match handled {
             Some((said, style, after)) => {
                 if !plain.is_empty() {

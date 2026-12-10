@@ -47,7 +47,7 @@ async fn given_a_long_answer_in_chinese_when_it_is_read_back_then_the_head_arriv
 #[rstest]
 #[tokio::test]
 async fn given_a_long_answer_whose_last_line_is_the_point_when_it_is_read_back_then_the_end_survives()
-{
+ {
     let dir = TempDir::new().unwrap();
     let mut text = String::new();
     for n in 0..4000 {
@@ -61,7 +61,8 @@ async fn given_a_long_answer_whose_last_line_is_the_point_when_it_is_read_back_t
 
     assert!(!out.is_error, "the command failed: {}", out.content);
     assert!(
-        out.content.contains("the last line is the reason the command ran"),
+        out.content
+            .contains("the last line is the reason the command ran"),
         "the end of the answer was thrown away: {}",
         out.content
     );

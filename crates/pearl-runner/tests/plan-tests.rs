@@ -283,12 +283,10 @@ async fn given_two_rows_that_promised_and_spent_when_a_third_is_priced_then_its_
 // human reading the report could not tell a row's promise from its answer.
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_priced_its_work_when_the_first_round_is_billed_then_the_line_says_it_was_a_price() {
+async fn given_a_row_that_priced_its_work_when_the_first_round_is_billed_then_the_line_says_it_was_a_price()
+ {
     let dir = TempDir::new().unwrap();
-    let script = Script::new(vec![
-        Step::Say(SMALL),
-        Step::Say("changed the view"),
-    ]);
+    let script = Script::new(vec![Step::Say(SMALL), Step::Say("changed the view")]);
     let mut a = setup(&dir, script, None);
     let (id, _) = a.queue.append("move the cursor mark");
     a.run().await.unwrap();
@@ -311,7 +309,7 @@ async fn given_a_row_that_priced_its_work_when_the_first_round_is_billed_then_th
 #[rstest]
 #[tokio::test]
 async fn given_a_row_that_priced_its_work_and_read_in_one_message_when_it_is_run_then_the_promise_is_recorded()
-{
+ {
     let dir = TempDir::new().unwrap();
     let script = Script::new(vec![
         Step::SayAndCall(SMALL, vec![("read", r#"{"path":"a.txt"}"#)]),

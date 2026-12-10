@@ -978,7 +978,10 @@ fn given_words_about_the_files_a_task_touched_when_they_are_shown_then_the_scree
 
     assert!(text.contains("files"), "{text}");
     assert!(text.contains("src/lib.rs"), "{text}");
-    assert!(!text.contains("op 0"), "the ledger's id is on the screen: {text}");
+    assert!(
+        !text.contains("op 0"),
+        "the ledger's id is on the screen: {text}"
+    );
 }
 
 /// Given a queue holding one task in `state`, focused.
@@ -1328,7 +1331,8 @@ fn given_a_topic_with_a_part_when_the_queue_is_read_then_the_part_steps_in_under
 /// every topic over the row, and the eye looking for the hand had to hunt a
 /// column that changed as it moved.
 #[rstest]
-fn given_a_cursor_at_every_depth_when_the_list_is_drawn_then_the_cursor_holds_column_0_at_every_depth() {
+fn given_a_cursor_at_every_depth_when_the_list_is_drawn_then_the_cursor_holds_column_0_at_every_depth()
+ {
     let queue = Queue::new();
     let (outer, _) = queue.topic("parser").unwrap();
     let (middle, _) = queue.add_child(outer, "lexer").unwrap();
@@ -2066,7 +2070,8 @@ fn given_a_topic_in_hand_and_a_cursor_on_a_part_of_another_topic_when_a_arrives_
 /// the human types, and a line under the row the hand stood on read as a ruled
 /// form rather than as a list.
 #[rstest]
-fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_and_the_topic_is_plain() {
+fn given_a_root_list_with_a_topic_when_it_is_drawn_then_the_cursor_row_is_heavy_and_the_topic_is_plain()
+ {
     let queue = Queue::new();
     let (topic, _) = queue.topic("parser").unwrap();
     let (part, _) = queue.add_child(topic, "lexer").unwrap();
@@ -2171,8 +2176,8 @@ fn given_the_cursor_on_a_topic_when_the_list_is_drawn_then_the_row_is_the_cursor
 /// task under the cursor wore the same mark twice, in two columns that mean
 /// different things.
 #[rstest]
-fn given_a_running_task_and_the_cursor_on_another_when_the_list_is_drawn_then_the_two_marks_are_different_glyphs(
-) {
+fn given_a_running_task_and_the_cursor_on_another_when_the_list_is_drawn_then_the_two_marks_are_different_glyphs()
+ {
     let queue = Queue::new();
     let (running, _) = queue.append("build the parser");
     queue.start(running).unwrap();
@@ -2216,7 +2221,9 @@ fn given_a_finished_task_with_a_long_answer_when_the_report_opens_then_it_starts
             ),
         );
     }
-    queue.complete(id, "the answer begins here. ".repeat(40)).unwrap();
+    queue
+        .complete(id, "the answer begins here. ".repeat(40))
+        .unwrap();
     let app = App::new(queue);
 
     let lines = report_lines(&app, 60);

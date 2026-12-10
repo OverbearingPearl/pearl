@@ -33,7 +33,8 @@ fn registry(dir: &TempDir, limit: Option<Duration>) -> ToolRegistry {
 /// failed are different news.
 #[rstest]
 #[tokio::test]
-async fn given_a_command_that_never_ends_when_it_runs_past_the_bound_then_it_is_stopped_and_says_so() {
+async fn given_a_command_that_never_ends_when_it_runs_past_the_bound_then_it_is_stopped_and_says_so()
+ {
     let dir = TempDir::new().unwrap();
     let mut tools = registry(&dir, Some(Duration::from_millis(300)));
     let began = Instant::now();
@@ -42,7 +43,10 @@ async fn given_a_command_that_never_ends_when_it_runs_past_the_bound_then_it_is_
         .call("bash", serde_json::json!({ "command": sleeps(30) }))
         .await;
 
-    assert!(out.is_error, "a command that was cut short is not a success");
+    assert!(
+        out.is_error,
+        "a command that was cut short is not a success"
+    );
     assert!(
         out.content.contains("ran past") && out.content.contains("0s"),
         "the model is not told the command hit a bound: {}",
@@ -113,7 +117,8 @@ async fn given_a_command_running_when_the_human_takes_the_row_away_then_it_stops
 /// the human would go looking for a slow command that never existed.
 #[rstest]
 #[tokio::test]
-async fn given_a_bound_and_a_cancel_at_once_when_the_command_is_stopped_then_the_cancel_is_what_it_says() {
+async fn given_a_bound_and_a_cancel_at_once_when_the_command_is_stopped_then_the_cancel_is_what_it_says()
+ {
     let dir = TempDir::new().unwrap();
     let queue = Queue::new();
     let (id, _) = queue.append("the task");
@@ -183,18 +188,15 @@ async fn given_a_fan_out_whose_child_is_mid_command_when_the_human_presses_then_
 /// path a real run takes, not the registry on its own.
 #[rstest]
 #[tokio::test]
-async fn given_a_run_whose_command_is_still_going_when_the_human_presses_then_the_round_ends_at_once() {
+async fn given_a_run_whose_command_is_still_going_when_the_human_presses_then_the_round_ends_at_once()
+ {
     let dir = TempDir::new().unwrap();
     let queue = Queue::new();
     let store = pearl_log::Store::open(dir.path().join("log.jsonl")).unwrap();
-    let mut runner = pearl_runner::Runner::new(
-        queue.clone(),
-        Slowy { presses: None },
-        store,
-        "mock",
-    )
-    .with_settings(bounded())
-    .with_tools(dir.path(), Policy::Full);
+    let mut runner =
+        pearl_runner::Runner::new(queue.clone(), Slowy { presses: None }, store, "mock")
+            .with_settings(bounded())
+            .with_tools(dir.path(), Policy::Full);
     let (id, _) = queue.append("run the slow thing");
 
     let pressed = queue.clone();

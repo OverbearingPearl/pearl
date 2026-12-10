@@ -124,8 +124,18 @@ fn motions(style: Keys, capable: bool) -> Vec<Motion> {
                 "the oldest line and back to the newest",
                 "最旧的一行和回到最新",
             ),
-            motion("level", "⇦|u|⌫", "out a level: the words go beside the row", "退出一层：内容写在它旁边"),
-            motion("level", "⇨|⏎", "in a level: the words go inside the row", "进到里面：内容写进这一行"),
+            motion(
+                "level",
+                "⇦|u|⌫",
+                "out a level: the words go beside the row",
+                "退出一层：内容写在它旁边",
+            ),
+            motion(
+                "level",
+                "⇨|⏎",
+                "in a level: the words go inside the row",
+                "进到里面：内容写进这一行",
+            ),
         ],
         Keys::Vim => vec![
             motion("queue", "j|k", "one task", "上下一个任务"),
@@ -146,8 +156,18 @@ fn motions(style: Keys, capable: bool) -> Vec<Motion> {
                 "the oldest line and back to the newest",
                 "最旧的一行和回到最新",
             ),
-            motion("level", "h|u|⌫", "out a level: the words go beside the row", "退出一层：内容写在它旁边"),
-            motion("level", "l|⏎", "in a level: the words go inside the row", "进到里面：内容写进这一行"),
+            motion(
+                "level",
+                "h|u|⌫",
+                "out a level: the words go beside the row",
+                "退出一层：内容写在它旁边",
+            ),
+            motion(
+                "level",
+                "l|⏎",
+                "in a level: the words go inside the row",
+                "进到里面：内容写进这一行",
+            ),
         ],
         Keys::Emacs => vec![
             motion("queue", "C-n|C-p", "one task", "上下一个任务"),
@@ -172,8 +192,18 @@ fn motions(style: Keys, capable: bool) -> Vec<Motion> {
                 "最旧的一行和回到最新",
             ),
             motion("report", "C-l", "jump back to the newest", "直接回到最新"),
-            motion("level", "^|u|⌫", "out a level: the words go beside the row", "退出一层：内容写在它旁边"),
-            motion("level", "⏎", "in a level: the words go inside the row", "进到里面：内容写进这一行"),
+            motion(
+                "level",
+                "^|u|⌫",
+                "out a level: the words go beside the row",
+                "退出一层：内容写在它旁边",
+            ),
+            motion(
+                "level",
+                "⏎",
+                "in a level: the words go inside the row",
+                "进到里面：内容写进这一行",
+            ),
         ],
     }
 }
@@ -299,9 +329,11 @@ fn pieces(key: &str) -> Vec<String> {
     }
     let mut chars = key.chars();
     if let (Some(a), Some(b), None) = (chars.next(), chars.next(), chars.next())
-        && a == b && a.is_ascii_alphabetic() {
-            return vec![a.to_string()];
-        }
+        && a == b
+        && a.is_ascii_alphabetic()
+    {
+        return vec![a.to_string()];
+    }
     vec![String::from(key)]
 }
 
@@ -621,9 +653,7 @@ impl Lang {
             }
             (Lang::Zh, Keys::Plain) => "按键  (Tab Eng|中, ⇧⇩|PgUp|PgDn 滚动, 其它键关闭)",
             (Lang::Zh, Keys::Vim) => "按键  (Tab Eng|中, j|k|PgUp|PgDn 滚动, 其它键关闭)",
-            (Lang::Zh, Keys::Emacs) => {
-                "按键  (Tab Eng|中, C-n|C-p|C-v|PgUp|PgDn 滚动, 其它键关闭)"
-            }
+            (Lang::Zh, Keys::Emacs) => "按键  (Tab Eng|中, C-n|C-p|C-v|PgUp|PgDn 滚动, 其它键关闭)",
         }
     }
 }
@@ -1051,7 +1081,10 @@ impl App {
     /// Say a key cannot act on this task, before it asks for words it cannot
     /// use: the queue's own wording, so the two refusals never disagree.
     fn refused(&mut self, said: &str, verb: pearl_core::Verb, id: TaskId, found: NodeState) {
-        self.notice = Some(format!("{said}: {}", self.reason(&verb.wrong_state(id, found))));
+        self.notice = Some(format!(
+            "{said}: {}",
+            self.reason(&verb.wrong_state(id, found))
+        ));
     }
 
     fn did<T>(&mut self, verb: &str, outcome: Result<T, QueueError>) -> Option<T> {
@@ -1265,15 +1298,17 @@ impl App {
         }
     }
 
-
     /// The line a landing leaves behind: where the row went, and the one key
     /// it is owed when it is stopped. A move starts and stops nothing, so the
     /// sentence never promises a run the human did not ask for.
     fn landed(&self, said: &str, level: Option<TaskId>, waits: bool) -> String {
-        let mut line = format!("{said} {}", match level {
-            Some(id) => format!("in \"{}\"", self.title_of(id)),
-            None => String::from("at the root"),
-        });
+        let mut line = format!(
+            "{said} {}",
+            match level {
+                Some(id) => format!("in \"{}\"", self.title_of(id)),
+                None => String::from("at the root"),
+            }
+        );
         if waits {
             line.push_str("; ␠ runs it");
         }
@@ -1386,7 +1421,10 @@ impl App {
                 if node.held {
                     return None;
                 }
-                return node.children.iter().find_map(|c| first_below(queue, *c, waited));
+                return node
+                    .children
+                    .iter()
+                    .find_map(|c| first_below(queue, *c, waited));
             }
             Some(id)
         }
@@ -1856,9 +1894,7 @@ impl App {
                     return;
                 }
                 if self.did("put back", self.queue.undo_move()).is_some() {
-                    self.notice = Some(String::from(
-                        "the row is back where it was",
-                    ));
+                    self.notice = Some(String::from("the row is back where it was"));
                 }
             }
             KeyCode::Char('S') => self.save_requested = true,
@@ -1912,8 +1948,7 @@ impl App {
                     if let Some(id) = self.hand.take() {
                         let outcome = self.queue.put_back(id);
                         if self.did("put back", outcome).is_some() {
-                            self.notice =
-                                Some(String::from("the row is back where it was"));
+                            self.notice = Some(String::from("the row is back where it was"));
                         }
                     }
                     self.aside = None;
@@ -2258,9 +2293,7 @@ impl App {
             return;
         };
         let outcome = match style {
-            Keys::Plain => {
-                pearl_text::plain_handle(key, &mut input.draft, &map, &mut input.killed)
-            }
+            Keys::Plain => pearl_text::plain_handle(key, &mut input.draft, &map, &mut input.killed),
             Keys::Emacs => self.emacs.handle(key, &mut input.draft, &map),
             Keys::Vim => self.vim.handle(key, &mut input.draft, &map),
         };
@@ -2457,12 +2490,12 @@ impl App {
             self.notice = Some(match (moves.is_empty(), self.has_answer()) {
                 // A row with no answer yet is the ordinary case: the work has
                 // not finished, so there is nothing it could have offered.
-                (true, false) => format!(
-                    "nothing to take on {key}: the focused task has no answer yet"
-                ),
-                (true, true) => format!(
-                    "nothing to take on {key}: this answer ended without naming any moves"
-                ),
+                (true, false) => {
+                    format!("nothing to take on {key}: the focused task has no answer yet")
+                }
+                (true, true) => {
+                    format!("nothing to take on {key}: this answer ended without naming any moves")
+                }
                 (false, _) => format!(
                     "nothing on {key}: this answer named {} move{} ({})",
                     moves.len(),
@@ -3238,13 +3271,11 @@ impl App {
         if let Some(id) = landed {
             let _ = self.queue.focus_on(id);
         }
-        let waits = landed
-            .and_then(|id| self.queue.get(id))
-            .is_some_and(|n| {
-                n.state == NodeState::Paused
-                    || (n.state == NodeState::Queued && n.held)
-                    || n.state == NodeState::AwaitingInput
-            });
+        let waits = landed.and_then(|id| self.queue.get(id)).is_some_and(|n| {
+            n.state == NodeState::Paused
+                || (n.state == NodeState::Queued && n.held)
+                || n.state == NodeState::AwaitingInput
+        });
         let said = match verb {
             "append" => "added",
             "insert" => "inserted",
@@ -3275,11 +3306,7 @@ impl App {
         // two topics can be dropped onto as a merge; every other level is a
         // list the hand can land on, and the key that fixes it is the one that
         // says the level, with the hand kept where it is.
-        let host_topic = host.filter(|h| {
-            self.queue
-                .get(*h)
-                .is_some_and(|n| n.form == Form::Topic)
-        });
+        let host_topic = host.filter(|h| self.queue.get(*h).is_some_and(|n| n.form == Form::Topic));
         if let (Some(Form::Topic), Some(host)) = (held, host_topic) {
             if empty {
                 self.notice = Some(String::from(
@@ -3456,11 +3483,10 @@ impl App {
         // retypes the row in the hand and not the row under the cursor.
         if self.hand.is_some() {
             let held_topic = self.hand_form() == Some(Form::Topic);
-            let over_topic = self.queue.level().is_some_and(|id| {
-                self.queue
-                    .get(id)
-                    .is_some_and(|n| n.form == Form::Topic)
-            });
+            let over_topic = self
+                .queue
+                .level()
+                .is_some_and(|id| self.queue.get(id).is_some_and(|n| n.form == Form::Topic));
             return match verb.keys {
                 // A topic over a topic is a merge only when it has parts to
                 // merge; an empty one has no place here and the row says so
@@ -3833,11 +3859,8 @@ impl App {
                     .get(id)
                     .is_some_and(|n| n.form == Form::Topic && n.children.is_empty())
             });
-            let host_topic = level.filter(|id| {
-                self.queue
-                    .get(*id)
-                    .is_some_and(|n| n.form == Form::Topic)
-            });
+            let host_topic =
+                level.filter(|id| self.queue.get(*id).is_some_and(|n| n.form == Form::Topic));
             if host_topic.is_some() && empty_topic {
                 items.push(String::from("a topic is a root"));
             } else {
@@ -3857,11 +3880,7 @@ impl App {
                     None => String::from("→ at the root"),
                 });
             }
-            items.extend(
-                self.key_groups()
-                    .into_iter()
-                    .flat_map(|(_, items)| items),
-            );
+            items.extend(self.key_groups().into_iter().flat_map(|(_, items)| items));
             return items;
         }
         self.key_groups()
@@ -4328,19 +4347,21 @@ impl App {
     /// is standing on: work in flight is refused at the row itself or at the
     /// place that holds it, and one sentence cannot say both.
     fn reason(&self, why: &QueueError) -> String {
-    match why {
-        QueueError::WrongState {
-            found, expected, ..
-        } => {
-            format!("this task is {}, needs {expected}", state_word(*found))
+        match why {
+            QueueError::WrongState {
+                found, expected, ..
+            } => {
+                format!("this task is {}, needs {expected}", state_word(*found))
+            }
+            QueueError::Terminal(_) => String::from("this task already settled; it cannot change"),
+            QueueError::Unknown(_) => String::from("no such task"),
+            QueueError::SteeringNeedsTarget => String::from("steering needs a task to aim at"),
+            QueueError::Empty => String::from("a task needs a word"),
+            QueueError::NothingToPutBack => {
+                String::from("no row has been moved since the last one stayed")
+            }
         }
-        QueueError::Terminal(_) => String::from("this task already settled; it cannot change"),
-        QueueError::Unknown(_) => String::from("no such task"),
-        QueueError::SteeringNeedsTarget => String::from("steering needs a task to aim at"),
-        QueueError::Empty => String::from("a task needs a word"),
-        QueueError::NothingToPutBack => String::from("no row has been moved since the last one stayed"),
     }
-}
 }
 
 fn state_word(state: pearl_core::NodeState) -> &'static str {

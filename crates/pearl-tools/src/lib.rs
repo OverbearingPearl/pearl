@@ -162,14 +162,12 @@ fn asked_paths(args: &Value) -> Result<Vec<String>, ToolError> {
                     None => {
                         return Err(ToolError::Rejected(String::from(
                             "`paths` is a list of paths",
-                        )))
+                        )));
                     }
                 }
             }
             if paths.is_empty() {
-                return Err(ToolError::Rejected(String::from(
-                    "`paths` named no file",
-                )));
+                return Err(ToolError::Rejected(String::from("`paths` named no file")));
             }
             Ok(paths)
         }
@@ -210,9 +208,10 @@ impl Tool for EditTool<'_> {
                     .get("anchor")
                     .and_then(Value::as_str)
                     .ok_or_else(|| ToolError::Rejected("each edit needs an `anchor`".into()))?;
-                let replacement = edit.get("replacement").and_then(Value::as_str).ok_or_else(
-                    || ToolError::Rejected("each edit needs a `replacement`".into()),
-                )?;
+                let replacement = edit
+                    .get("replacement")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| ToolError::Rejected("each edit needs a `replacement`".into()))?;
                 pairs.push((anchor.to_string(), replacement.to_string()));
             }
             let said = pairs.len();

@@ -29,7 +29,8 @@ impl Provider for Sayer {
 }
 
 #[tokio::test]
-async fn given_a_finished_one_shot_run_when_the_surface_opens_the_tree_then_the_row_is_on_the_list() {
+async fn given_a_finished_one_shot_run_when_the_surface_opens_the_tree_then_the_row_is_on_the_list()
+{
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("pearl-log.jsonl");
     let queue = Queue::new();
@@ -53,7 +54,9 @@ async fn given_a_finished_one_shot_run_when_the_surface_opens_the_tree_then_the_
     let list = Queue::new();
     pearl::restore_queue(&reopened, &list).unwrap();
 
-    let row = list.get(id).expect("the row the run worked through is not on the list");
+    let row = list
+        .get(id)
+        .expect("the row the run worked through is not on the list");
     assert_eq!(row.state, pearl_core::NodeState::Done);
     // The words are read back from the log rather than the snapshot, so the
     // list carries the row without carrying its answer twice.

@@ -97,7 +97,8 @@ fn given_a_root_that_holds_only_topics_when_the_human_steps_out_and_appends_then
 }
 
 #[rstest]
-fn given_the_cursor_on_a_topic_when_the_list_is_drawn_then_its_rule_points_at_the_level_the_words_land_on() {
+fn given_the_cursor_on_a_topic_when_the_list_is_drawn_then_its_rule_points_at_the_level_the_words_land_on()
+ {
     // The list is the root and the words aim inside the topic: two different
     // places, and the rule says both. `in "parser"` alone would have claimed
     // the rows themselves were parser's, and `→ in "parser"` says the arrow's
@@ -128,7 +129,8 @@ fn given_the_view_narrowed_into_a_topic_when_the_rule_is_drawn_then_it_names_the
 }
 
 #[rstest]
-fn given_a_task_in_the_hand_over_a_topic_when_the_row_is_read_then_it_names_the_place_it_would_land() {
+fn given_a_task_in_the_hand_over_a_topic_when_the_row_is_read_then_it_names_the_place_it_would_land()
+ {
     // A lift is a move half made, and the missing half is the place. The list
     // rule can say it, but the row the human is looking at while choosing is
     // the one that has to answer, because that is where the keys are.
@@ -168,10 +170,7 @@ fn given_a_running_row_when_the_lift_is_given_back_then_it_is_still_running() {
         pearl_core::NodeState::Running,
         "the row was stopped by a lift that never happened"
     );
-    assert!(
-        app.hand.is_none(),
-        "a refused lift left a row in the hand"
-    );
+    assert!(app.hand.is_none(), "a refused lift left a row in the hand");
 }
 
 #[rstest]
@@ -193,7 +192,10 @@ fn given_a_running_row_when_the_lift_is_placed_then_it_keeps_running_where_it_la
         pearl_core::NodeState::Running,
         "the move stopped the row"
     );
-    assert!(app.hand.is_none(), "the row was placed and kept in the hand");
+    assert!(
+        app.hand.is_none(),
+        "the row was placed and kept in the hand"
+    );
     assert_eq!(app.queue.get(other).unwrap().title, "other");
     let titles: Vec<_> = app.queue.view().iter().map(|n| n.title.clone()).collect();
     assert_eq!(titles, ["other", "read the notes"], "the row did not land");
@@ -219,7 +221,10 @@ fn given_a_task_in_the_hand_when_the_row_is_read_then_it_offers_the_keys_the_han
         .join(" · ");
 
     for expected in ["a place", "i first", "r rename", "A topic", "⏎ in"] {
-        assert!(said.contains(expected), "the hand's row forgot {expected}: {said}");
+        assert!(
+            said.contains(expected),
+            "the hand's row forgot {expected}: {said}"
+        );
     }
     for refused in ["t take", "c cancel", "s steer", "␠ pause", "z undo"] {
         assert!(
@@ -230,7 +235,8 @@ fn given_a_task_in_the_hand_when_the_row_is_read_then_it_offers_the_keys_the_han
 }
 
 #[rstest]
-fn given_a_topic_that_had_finished_when_a_part_is_put_into_it_then_the_row_waits_and_the_line_says_so() {
+fn given_a_topic_that_had_finished_when_a_part_is_put_into_it_then_the_row_waits_and_the_line_says_so()
+ {
     // Writing a part into a finished topic opens the topic -- a shut place has
     // no path to the runner -- but opening costs nothing: the part waits, and
     // the line owes the key rather than a warning about a run.
@@ -292,7 +298,11 @@ fn given_a_topic_in_the_hand_over_another_topic_when_a_is_pressed_once_then_noth
         said.contains("merge") && said.contains("printer") && said.contains("parser"),
         "the line did not name the merge: {said:?}"
     );
-    assert_eq!(parts(&app, printer).len(), 1, "the hand was put down anyway");
+    assert_eq!(
+        parts(&app, printer).len(),
+        1,
+        "the hand was put down anyway"
+    );
 
     app.handle_key(key(KeyCode::Char('a')));
 
@@ -305,7 +315,7 @@ fn given_a_topic_in_the_hand_over_another_topic_when_a_is_pressed_once_then_noth
 
 #[rstest]
 fn given_a_row_put_down_on_the_wrong_side_when_the_human_presses_shift_z_then_it_is_back_where_it_was()
-{
+ {
     let queue = Queue::new();
     let (first, _) = queue.append("first");
     queue.append("second");
@@ -330,7 +340,8 @@ fn given_a_row_put_down_on_the_wrong_side_when_the_human_presses_shift_z_then_it
 }
 
 #[rstest]
-fn given_a_row_just_moved_when_the_legend_is_read_then_it_offers_the_key_that_takes_the_move_back() {
+fn given_a_row_just_moved_when_the_legend_is_read_then_it_offers_the_key_that_takes_the_move_back()
+{
     // The row is a keyboard, so a key that would be refused is not on it --
     // and a key that takes a move back is not on it either until there is a
     // move to take back.
@@ -413,7 +424,7 @@ fn given_a_row_moved_when_it_lands_then_the_line_says_where_it_went_and_how_to_t
 
 #[rstest]
 fn given_a_finished_row_in_the_hand_and_a_finished_topic_when_it_is_put_there_then_the_line_names_both_facts()
-{
+ {
     // A settled answer carried into a finished topic adds no work, so the
     // topic does not come back to life: the line says where the row went and
     // that it had already finished, and nothing about whether it runs.
@@ -484,7 +495,8 @@ fn given_a_stopped_row_put_into_a_finished_topic_when_it_lands_then_the_line_pro
 }
 
 #[rstest]
-fn given_an_empty_topic_in_the_hand_over_a_topic_when_the_row_is_read_then_it_asks_for_the_key_that_answers() {
+fn given_an_empty_topic_in_the_hand_over_a_topic_when_the_row_is_read_then_it_asks_for_the_key_that_answers()
+ {
     // Nothing to merge and no place inside: `a` is refused here. The row is
     // the keyboard that answers now, so it says `u` rather than offering a key
     // whose only answer is a sentence about the key it should have been.

@@ -157,8 +157,16 @@ fn given_a_root_when_the_surface_is_planned_then_the_log_lands_in_that_tree() {
 
 #[rstest]
 fn given_a_root_and_an_absolute_log_when_a_run_is_planned_then_the_log_is_the_one_named() {
-    let drawn = plan(&["pearl", "--root", "/work/other", "run", "fix", "--log", "/tmp/x.jsonl"])
-        .unwrap();
+    let drawn = plan(&[
+        "pearl",
+        "--root",
+        "/work/other",
+        "run",
+        "fix",
+        "--log",
+        "/tmp/x.jsonl",
+    ])
+    .unwrap();
     assert_eq!(
         drawn,
         Plan::Run {

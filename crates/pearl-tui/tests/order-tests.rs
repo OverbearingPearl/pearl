@@ -181,7 +181,10 @@ fn given_a_running_task_when_the_human_stops_it_then_the_cursor_moves_in_that_ke
 
     app.handle_key(key(KeyCode::Char('c')));
 
-    assert_eq!(app.queue.get(first).unwrap().state, pearl_core::NodeState::Cancelled);
+    assert_eq!(
+        app.queue.get(first).unwrap().state,
+        pearl_core::NodeState::Cancelled
+    );
     assert_eq!(focused(&app).as_deref(), Some("second"));
 }
 

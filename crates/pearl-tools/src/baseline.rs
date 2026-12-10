@@ -274,10 +274,16 @@ impl Baseline {
     pub fn restore(&self) -> io::Result<usize> {
         let mut current = HashSet::new();
         let scope = Scope::new(&self.root);
-        visit(&self.root, &self.root, &self.own, &scope, &mut |rel, _, _| {
-            current.insert(rel);
-            Ok(())
-        })?;
+        visit(
+            &self.root,
+            &self.root,
+            &self.own,
+            &scope,
+            &mut |rel, _, _| {
+                current.insert(rel);
+                Ok(())
+            },
+        )?;
         let mut touched = 0;
 
         // Put back every captured file that changed or went missing. Compared
@@ -387,10 +393,7 @@ fn visit(
             Err(_) => continue,
         };
         if meta.is_dir() {
-            if path
-                .strip_prefix(root)
-                .is_ok_and(|rel| !scope.hidden(rel))
-            {
+            if path.strip_prefix(root).is_ok_and(|rel| !scope.hidden(rel)) {
                 visit(root, &path, own, scope, f)?;
             }
         } else if meta.is_file() {

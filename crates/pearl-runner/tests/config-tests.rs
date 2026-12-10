@@ -88,7 +88,8 @@ async fn given_a_shared_settings_when_the_effort_is_raised_then_the_next_request
 
 #[rstest]
 #[tokio::test]
-async fn given_a_long_history_when_the_window_is_lowered_then_the_next_task_is_told_the_room_is_small() {
+async fn given_a_long_history_when_the_window_is_lowered_then_the_next_task_is_told_the_room_is_small()
+ {
     let dir = TempDir::new().unwrap();
     let settings = Settings::new("m");
     let mut store = Store::open(dir.path().join("s.jsonl")).unwrap();

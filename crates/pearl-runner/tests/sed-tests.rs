@@ -70,9 +70,7 @@ fn answers(request: &CompletionRequest) -> Vec<String> {
 fn setup(dir: &TempDir, plan: Plan) -> Runner<Plan> {
     std::fs::write(
         dir.path().join("a.txt"),
-        (1..=80)
-            .map(|n| format!("line {n}\n"))
-            .collect::<String>(),
+        (1..=80).map(|n| format!("line {n}\n")).collect::<String>(),
     )
     .unwrap();
     let store = Store::open(dir.path().join("log.jsonl")).unwrap();
@@ -106,7 +104,7 @@ async fn given_a_row_that_read_a_file_with_sed_when_the_answer_is_read_then_read
 #[rstest]
 #[tokio::test]
 async fn given_a_row_that_piped_a_stream_through_sed_when_the_answer_is_read_then_no_read_is_offered()
-{
+ {
     // The loop only speaks about a file it can name. `git diff | sed` reads a
     // stream the read tool cannot reach; telling the model to use read here
     // would be advice it cannot follow.
@@ -130,7 +128,8 @@ async fn given_a_row_that_piped_a_stream_through_sed_when_the_answer_is_read_the
 
 #[rstest]
 #[tokio::test]
-async fn given_a_row_that_read_with_sed_when_the_log_is_read_back_then_the_loop_s_words_are_absent() {
+async fn given_a_row_that_read_with_sed_when_the_log_is_read_back_then_the_loop_s_words_are_absent()
+{
     let dir = TempDir::new().unwrap();
     let plan = Plan::new(vec![vec![(
         "bash",

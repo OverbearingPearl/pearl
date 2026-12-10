@@ -122,7 +122,7 @@ impl Provider for Drafter {
 #[rstest]
 #[tokio::test]
 async fn given_a_runner_over_a_named_tree_when_its_row_runs_a_command_then_the_tree_is_where_it_writes()
-{
+ {
     let dir = TempDir::new().unwrap();
     let queue = Queue::new();
     // The story is about the root a runner works in, not the sandbox it works

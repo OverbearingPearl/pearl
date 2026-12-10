@@ -22,7 +22,8 @@ fn tree(root: &Path) {
 // and reading everything is how a build directory of tens of gigabytes gets
 // walked to answer a question about a workflow file.
 #[test]
-fn given_hits_in_several_kinds_of_file_when_the_search_names_one_glob_then_only_those_files_answer() {
+fn given_hits_in_several_kinds_of_file_when_the_search_names_one_glob_then_only_those_files_answer()
+{
     let dir = tempfile::TempDir::new().unwrap();
     tree(dir.path());
 
@@ -37,7 +38,10 @@ fn given_hits_in_several_kinds_of_file_when_the_search_names_one_glob_then_only_
     .unwrap();
 
     assert_eq!(found.hits, vec!["ci/release.yml:1:name: melpa".to_string()]);
-    assert_eq!(found.files, 1, "a narrowing that reads everything is not one");
+    assert_eq!(
+        found.files, 1,
+        "a narrowing that reads everything is not one"
+    );
 }
 
 #[test]
@@ -72,7 +76,8 @@ fn given_a_star_that_stands_for_a_run_when_the_glob_is_matched_then_the_whole_na
 }
 
 #[test]
-fn given_a_glob_that_matches_nothing_when_the_search_runs_then_it_says_so_rather_than_returning_the_tree() {
+fn given_a_glob_that_matches_nothing_when_the_search_runs_then_it_says_so_rather_than_returning_the_tree()
+ {
     let dir = tempfile::TempDir::new().unwrap();
     tree(dir.path());
     let found = search::lines_with_scope(

@@ -299,7 +299,7 @@ async fn given_a_child_working_beside_its_parent_when_the_screen_is_read_then_it
 #[rstest]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn given_a_child_the_human_stopped_when_the_product_is_opened_again_then_space_still_goes_on()
- {
+{
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use pearl_tui::App;
 

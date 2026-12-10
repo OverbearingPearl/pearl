@@ -148,9 +148,7 @@ pub fn folds<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Vec<(u64, Cove
 pub fn covered(seq: u64, folds: &[(u64, Coverage)]) -> bool {
     // A summary covers what came before it, so `at > seq` is implied by
     // `seq <= last < at` and the test is the range alone.
-    folds
-        .iter()
-        .any(|(_, c)| c.first <= seq && seq <= c.last)
+    folds.iter().any(|(_, c)| c.first <= seq && seq <= c.last)
 }
 
 /// The ranges a view's summaries stand in for, asked once per entry.

@@ -122,8 +122,7 @@ async fn given_a_task_that_asks_for_children_when_it_runs_then_the_children_sett
 
 #[rstest]
 #[tokio::test]
-async fn given_a_round_that_fans_out_into_two_children_when_it_is_billed_then_the_line_names_two()
-{
+async fn given_a_round_that_fans_out_into_two_children_when_it_is_billed_then_the_line_names_two() {
     let dir = TempDir::new().unwrap();
     let store = Store::open(dir.path().join("s.jsonl")).unwrap();
     let mut a = Runner::new(
@@ -379,7 +378,8 @@ impl Provider for Painter {
 
 #[rstest]
 #[tokio::test]
-async fn given_a_child_that_writes_a_file_when_it_settles_then_the_trunk_holds_it_and_one_undo_takes_it_back() {
+async fn given_a_child_that_writes_a_file_when_it_settles_then_the_trunk_holds_it_and_one_undo_takes_it_back()
+ {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();
     let store = Store::open(dir.path().join("s.jsonl")).unwrap();

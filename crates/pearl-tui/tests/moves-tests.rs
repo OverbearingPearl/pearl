@@ -8,7 +8,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use pearl_core::Queue;
-use pearl_tui::{report_lines, screen, App, InputKind, Mode, Panes};
+use pearl_tui::{App, InputKind, Mode, Panes, report_lines, screen};
 use rstest::rstest;
 
 fn alt(c: char) -> KeyEvent {
@@ -60,8 +60,8 @@ fn draft(app: &App) -> Option<(InputKind, String, bool)> {
 }
 
 #[rstest]
-fn given_an_answer_that_offered_three_moves_and_no_line_open_when_the_human_presses_m_2_then_the_second_move_is_the_line_waiting_to_be_sent(
-) {
+fn given_an_answer_that_offered_three_moves_and_no_line_open_when_the_human_presses_m_2_then_the_second_move_is_the_line_waiting_to_be_sent()
+ {
     let mut app = finished(
         "the loop ran once",
         &["apply the fix", "run the tests", "show the diff"],
@@ -84,8 +84,8 @@ fn given_a_move_taken_into_the_line_when_the_human_presses_enter_then_the_move_i
 }
 
 #[rstest]
-fn given_a_move_taken_into_the_line_when_the_human_presses_escape_twice_then_the_line_is_dropped_and_nothing_is_sent(
-) {
+fn given_a_move_taken_into_the_line_when_the_human_presses_escape_twice_then_the_line_is_dropped_and_nothing_is_sent()
+ {
     let mut app = finished("the loop ran once", &["apply the fix", "run the tests"]);
     let before = app.queue.len();
     app.handle_key(alt('1'));
@@ -103,8 +103,8 @@ fn given_a_move_taken_into_the_line_when_the_human_presses_escape_twice_then_the
 }
 
 #[rstest]
-fn given_words_already_in_the_line_when_the_human_presses_m_1_then_the_move_follows_them_on_a_line_of_its_own(
-) {
+fn given_words_already_in_the_line_when_the_human_presses_m_1_then_the_move_follows_them_on_a_line_of_its_own()
+ {
     let mut app = finished("the loop ran once", &["apply the fix", "run the tests"]);
     app.handle_key(key('a'));
     for c in "the parser".chars() {
@@ -118,8 +118,8 @@ fn given_words_already_in_the_line_when_the_human_presses_m_1_then_the_move_foll
 }
 
 #[rstest]
-fn given_an_answer_that_ended_without_moves_when_the_human_presses_m_1_then_no_line_opens_and_the_surface_says_why(
-) {
+fn given_an_answer_that_ended_without_moves_when_the_human_presses_m_1_then_no_line_opens_and_the_surface_says_why()
+ {
     let mut app = finished("nothing left to do", &[]);
     app.handle_key(alt('1'));
     assert_eq!(app.mode, Mode::Normal);
@@ -133,8 +133,8 @@ fn given_an_answer_that_ended_without_moves_when_the_human_presses_m_1_then_no_l
 }
 
 #[rstest]
-fn given_an_answer_that_offered_two_moves_when_the_human_presses_m_3_then_the_surface_says_how_many_there_were(
-) {
+fn given_an_answer_that_offered_two_moves_when_the_human_presses_m_3_then_the_surface_says_how_many_there_were()
+ {
     let mut app = finished("the loop ran once", &["apply the fix", "run the tests"]);
     app.handle_key(alt('3'));
     assert_eq!(app.mode, Mode::Normal);
@@ -162,8 +162,8 @@ fn given_the_queue_in_one_pane_when_the_human_presses_m_1_then_the_panes_are_lef
 }
 
 #[rstest]
-fn given_a_line_open_for_a_knob_rather_than_for_the_model_when_the_human_presses_m_1_then_the_knob_is_left_as_it_was_and_the_surface_says_why(
-) {
+fn given_a_line_open_for_a_knob_rather_than_for_the_model_when_the_human_presses_m_1_then_the_knob_is_left_as_it_was_and_the_surface_says_why()
+ {
     let mut app = finished("the loop ran once", &["apply the fix"]);
     app.handle_key(key(':'));
     app.handle_key(alt('1'));
@@ -179,8 +179,8 @@ fn given_a_line_open_for_a_knob_rather_than_for_the_model_when_the_human_presses
 }
 
 #[rstest]
-fn given_an_answer_that_ended_with_three_moves_when_the_report_is_drawn_then_the_block_is_gone_and_each_move_wears_its_key(
-) {
+fn given_an_answer_that_ended_with_three_moves_when_the_report_is_drawn_then_the_block_is_gone_and_each_move_wears_its_key()
+ {
     let app = finished(
         "the loop ran once",
         &["apply the fix", "run the tests", "show the diff"],
@@ -204,8 +204,8 @@ fn given_an_answer_that_ended_with_three_moves_when_the_report_is_drawn_then_the
 }
 
 #[rstest]
-fn given_a_task_still_running_when_the_report_is_drawn_then_no_move_is_offered_because_there_is_no_answer_yet(
-) {
+fn given_a_task_still_running_when_the_report_is_drawn_then_no_move_is_offered_because_there_is_no_answer_yet()
+ {
     let queue = Queue::new();
     let (id, _) = queue.append("write the parser");
     queue.start(id).unwrap();
@@ -219,8 +219,8 @@ fn given_a_task_still_running_when_the_report_is_drawn_then_no_move_is_offered_b
 }
 
 #[rstest]
-fn given_a_move_too_long_for_the_pane_when_the_report_is_drawn_then_it_wraps_under_itself_rather_than_under_the_key(
-) {
+fn given_a_move_too_long_for_the_pane_when_the_report_is_drawn_then_it_wraps_under_itself_rather_than_under_the_key()
+ {
     let long = "read the three files the parser touches and say which one owns the loop";
     let app = finished("the loop ran once", &[long]);
     let drawn = screen(&app, 40, 40);
@@ -243,8 +243,8 @@ fn given_a_move_too_long_for_the_pane_when_the_report_is_drawn_then_it_wraps_und
 }
 
 #[rstest]
-fn given_an_answer_with_a_move_when_the_report_is_drawn_then_the_move_is_chrome_not_words_of_the_answer(
-) {
+fn given_an_answer_with_a_move_when_the_report_is_drawn_then_the_move_is_chrome_not_words_of_the_answer()
+ {
     let app = finished("the loop ran once", &["apply the fix"]);
     let lines = report_lines(&app, 60);
     let line = lines
@@ -340,8 +340,8 @@ fn given_the_keys_drawn_one_way_when_the_style_changes_then_the_pane_redraws_the
 }
 
 #[rstest]
-fn given_a_task_with_no_answer_yet_when_m1_is_pressed_then_the_notice_says_that_rather_than_nothing(
-) {
+fn given_a_task_with_no_answer_yet_when_m1_is_pressed_then_the_notice_says_that_rather_than_nothing()
+ {
     // A running row and an answer that offered nothing are two different
     // silences, and the one thing a refusal must not do is leave the human
     // guessing which one they are in.
@@ -375,8 +375,8 @@ fn given_a_move_taken_into_an_empty_line_when_the_human_types_then_the_words_com
 }
 
 #[rstest]
-fn given_a_draft_left_for_the_work_when_m1_is_pressed_then_the_move_is_added_and_the_keys_stay_with_the_work(
-) {
+fn given_a_draft_left_for_the_work_when_m1_is_pressed_then_the_move_is_added_and_the_keys_stay_with_the_work()
+ {
     // Tab gives the keys back to the queue on purpose; a move taken while
     // reading is no cue to take them away again.
     let mut app = finished("the loop ran once", &["apply the fix", "run the tests"]);

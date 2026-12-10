@@ -109,7 +109,11 @@ fn given_an_open_size_list_when_a_size_is_chosen_then_it_is_in_force() {
         }
         app.handle_key(key(KeyCode::Down));
     }
-    assert_eq!(app.picker, Some(last), "the cursor never reached the last rung");
+    assert_eq!(
+        app.picker,
+        Some(last),
+        "the cursor never reached the last rung"
+    );
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.settings.window(), 1_000_000);
     assert!(app.picker.is_none(), "choosing left the list open");
@@ -554,7 +558,7 @@ fn given_a_marked_row_when_it_is_chosen_then_the_line_is_what_enters_the_notice(
 
 #[rstest]
 fn given_the_address_stage_when_another_apis_path_is_typed_then_it_is_read_as_chat_and_the_stage_says_so()
-{
+ {
     let mut app = app_with(2);
     app.handle_key(key(KeyCode::Char('M')));
     app.handle_key(key(KeyCode::Char('a')));
@@ -584,7 +588,10 @@ fn given_the_address_stage_when_another_apis_path_is_typed_then_it_is_read_as_ch
         said.contains("https://api.anthropic.com/v1/chat/completions"),
         "the corrected wire address was not named: {said}"
     );
-    assert!(app.picker.is_none(), "the address list stayed over the stage");
+    assert!(
+        app.picker.is_none(),
+        "the address list stayed over the stage"
+    );
 }
 
 /// Type a whole string, one keystroke at a time: a story about an address the
@@ -914,7 +921,7 @@ fn given_two_ids_where_one_prefixes_the_other_when_the_shorter_is_chosen_then_th
 
 #[rstest]
 fn given_a_deployment_already_paid_for_in_authinfo_when_the_address_list_opens_then_its_vendor_base_is_offered()
-{
+ {
     // The human should not have to export PEARL_BASE_URL for a machine they
     // already hold a key for: the list is where an endpoint is chosen, and it
     // can name the address without being told the vendor's path.
@@ -1000,11 +1007,18 @@ fn given_the_address_list_when_the_cursor_is_moved_past_an_end_then_it_wraps_to_
     app.handle_key(key(KeyCode::Char('M')));
     app.handle_key(key(KeyCode::Char('a')));
     let rows = app.picker_rows().len();
-    assert!(rows > 5, "the address list is too short to be worth wrapping");
+    assert!(
+        rows > 5,
+        "the address list is too short to be worth wrapping"
+    );
     for _ in 0..rows - 1 {
         app.handle_key(key(KeyCode::Down));
     }
-    assert_eq!(app.picker, Some(rows - 1), "the cursor did not reach the end");
+    assert_eq!(
+        app.picker,
+        Some(rows - 1),
+        "the cursor did not reach the end"
+    );
     app.handle_key(key(KeyCode::Down));
     // Wrapping is what makes the bottom affordable: the list is as long as the
     // houses a human has heard of, and stopping at the end costs every row.

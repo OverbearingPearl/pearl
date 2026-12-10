@@ -12,8 +12,8 @@ fn key(code: KeyCode) -> KeyEvent {
 }
 
 #[rstest]
-fn given_a_resumed_list_when_start_is_pressed_on_the_middle_row_then_the_screen_says_where_work_resumes(
-) {
+fn given_a_resumed_list_when_start_is_pressed_on_the_middle_row_then_the_screen_says_where_work_resumes()
+ {
     let source = Queue::new();
     let (a, _) = source.append("earlier work");
     let (b, _) = source.append("chosen work");

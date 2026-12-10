@@ -1237,11 +1237,15 @@ fn given_vim_keys_when_the_help_is_read_then_files_names_capital_f() {
 
     let drawn = screen(&app, 100, 60);
     assert!(
-        drawn.lines().any(|line| line.trim_start().starts_with("F ")),
+        drawn
+            .lines()
+            .any(|line| line.trim_start().starts_with("F ")),
         "the vim help did not name F:\n{drawn}"
     );
     assert!(
-        !drawn.lines().any(|line| line.trim_start().starts_with("f ")),
+        !drawn
+            .lines()
+            .any(|line| line.trim_start().starts_with("f ")),
         "the vim help still offers the page key for files:\n{drawn}"
     );
 }
@@ -1251,9 +1255,14 @@ fn given_vim_keys_when_the_queue_is_drawn_then_the_row_names_capital_f() {
     let app = app_with(1, Keys::Vim);
 
     let drawn = screen(&app, 140, 20);
-    assert!(drawn.contains("F files"), "the vim row did not name F:\n{drawn}");
     assert!(
-        !drawn.lines().any(|line| line.trim_start().starts_with("f files")),
+        drawn.contains("F files"),
+        "the vim row did not name F:\n{drawn}"
+    );
+    assert!(
+        !drawn
+            .lines()
+            .any(|line| line.trim_start().starts_with("f files")),
         "the vim row still offers the page key for files:\n{drawn}"
     );
 }
@@ -1273,7 +1282,10 @@ fn given_a_closed_files_screen_when_the_request_key_is_pressed_then_the_request_
     app.handle_key(key(KeyCode::Char('v')));
 
     assert!(app.read, "v did not open the request screen");
-    assert_eq!(app.read_text, None, "the old file list is still in the screen");
+    assert_eq!(
+        app.read_text, None,
+        "the old file list is still in the screen"
+    );
     let drawn = screen(&app, 80, 20);
     assert!(
         drawn.contains("a long answer") && !drawn.contains("src/lib.rs"),
@@ -1334,7 +1346,7 @@ fn offered(style: Keys, capable: bool) -> Vec<String> {
 
 #[rstest]
 fn given_the_plain_style_when_the_windows_keys_are_offered_then_they_are_named_as_the_counter_writes_them()
-{
+ {
     let keys = offered(Keys::Plain, false);
     for name in ["M-⇧", "M-⇩", "M-PgUp", "M-PgDn", "PgUp", "Home", "⇦", "⏎"] {
         assert!(
@@ -1363,7 +1375,7 @@ fn given_the_vim_style_when_the_windows_keys_are_offered_then_a_chord_is_offered
 
 #[rstest]
 fn given_the_emacs_style_when_the_terminal_sends_shift_with_control_then_the_shifted_page_is_offered()
-{
+ {
     let capable = offered(Keys::Emacs, true);
     for name in ["C-M-S-v", "C-M-<", "C-M->"] {
         assert!(
@@ -1402,14 +1414,17 @@ fn given_the_row_when_its_keys_are_offered_then_each_one_carries_the_group_the_s
 }
 
 #[rstest]
-fn given_the_verbs_when_the_keys_are_offered_then_the_moves_are_offered_under_the_names_the_log_counts() {
+fn given_the_verbs_when_the_keys_are_offered_then_the_moves_are_offered_under_the_names_the_log_counts()
+ {
     // `pearl --usage` reads the log, and the log counts `M-1`; the help screen
     // writes `Alt+1` for the same key. One table, both spellings, so a key can
     // never be offered in one and missing from the other.
     let offered = pearl_tui::offered_keys(pearl_core::Keys::Plain, true);
     for name in ["M-1", "M-2", "M-3"] {
         assert!(
-            offered.iter().any(|(group, key)| *group == "work" && key == name),
+            offered
+                .iter()
+                .any(|(group, key)| *group == "work" && key == name),
             "{name} is not offered: {offered:?}"
         );
     }
@@ -1498,7 +1513,8 @@ fn given_a_held_part_when_the_cursor_carries_then_it_does_not_stop_on_the_pause(
 }
 
 #[rstest]
-fn given_a_row_written_by_a_human_when_the_screen_is_drawn_then_it_says_the_row_is_theirs_to_start() {
+fn given_a_row_written_by_a_human_when_the_screen_is_drawn_then_it_says_the_row_is_theirs_to_start()
+{
     // Composing a list is the moment the human is not ready to pay for it, so
     // the row they wrote stands still. Three places answer with one voice: the
     // badge that means "waits for you", the legend's key, and the line that

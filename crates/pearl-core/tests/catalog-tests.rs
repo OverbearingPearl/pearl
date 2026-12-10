@@ -5,9 +5,7 @@
 //! the first is a field that will disagree with it. The key is not here at
 //! all: it belongs to whoever runs the machine, and pearl only looks for it.
 
-use pearl_core::catalog::{
-    complete_endpoint, normalize_endpoint, protocol_complaint, wire_url,
-};
+use pearl_core::catalog::{complete_endpoint, normalize_endpoint, protocol_complaint, wire_url};
 use pearl_core::{Candidate, Settings};
 use rstest::rstest;
 
@@ -292,8 +290,8 @@ fn given_an_address_whose_first_label_is_not_the_house_when_its_house_is_read_th
 }
 
 #[rstest]
-fn given_a_model_gateway_whose_first_label_is_a_deployment_when_its_house_is_read_then_the_vendor_is_named(
-) {
+fn given_a_model_gateway_whose_first_label_is_a_deployment_when_its_house_is_read_then_the_vendor_is_named()
+ {
     // A dedicated Bailian deployment puts its own id where the house normally
     // sits -- `llm-…`, `token-plan` -- and the vendor is the domain it lives
     // under. The dialect belongs to the gateway, not to the deployment, so
@@ -366,7 +364,7 @@ fn given_the_published_bases_when_they_are_read_then_each_is_normalised_unique_a
 
 #[rstest]
 fn given_a_host_the_user_already_holds_a_key_for_when_its_base_is_asked_for_then_the_vendor_path_is_kept()
-{
+ {
     // The machine is a host in authinfo; the path is the vendor's, not the
     // user's to remember. A deployment under a vendor domain gets that
     // vendor's documented path; a host under no known house gets no guess.
@@ -432,7 +430,8 @@ fn given_an_address_without_a_scheme_when_it_is_completed_then_the_host_decides_
 }
 
 #[rstest]
-fn given_a_house_written_without_tls_when_it_is_completed_then_the_refusal_names_the_https_address() {
+fn given_a_house_written_without_tls_when_it_is_completed_then_the_refusal_names_the_https_address()
+{
     let why = complete_endpoint("http://openrouter.ai/api/v1")
         .expect_err("a key would have crossed the network in the clear");
     assert!(
@@ -453,7 +452,10 @@ fn given_this_machine_written_with_tls_when_it_is_completed_then_the_human_s_sch
 
 #[rstest]
 #[case("https://api.openai.com/v1/responses", "https://api.openai.com/v1")]
-#[case("https://api.anthropic.com/v1/messages", "https://api.anthropic.com/v1")]
+#[case(
+    "https://api.anthropic.com/v1/messages",
+    "https://api.anthropic.com/v1"
+)]
 fn given_another_api_s_path_when_it_is_completed_then_it_is_read_as_chat_and_the_note_says_so(
     #[case] typed: &str,
     #[case] base: &str,

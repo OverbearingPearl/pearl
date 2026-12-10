@@ -102,7 +102,7 @@ async fn given_work_done_in_another_topic_when_a_task_runs_then_it_reads_the_row
 #[rstest]
 #[tokio::test]
 async fn given_a_finished_shared_row_when_a_task_in_a_topic_runs_then_the_shared_talk_stays_off_the_wire()
-{
+ {
     let dir = TempDir::new().unwrap();
     let mut store = Store::open(dir.path().join("log.jsonl")).unwrap();
     let queue = Queue::new();
@@ -142,7 +142,7 @@ async fn given_a_finished_shared_row_when_a_task_in_a_topic_runs_then_the_shared
 #[rstest]
 #[tokio::test]
 async fn given_a_queued_row_below_the_cursor_when_the_earlier_row_runs_then_the_later_row_is_not_uploaded()
-{
+ {
     let dir = TempDir::new().unwrap();
     let mut store = Store::open(dir.path().join("log.jsonl")).unwrap();
     let queue = Queue::new();

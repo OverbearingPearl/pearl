@@ -69,9 +69,9 @@ impl Entry {
 
     fn task(&self) -> &str {
         match self {
-            Entry::Shell { task, .. }
-            | Entry::File { task, .. }
-            | Entry::Landing { task, .. } => task,
+            Entry::Shell { task, .. } | Entry::File { task, .. } | Entry::Landing { task, .. } => {
+                task
+            }
         }
     }
 }

@@ -319,9 +319,7 @@ fn given_a_topic_with_a_part_running_when_it_is_taken_then_the_part_keeps_workin
 }
 
 #[rstest]
-fn given_two_queued_when_the_second_is_taken_placed_now_then_no_key_is_owed(
-    empty: Queue,
-) {
+fn given_two_queued_when_the_second_is_taken_placed_now_then_no_key_is_owed(empty: Queue) {
     let (a, _) = empty.append("A");
     let (b, _) = empty.append("B");
     empty.hold(a, "").unwrap();
@@ -457,7 +455,9 @@ fn given_a_paused_task_when_it_is_lifted_and_put_down_then_it_stays_stopped(
         "the row is paused where it was, so the frame has to survive"
     );
     assert!(
-        !events.iter().any(|e| matches!(e, Event::Resumed { id: i } if *i == id)),
+        !events
+            .iter()
+            .any(|e| matches!(e, Event::Resumed { id: i } if *i == id)),
         "the landing said the row goes on: {events:?}"
     );
     q.run(id).unwrap();
@@ -483,7 +483,9 @@ fn given_a_paused_task_when_the_lift_is_given_back_then_it_stays_stopped(
         "the escape started a row the human had stopped"
     );
     assert!(
-        !events.iter().any(|e| matches!(e, Event::Resumed { id: i } if *i == id)),
+        !events
+            .iter()
+            .any(|e| matches!(e, Event::Resumed { id: i } if *i == id)),
         "the hand said the row goes on: {events:?}"
     );
 }
@@ -1448,7 +1450,8 @@ fn given_words_a_human_typed_when_the_runner_looks_then_the_row_waits_for_the_wo
 }
 
 #[rstest]
-fn given_words_a_human_typed_inside_a_finished_topic_when_the_runner_looks_then_the_topic_is_open_and_nothing_runs() {
+fn given_words_a_human_typed_inside_a_finished_topic_when_the_runner_looks_then_the_topic_is_open_and_nothing_runs()
+ {
     // The topic has to open, or the part has no path to the runner at all; but
     // opening is not running, and the line costs nothing until the part is let
     // go.
@@ -1514,9 +1517,14 @@ fn given_a_topic_written_by_a_human_when_it_lands_then_it_is_not_a_held_row() {
     // topic is not stopped: it has not begun, because there is nothing in it.
     let q = Queue::new();
 
-    let (id, _) = q.place_held(Request::topic("parser"), Position::Root).unwrap();
+    let (id, _) = q
+        .place_held(Request::topic("parser"), Position::Root)
+        .unwrap();
 
-    assert!(!q.get(id).unwrap().held, "a place wore the mark of a stopped line");
+    assert!(
+        !q.get(id).unwrap().held,
+        "a place wore the mark of a stopped line"
+    );
     assert_eq!(q.next_queued(), None, "a topic was handed to the runner");
 }
 

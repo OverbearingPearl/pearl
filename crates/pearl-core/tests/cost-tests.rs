@@ -20,7 +20,10 @@ fn given_two_rounds_when_their_costs_are_added_then_the_totals_are_the_sum() {
 fn given_a_cost_when_it_is_written_then_it_is_short_and_unitful() {
     assert_eq!(Cost::round(1234, 340, 2400).describe(), "↑1.2k+0 ↓340 2.4s");
     assert_eq!(Cost::round(900, 12, 500).describe(), "↑900+0 ↓12 0.5s");
-    assert_eq!(Cost::round(1000, 10, 90_000).describe(), "↑1.0k+0 ↓10 1m30s");
+    assert_eq!(
+        Cost::round(1000, 10, 90_000).describe(),
+        "↑1.0k+0 ↓10 1m30s"
+    );
 }
 
 #[rstest]
@@ -33,7 +36,10 @@ fn given_a_night_that_read_millions_when_its_cost_is_written_then_the_unit_climb
         Cost::round(1_456_700, 340, 2400).describe(),
         "↑1.5m+0 ↓340 2.4s"
     );
-    assert_eq!(Cost::round(1_050_000, 340, 2400).describe(), "↑1.1m+0 ↓340 2.4s");
+    assert_eq!(
+        Cost::round(1_050_000, 340, 2400).describe(),
+        "↑1.1m+0 ↓340 2.4s"
+    );
     assert_eq!(
         Cost::round(999_949, 340, 2400).describe(),
         "↑999.9k+0 ↓340 2.4s"
@@ -115,7 +121,10 @@ fn given_a_retry_that_left_rounds_out_when_the_ledger_is_read_then_it_says_how_m
     let mut cost = Cost::round(900, 30, 1200);
     cost.window_full = 1;
     cost.left_out = 5;
-    assert_eq!(cost.ledger().as_deref(), Some("0% cached · the window was full once, 5 rounds left out"));
+    assert_eq!(
+        cost.ledger().as_deref(),
+        Some("0% cached · the window was full once, 5 rounds left out")
+    );
 
     let mut one = Cost::round(900, 30, 1200);
     one.window_full = 2;
@@ -223,7 +232,8 @@ fn given_a_round_that_read_more_than_it_added_when_it_is_billed_then_it_says_bot
 }
 
 #[rstest]
-fn given_a_round_that_re_read_everything_it_already_knew_when_it_is_billed_then_the_second_half_is_the_cache() {
+fn given_a_round_that_re_read_everything_it_already_knew_when_it_is_billed_then_the_second_half_is_the_cache()
+ {
     // The second half is the provider's own cached count and not the rest of
     // the prompt: a round that added a hundred tokens of a 1500-token prompt
     // rides a cache that served all 1400, and the line has to say 1400 -- the
