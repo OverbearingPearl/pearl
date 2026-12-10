@@ -209,6 +209,13 @@ pub fn log(path: &std::path::Path, resumed: bool) -> Result<Store, pearl_log::St
 /// mode switch. Before the mark is written, copy the file beside it and hand
 /// the path back: the way back is then `pearl --log <that file>`, not a repair.
 ///
+/// The copy is named for the moment it was cut, `before-fresh.20261210T194107`,
+/// because the log records no time of its own: a counter would say how many
+/// fresh starts ago the run was kept, and the human looking for it remembers
+/// Tuesday evening, not the seventh copy. A second start within the same
+/// second takes the next suffix rather than overwriting the first; the name
+/// is claimed with `create_new` so two launches cannot pick the same one.
+///
 /// Nothing is copied when there is no file or it is empty: a beginning is not
 /// a loss. The copy is refused rather than skipped when it cannot be made,
 /// because a fresh launch that could not keep the run before it is the one
@@ -228,17 +235,32 @@ pub fn keep_before_fresh(path: &std::path::Path) -> std::io::Result<Option<PathB
         .and_then(|s| s.to_str())
         .unwrap_or("pearl-log");
     let extension = path.extension().and_then(|s| s.to_str()).unwrap_or("jsonl");
+    let stamp = jiff::ZonedDateTime::now()
+        .strftime("%Y%m%dT%H%M%S")
+        .to_string();
     for n in 1..=999 {
         let name = if n == 1 {
-            format!("{stem}.before-fresh.{extension}")
+            format!("{stem}.before-fresh.{stamp}.{extension}")
         } else {
-            format!("{stem}.before-fresh-{n}.{extension}")
+            format!("{stem}.before-fresh.{stamp}-{n}.{extension}")
         };
         let candidate = dir.join(name);
-        if candidate.exists() {
-            continue;
+        let mut out = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        let copied = std::fs::File::open(path)
+            .and_then(|mut input| std::io::copy(&mut input, &mut out))
+            .map(|_| ());
+        if let Err(e) = copied {
+            let _ = std::fs::remove_file(&candidate);
+            return Err(e);
         }
-        std::fs::copy(path, &candidate)?;
         return Ok(Some(candidate));
     }
     Err(std::io::Error::new(

@@ -22,6 +22,7 @@ pearl-tools.workspace = true
 pearl-tui.workspace = true
 anyhow.workspace = true
 clap.workspace = true
+jiff.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
