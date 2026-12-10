@@ -188,3 +188,64 @@ fn given_no_root_when_a_run_is_planned_then_the_tree_is_the_one_the_shell_is_sta
     assert_eq!(root, PathBuf::from("."));
     assert_eq!(log, PathBuf::from("pearl-log.jsonl"));
 }
+
+// The report is a mode, so it is a subcommand: `--usage` was a flag that also
+// won over a subcommand written after it, which made two spellings for one
+// act and let `pearl --usage run fix` read a log instead of running anything.
+#[rstest]
+fn given_the_usage_subcommand_when_planned_then_it_reads_the_default_log() {
+    assert_eq!(
+        plan(&["pearl", "usage"]).unwrap(),
+        Plan::Usage {
+            log: "pearl-log.jsonl".into()
+        }
+    );
+}
+
+#[rstest]
+fn given_the_usage_subcommand_and_a_named_log_when_planned_then_it_reads_that_file() {
+    assert_eq!(
+        plan(&["pearl", "usage", "--log", "/tmp/x.jsonl"]).unwrap(),
+        Plan::Usage {
+            log: "/tmp/x.jsonl".into()
+        }
+    );
+}
+
+#[rstest]
+fn given_the_old_usage_flag_when_planned_then_it_is_an_error() {
+    assert!(plan(&["pearl", "--usage"]).is_err());
+}
+
+// The default already carries on, so `--resume` never changed a launch. A
+// hidden flag that promises a difference it does not make is a word the help
+// cannot explain.
+#[rstest]
+fn given_the_retired_resume_flag_when_planned_then_it_is_an_error() {
+    assert!(plan(&["pearl", "--resume"]).is_err());
+}
+
+#[rstest]
+fn given_a_fresh_flag_after_the_queue_subcommand_when_planned_then_the_launch_begins_again() {
+    assert_eq!(
+        plan(&["pearl", "queue", "--fresh"]).unwrap(),
+        Plan::Surface {
+            log: "pearl-log.jsonl".into(),
+            root: ".".into(),
+            resumed: false
+        }
+    );
+}
+
+// A report opens nothing, so a flag that starts a conversation is not one of
+// its modifiers: accepting it would be a word that promises a difference the
+// mode cannot make.
+#[rstest]
+fn given_a_fresh_flag_on_the_report_when_planned_then_it_is_an_error() {
+    assert!(plan(&["pearl", "usage", "--fresh"]).is_err());
+}
+
+#[rstest]
+fn given_a_fresh_flag_before_the_report_when_planned_then_it_is_an_error() {
+    assert!(plan(&["pearl", "--fresh", "usage"]).is_err());
+}

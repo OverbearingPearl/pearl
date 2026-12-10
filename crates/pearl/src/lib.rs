@@ -1,8 +1,14 @@
 //! pearl --- what the command line asks for, as a value.
 //!
-//! The arguments decide one thing: open the surface, or run one task and exit.
-//! That decision is made here rather than inside `main` so a story can read it
-//! without starting a terminal, and so the binary stays a switch over a plan.
+//! The arguments decide one thing: open the surface, run one task and exit, or
+//! read the log's usage and exit. That decision is made here rather than inside
+//! `main` so a story can read it without starting a terminal, and so the binary
+//! stays a switch over a plan.
+//!
+//! A mode is a subcommand and a modifier is a flag: `run`, `queue` and `usage`
+//! name what the program does, while `--root`, `--log` and `--fresh` describe
+//! how it does it. One mode has one spelling, so a modifier never stands in
+//! for a command.
 
 use std::path::PathBuf;
 
@@ -74,21 +80,16 @@ struct Cli {
     // flag said the default was a different program.
     #[arg(long, default_value = "pearl-log.jsonl", global = true)]
     log: PathBuf,
-    /// Print what this directory's log says about key use, then leave.
-    #[arg(long, global = true)]
-    usage: bool,
     /// Start a new conversation, leaving the last run's list and words behind.
     // The default is to carry on: a person who leaves and comes back to a
     // directory expects their list, and a queue that empties itself with the
     // window is a working memory the surface threw away. `--fresh` is for
     // starting over on purpose -- and the one launch that writes the mark the
-    // view starts after.
-    #[arg(long, global = true)]
+    // view starts after. It is not global: a report opens nothing, so a flag
+    // that starts a conversation has nothing to say there. Writing it before
+    // the report is refused for the same reason.
+    #[arg(long)]
     fresh: bool,
-    /// Carry on with the last run, and say so if there is nothing to carry on
-    /// with. The default already does this; the flag makes it explicit.
-    #[arg(long, global = true, hide = true)]
-    resume: bool,
 }
 
 #[derive(Subcommand)]
@@ -100,11 +101,18 @@ enum Command {
         /// The model to use for this request.
         #[arg(long, default_value = "deepseek-chat")]
         model: String,
+        /// Start a new conversation instead of carrying the last one on.
+        #[arg(long)]
+        fresh: bool,
     },
-    /// Open the queue as a live flow surface (the default).
-    Queue {},
+    /// Open the queue as a live flow surface. This is what no subcommand means.
+    Queue {
+        /// Start a new conversation instead of carrying the last one on.
+        #[arg(long)]
+        fresh: bool,
+    },
     /// Say which keys this log shows a human pressing, and leave.
-    Usage { log: PathBuf },
+    Usage {},
 }
 
 /// Read the arguments into the plan they describe. A usage error, `--help` and
@@ -112,25 +120,33 @@ enum Command {
 /// exits on rather than deciding here.
 pub fn plan(args: impl IntoIterator<Item = String>) -> Result<Plan, clap::Error> {
     let cli = Cli::try_parse_from(args)?;
-    let resumed = !cli.fresh;
-    if cli.usage {
-        return Ok(Plan::Usage { log: cli.log });
+    if cli.fresh && matches!(&cli.command, Some(Command::Usage {})) {
+        return Err(clap::Error::raw(
+            clap::error::ErrorKind::ArgumentConflict,
+            "`--fresh` starts a conversation; the usage report opens none\n",
+        ));
     }
     let root = cli.root;
     let log = log_in(&root, cli.log);
     Ok(match cli.command {
-        Some(Command::Run { task, model }) => Plan::Run {
+        Some(Command::Run { task, model, fresh }) => Plan::Run {
             task,
             model,
             log,
             root,
-            resumed,
+            resumed: !(cli.fresh || fresh),
         },
-        Some(Command::Usage { log }) => Plan::Usage {
-            log: log_in(&root, log),
+        Some(Command::Usage {}) => Plan::Usage { log },
+        Some(Command::Queue { fresh }) => Plan::Surface {
+            log,
+            root,
+            resumed: !(cli.fresh || fresh),
         },
-        Some(Command::Queue {}) => Plan::Surface { log, root, resumed },
-        None => Plan::Surface { log, root, resumed },
+        None => Plan::Surface {
+            log,
+            root,
+            resumed: !cli.fresh,
+        },
     })
 }
 

@@ -1,4 +1,4 @@
-//! Stories for `pearl --usage`: what a log of presses says back.
+//! Stories for `pearl usage`: what a log of presses says back.
 //!
 //! The report is for a human asking whether the screen names the keys a hand
 //! reaches for. So it owes the other half too: the keys the screen offers that
@@ -28,13 +28,13 @@ fn usage_entry(path: &Path, presses: &[(&str, u64)]) {
     std::fs::write(path, format!("{entry}\n")).unwrap();
 }
 
-/// What `pearl --usage` prints for a log, as the human sees it.
+/// What `pearl usage` prints for a log, as the human sees it.
 fn report(path: &Path) -> String {
     // The row the report measures against is the one the config names, so the
     // story keeps a config of its own: a machine set to vim would otherwise
     // decide what this story is about.
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_pearl"))
-        .arg("--usage")
+        .arg("usage")
         .arg("--log")
         .arg(path)
         .env("PEARL_CONFIG", path.with_file_name("config"))
@@ -49,7 +49,7 @@ fn report(path: &Path) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
-/// What `pearl --usage` prints for a log when a human runs it in a terminal.
+/// What `pearl usage` prints for a log when a human runs it in a terminal.
 ///
 /// Not `report`: a pipe is not a terminal, and the difference is the whole
 /// point. A terminal is a program that answers what is written to it, and
@@ -67,12 +67,12 @@ fn report_in_a_terminal(path: &Path, budget: std::time::Duration) -> String {
     // The two families spell it differently: the BSD one runs the words after
     // the typescript file, the GNU one only a shell command string.
     if cfg!(target_os = "macos") {
-        command.args(["-q", "/dev/null", env!("CARGO_BIN_EXE_pearl"), "--usage"]);
+        command.args(["-q", "/dev/null", env!("CARGO_BIN_EXE_pearl"), "usage"]);
         command.arg("--log").arg(path);
     } else {
         command.args(["-q", "-e", "-c"]);
         command.arg(format!(
-            "{} --usage --log {}",
+            "{} usage --log {}",
             env!("CARGO_BIN_EXE_pearl"),
             path.display()
         ));
