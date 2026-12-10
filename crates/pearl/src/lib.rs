@@ -19,6 +19,10 @@ use pearl_provider::Provider;
 use pearl_runner::{Policy, Runner, RunnerError};
 use pearl_tools::Scope;
 
+/// The log a launch opens when the human names none: every run in this
+/// directory, beside the tree it was first launched in.
+const DEFAULT_LOG: &str = "pearl-log.jsonl";
+
 /// What the arguments ask pearl to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plan {
@@ -33,6 +37,10 @@ pub enum Plan {
         /// Whether the launch kept the conversation the last run left off
         /// instead of beginning one of its own.
         resumed: bool,
+        /// Whether the human named the file with `--log`. A named log is a
+        /// promise the file is there; only the flagless default may open a
+        /// new one, and only `--fresh` says so on purpose.
+        named: bool,
     },
     /// Print what the log says about key use, then leave. It opens nothing and
     /// changes nothing: a report is read, not acted on.
@@ -52,6 +60,8 @@ pub enum Plan {
         root: PathBuf,
         /// Whether the launch kept the conversation the last run left off.
         resumed: bool,
+        /// Whether the human named the file with `--log`.
+        named: bool,
     },
 }
 
@@ -70,7 +80,9 @@ struct Cli {
     /// file in the directory they happen to be standing in.
     #[arg(long, short = 'C', default_value = ".", global = true)]
     root: PathBuf,
-    /// Where the conversation is written and read.
+    /// Where the conversation is written and read. Defaults to
+    /// `pearl-log.jsonl` in the root. A file named with `--log` must already
+    /// hold a conversation: `--fresh` is how a new one is begun.
     // A log is every run in a directory: each launch opens this file, the
     // log is replayed on every request, and fold only folds at the
     // threshold. So the file has to be nameable from the default entry point
@@ -78,8 +90,8 @@ struct Cli {
     // goes on appending to the log every earlier run wrote. Global for that
     // reason: `queue` only means "the default", and asking for it to pass a
     // flag said the default was a different program.
-    #[arg(long, default_value = "pearl-log.jsonl", global = true)]
-    log: PathBuf,
+    #[arg(long, global = true)]
+    log: Option<PathBuf>,
     /// Start a new conversation, leaving the last run's list and words behind.
     /// The file before the mark is kept beside it and named, so
     /// `--log <that file>` still reads the run just left.
@@ -131,7 +143,8 @@ pub fn plan(args: impl IntoIterator<Item = String>) -> Result<Plan, clap::Error>
         ));
     }
     let root = cli.root;
-    let log = log_in(&root, cli.log);
+    let named = cli.log.is_some();
+    let log = log_in(&root, cli.log.unwrap_or_else(|| PathBuf::from(DEFAULT_LOG)));
     Ok(match cli.command {
         Some(Command::Run { task, model, fresh }) => Plan::Run {
             task,
@@ -139,17 +152,20 @@ pub fn plan(args: impl IntoIterator<Item = String>) -> Result<Plan, clap::Error>
             log,
             root,
             resumed: !(cli.fresh || fresh),
+            named,
         },
         Some(Command::Usage {}) => Plan::Usage { log },
         Some(Command::Queue { fresh }) => Plan::Surface {
             log,
             root,
             resumed: !(cli.fresh || fresh),
+            named,
         },
         None => Plan::Surface {
             log,
             root,
             resumed: !cli.fresh,
+            named,
         },
     })
 }
@@ -229,7 +245,14 @@ pub fn keep_before_fresh(path: &std::path::Path) -> std::io::Result<Option<PathB
     if length == 0 {
         return Ok(None);
     }
-    let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    // The name is printed for a human to type back, so it must be the path
+    // from the root of the filesystem, with no `..` to resolve in the head:
+    // the same words work from any shell.
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let dir = std::fs::canonicalize(dir)?;
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())

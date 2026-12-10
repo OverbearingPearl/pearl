@@ -19,7 +19,8 @@ fn given_no_subcommand_when_planned_then_the_surface_opens() {
         Plan::Surface {
             log: "pearl-log.jsonl".into(),
             root: ".".into(),
-            resumed: true
+            resumed: true,
+            named: false
         }
     );
 }
@@ -37,7 +38,8 @@ fn given_a_named_log_when_the_surface_is_planned_then_it_is_the_file_it_writes()
         Plan::Surface {
             log: "/tmp/other.jsonl".into(),
             root: ".".into(),
-            resumed: true
+            resumed: true,
+            named: true
         }
     );
 }
@@ -49,7 +51,8 @@ fn given_the_queue_subcommand_when_planned_then_it_opens_the_default_log() {
         Plan::Surface {
             log: "pearl-log.jsonl".into(),
             root: ".".into(),
-            resumed: true
+            resumed: true,
+            named: false
         }
     );
 }
@@ -83,7 +86,8 @@ fn given_the_run_subcommand_with_flags_when_planned_then_the_flags_win() {
             model: "qwen".into(),
             log: "s.jsonl".into(),
             root: ".".into(),
-            resumed: true
+            resumed: true,
+            named: true
         }
     );
 }
@@ -107,7 +111,8 @@ fn given_the_surface_and_a_named_log_when_planned_then_it_writes_that_file() {
         Plan::Surface {
             log: "/tmp/new.jsonl".into(),
             root: ".".into(),
-            resumed: true
+            resumed: true,
+            named: true
         }
     );
 }
@@ -123,7 +128,8 @@ fn given_a_fresh_flag_when_the_surface_is_planned_then_the_launch_begins_again()
         Plan::Surface {
             log: "pearl-log.jsonl".into(),
             root: ".".into(),
-            resumed: false
+            resumed: false,
+            named: false
         }
     );
 }
@@ -150,7 +156,8 @@ fn given_a_root_when_the_surface_is_planned_then_the_log_lands_in_that_tree() {
         Plan::Surface {
             log: PathBuf::from("/work/other/pearl-log.jsonl"),
             root: "/work/other".into(),
-            resumed: true
+            resumed: true,
+            named: false
         }
     );
 }
@@ -174,7 +181,8 @@ fn given_a_root_and_an_absolute_log_when_a_run_is_planned_then_the_log_is_the_on
             model: "deepseek-chat".into(),
             log: "/tmp/x.jsonl".into(),
             root: "/work/other".into(),
-            resumed: true
+            resumed: true,
+            named: true
         }
     );
 }
@@ -232,7 +240,8 @@ fn given_a_fresh_flag_after_the_queue_subcommand_when_planned_then_the_launch_be
         Plan::Surface {
             log: "pearl-log.jsonl".into(),
             root: ".".into(),
-            resumed: false
+            resumed: false,
+            named: false
         }
     );
 }

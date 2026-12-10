@@ -116,8 +116,12 @@ to a directory carries on with it, so the default launch writes no mark: the
 model reads the messages the last run left off and the human gets their list back.
 `--fresh` is the launch that appends the mark, and the view starts after it —
 starting over is a thing a person says on purpose, not the shape of a new
-window. The file before the mark is kept beside it and named, so `--log` that
-file reads the run the fresh launch left behind. The log keeps every run either
+window. The file before the mark is kept beside it and named by its absolute
+path, so `--log` that file reads the run the fresh launch left behind. A file
+named with `--log` is a conversation to carry on; a launch that finds nothing
+there says so and points at `--fresh`, because a typo in a path is not a
+request for a new conversation. Only the flagless default may open in an empty
+directory -- that is how a first run starts. The log keeps every run either
 way, which is what makes the file the
 record of the directory rather than this process's scratch. A fold, an
 aside and the cost estimate all read that view, so they are in one conversation

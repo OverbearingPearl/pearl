@@ -31,8 +31,14 @@ async fn main() -> Result<()> {
             log,
             root,
             resumed,
-        } => run(task, model, log, root, resumed).await,
-        pearl::Plan::Surface { log, root, resumed } => surface(log, root, resumed),
+            named,
+        } => run(task, model, log, root, resumed, named).await,
+        pearl::Plan::Surface {
+            log,
+            root,
+            resumed,
+            named,
+        } => surface(log, root, resumed, named),
         pearl::Plan::Usage { log } => usage(&log),
     }
 }
@@ -153,7 +159,7 @@ fn usage(path: &std::path::Path) -> Result<()> {
 /// terminal and the same queue. The aside answerer is a second handle on the
 /// log -- a reader, never a writer -- because a side question must not
 /// wait behind the task in flight.
-fn surface(path: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
+fn surface(path: PathBuf, root: PathBuf, resumed: bool, named: bool) -> Result<()> {
     let queue = Queue::new();
     // One set of knobs for the surface, the runner and the aside: a change at
     // the keyboard is in force for the next request, not the next process.
@@ -193,6 +199,9 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
     };
     let (store, resumed) = match pearl::log(&path, resumed) {
         Ok(store) => (store, resumed),
+        Err(pearl_log::StoreError::Nothing { .. }) if resumed && named => {
+            return Err(no_log(&path));
+        }
         Err(pearl_log::StoreError::Nothing { .. }) if resumed => (
             pearl::log(&path, false).context("opening a fresh log")?,
             false,
@@ -364,12 +373,31 @@ fn credential() -> Option<pearl_provider::auth::Credential> {
     Houses::new(base_url(), base_url).credential()
 }
 
+/// The launch a human asked to carry on, at a file that holds nothing to carry.
+///
+/// A path they named is a promise that something is already written there. The
+/// default may open in an empty directory -- that is how a first run starts --
+/// but a named file that is missing (or empty) is a typo, a wrong tree, or the
+/// wrong moment, and it has to be said rather than answered with a new
+/// conversation in a place they were not looking.
+fn no_log(path: &std::path::Path) -> anyhow::Error {
+    if path.exists() {
+        anyhow::anyhow!(
+            "no conversation in {}; `--fresh` starts one",
+            path.display()
+        )
+    } else {
+        anyhow::anyhow!("no log at {}; `--fresh` starts one", path.display())
+    }
+}
+
 async fn run(
     task: String,
     model: String,
     log: PathBuf,
     root: PathBuf,
     resumed: bool,
+    named: bool,
 ) -> Result<()> {
     let house = pearl_provider::auth::provider_name(&pearl_provider::auth::host_of(&base_url()));
     let settings = pearl::knobs(&model, &house);
@@ -381,6 +409,9 @@ async fn run(
     };
     let store = match pearl::log(&log, resumed) {
         Ok(store) => store,
+        Err(pearl_log::StoreError::Nothing { .. }) if resumed && named => {
+            return Err(no_log(&log));
+        }
         Err(pearl_log::StoreError::Nothing { .. }) if resumed => {
             pearl::log(&log, false).context("opening a fresh log")?
         }

@@ -93,3 +93,80 @@ gwt! {
         );
     }
 }
+
+gwt! {
+    given "a log named through a path that steps back"
+    when "a fresh start keeps the file"
+    then "the kept name is absolute and needs no stepping, so it can be typed as it is" {
+        let dir = story.dir().to_path_buf();
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let path = dir.join("sub").join("..").join("pearl-log.jsonl");
+        std::fs::write(&path, "{\"seq\":0,\"role\":\"launch\"}\n").unwrap();
+
+        let kept = pearl::keep_before_fresh(&path)
+            .unwrap()
+            .expect("no file was kept beside the log");
+
+        assert!(
+            kept.is_absolute(),
+            "the kept name is not absolute: {}",
+            kept.display()
+        );
+        assert!(
+            !kept.to_string_lossy().contains(".."),
+            "the kept name still steps back in the reader's head: {}",
+            kept.display()
+        );
+        let real = std::fs::canonicalize(&dir).unwrap();
+        assert!(
+            kept.starts_with(&real),
+            "the kept file is not beside the log: {}",
+            kept.display()
+        );
+    }
+}
+
+gwt! {
+    effects(env, process);
+
+    given "a tree with no log in it yet"
+    when "a one-shot names a log that is not there"
+    then "it stops and says no log is at that path, and `--fresh` is the way to start one" {
+        let dir = story.dir().to_path_buf();
+        let log = dir.join("named.jsonl");
+        story.env("PEARL_CONFIG", dir.join("config"));
+        // A refusal must not reach the network: if the launch goes on, it goes
+        // to a closed loopback port and says so, not to a real endpoint.
+        story.env("PEARL_BASE_URL", "http://127.0.0.1:9");
+
+        let mut command = story.command(env!("CARGO_BIN_EXE_pearl"));
+        command
+            .arg("run")
+            .arg("say hello")
+            .arg("--root")
+            .arg(&dir)
+            .arg("--log")
+            .arg(&log);
+        let output = story.run(command);
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success(),
+            "the one-shot began a conversation at a log it was only told to carry on:\nstdout: {}\nstderr: {stderr}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(
+            stderr.contains("no log at") && stderr.contains("named.jsonl"),
+            "the shell did not name the log it could not find:\nstderr: {stderr}"
+        );
+        assert!(
+            stderr.contains("--fresh"),
+            "the shell did not say how to start a conversation there:\nstderr: {stderr}"
+        );
+        assert!(
+            !log.exists(),
+            "the refused launch created the log anyway: {}",
+            log.display()
+        );
+    }
+}

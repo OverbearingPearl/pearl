@@ -109,7 +109,10 @@ gwt! {
             .arg("--root")
             .arg(&root)
             .arg("--log")
-            .arg(&log);
+            .arg(&log)
+            // The log is named and not there yet: this launch is the one that
+            // begins the conversation, so it says so.
+            .arg("--fresh");
         let output = story.run(command);
 
         let stdout = String::from_utf8_lossy(&output.stdout);

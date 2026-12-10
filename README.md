@@ -138,17 +138,20 @@ read and write in, and a relative `--log` lands in it: `pearl -C ../other`
 works on another project without the shell standing in it, which is what a
 script driving two directories needs. `--log` names the file either entry point
 writes: the surface keeps the conversation it carries in
-`pearl-log.jsonl` in the root unless it is told otherwise, and
-that file is every run in that directory replayed on the next request -- so a
-second window, a driven test, or a human starting clean passes one of its own
-rather than shares the human's. A launch carries on with what the directory
-left: the list and the conversation come back, with every unfinished task held
-so nothing starts itself. Put the cursor on the row where you want to pick up
+`pearl-log.jsonl` in the root unless it is told otherwise. A file named with
+`--log` must already hold a conversation -- a name is a promise the file is
+there, and a typo or the wrong tree is said out loud rather than answered with
+a new conversation in a place you were not looking -- and only `--fresh` begins
+one at that path. That file is every run in that directory replayed on the next
+request -- so a second window, a driven test, or a human starting clean passes
+one of its own rather than shares the human's. A launch carries on with what
+the directory left: the list and the conversation come back, with every
+unfinished task held so nothing starts itself. Put the cursor on the row where you want to pick up
 and press `!`: that row and the rows after it go on, the earlier ones stay held,
 and the surface says how many rows it let go. `--fresh` begins again on purpose
 and writes the mark that puts the older runs out of the request's view. The file
-before the mark is kept beside it, named after it, and the launch says where: a
-`--log` on that file is the run the fresh start left behind.
+before the mark is kept beside it, named after it, and the launch says where, by
+its absolute path: a `--log` on that file is the run the fresh start left behind.
 
 A task placed on the surface waits for `␠`: composing a list is the one moment
 you are not ready to pay for it, so a row you write stands where you put it,
