@@ -182,6 +182,15 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
         });
     // Coming back to a directory carries on with it; only `--fresh` begins
     // again. A directory with nothing in it is a beginning either way.
+    //
+    // A fresh start hides every run before its mark from the view: the file
+    // is append-only, but nothing reads across the mark, so the way back is a
+    // file rather than a repair. Keep the one being left, and name it.
+    let kept = if resumed {
+        None
+    } else {
+        pearl::keep_before_fresh(&path).context("keeping the log before a fresh start")?
+    };
     let (store, resumed) = match pearl::log(&path, resumed) {
         Ok(store) => (store, resumed),
         Err(pearl_log::StoreError::Nothing { .. }) if resumed => (
@@ -196,6 +205,16 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool) -> Result<()> {
     match pearl::ground(&store, &root, pearl::RUNNER_POLICY) {
         Ok(_) => {}
         Err(e) => app.notice = Some(format!("the ground could not be written: {e}")),
+    }
+    if let Some(kept) = kept {
+        let said = format!(
+            "fresh: the run before this mark is kept at {}; `--log` it to go back",
+            kept.display()
+        );
+        app.notice = Some(match app.notice.take() {
+            Some(problem) => format!("{problem}; {said}"),
+            None => said,
+        });
     }
     // The list is a projection of the same log: carrying on puts the last
     // run's queue back, with everything unfinished held so nothing is spent by
@@ -361,6 +380,11 @@ async fn run(
     let house = pearl_provider::auth::provider_name(&pearl_provider::auth::host_of(&base_url()));
     let settings = pearl::knobs(&model, &house);
     let provider = houses(&settings);
+    let kept = if resumed {
+        None
+    } else {
+        pearl::keep_before_fresh(&log).context("keeping the log before a fresh start")?
+    };
     let store = match pearl::log(&log, resumed) {
         Ok(store) => store,
         Err(pearl_log::StoreError::Nothing { .. }) if resumed => {
@@ -369,6 +393,12 @@ async fn run(
         Err(e) => return Err(e).context("opening the log"),
     };
     pearl::ground(&store, &root, Policy::WorkspaceWrite).ok();
+    if let Some(kept) = kept {
+        eprintln!(
+            "fresh: the run before this mark is kept at {}; `--log` it to go back",
+            kept.display()
+        );
+    }
     let queue = Queue::new();
     // The same door the surface uses, so `pearl run ""` says what is missing
     // rather than running a request with no question in it.

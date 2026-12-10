@@ -81,6 +81,8 @@ struct Cli {
     #[arg(long, default_value = "pearl-log.jsonl", global = true)]
     log: PathBuf,
     /// Start a new conversation, leaving the last run's list and words behind.
+    /// The file before the mark is kept beside it and named, so
+    /// `--log <that file>` still reads the run just left.
     // The default is to carry on: a person who leaves and comes back to a
     // directory expects their list, and a queue that empties itself with the
     // window is a working memory the surface threw away. `--fresh` is for
@@ -102,12 +104,14 @@ enum Command {
         #[arg(long, default_value = "deepseek-chat")]
         model: String,
         /// Start a new conversation instead of carrying the last one on.
+        /// The file before the mark is kept beside it and named.
         #[arg(long)]
         fresh: bool,
     },
     /// Open the queue as a live flow surface. This is what no subcommand means.
     Queue {
         /// Start a new conversation instead of carrying the last one on.
+        /// The file before the mark is kept beside it and named.
         #[arg(long)]
         fresh: bool,
     },
@@ -194,6 +198,56 @@ pub fn log(path: &std::path::Path, resumed: bool) -> Result<Store, pearl_log::St
         store.append_launch()?;
     }
     Ok(store)
+}
+
+/// Keep the log a fresh start is about to put out of the view.
+///
+/// `--fresh` does not truncate: it appends a launch mark, and every reader --
+/// `read_restore`, `view`, a fold -- begins after the newest mark (ADR 23).
+/// The bytes survive, but nothing in the product reads across the mark, so
+/// starting over on the same file is a one-way door wearing the clothes of a
+/// mode switch. Before the mark is written, copy the file beside it and hand
+/// the path back: the way back is then `pearl --log <that file>`, not a repair.
+///
+/// Nothing is copied when there is no file or it is empty: a beginning is not
+/// a loss. The copy is refused rather than skipped when it cannot be made,
+/// because a fresh launch that could not keep the run before it is the one
+/// thing this function exists to prevent.
+pub fn keep_before_fresh(path: &std::path::Path) -> std::io::Result<Option<PathBuf>> {
+    let length = match std::fs::metadata(path) {
+        Ok(meta) => meta.len(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if length == 0 {
+        return Ok(None);
+    }
+    let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("pearl-log");
+    let extension = path.extension().and_then(|s| s.to_str()).unwrap_or("jsonl");
+    for n in 1..=999 {
+        let name = if n == 1 {
+            format!("{stem}.before-fresh.{extension}")
+        } else {
+            format!("{stem}.before-fresh-{n}.{extension}")
+        };
+        let candidate = dir.join(name);
+        if candidate.exists() {
+            continue;
+        }
+        std::fs::copy(path, &candidate)?;
+        return Ok(Some(candidate));
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        format!(
+            "a thousand files beside {} already say before-fresh",
+            path.display()
+        ),
+    ))
 }
 
 /// Start the runner over a queue the caller already holds, and return the halt

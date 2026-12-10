@@ -146,7 +146,9 @@ left: the list and the conversation come back, with every unfinished task held
 so nothing starts itself. Put the cursor on the row where you want to pick up
 and press `!`: that row and the rows after it go on, the earlier ones stay held,
 and the surface says how many rows it let go. `--fresh` begins again on purpose
-and writes the mark that puts the older runs out of the request's view.
+and writes the mark that puts the older runs out of the request's view. The file
+before the mark is kept beside it, named after it, and the launch says where: a
+`--log` on that file is the run the fresh start left behind.
 
 A task placed on the surface waits for `␠`: composing a list is the one moment
 you are not ready to pay for it, so a row you write stands where you put it,
