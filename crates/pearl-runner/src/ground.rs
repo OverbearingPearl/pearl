@@ -36,9 +36,11 @@ pub fn words(root: &Path, policy: Policy) -> String {
          numbers are recorded, not a gate: nothing waits on them and no key is \
          pressed, and the row does the work it was given. Talk yourself out of work \
          you do not need while you price it, \
-         because the estimate is what you will be held to: every round after it reads \
-         how far you have run against it, and a plan that runs out means the next \
-         message is the change or the reason there is none. A plan is not an answer: \
+         because the estimate is what the human will hold the row to: the report \
+         beside it prints the promise and every round's bill, and the rows after this \
+         one price their work against how far off it ran. A plan that runs out means \
+         the next message is the change or the reason there is none. A plan is not an \
+         answer: \
          the round after it is the work, so do not end on what you are about to do -- \
          do it, or write the answer, or say in one sentence what is blocking you.\n\n\
          Before you price, read the line above yours: it names the last rows on this \

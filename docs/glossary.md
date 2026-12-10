@@ -465,10 +465,10 @@ it is the human's to pass rather than a wall.
 
 What a row says it will spend before it spends it: `rounds`, `tokens` and
 `minutes`, the three numbers a request's fenced `plan` block names. It is
-checked and not obeyed -- every round after it reads how far the row has run
-against the numbers it named, and the ledger prints both halves as `~3r/44.0k
--> 6r/104.8k` for the rows on this tree. A plan that runs out means the next
-message is the change or the reason there is none.
+checked and not obeyed -- the report prints the promise and every round's bill,
+and the ledger prints both halves as `~3r/44.0k -> 6r/104.8k` for the rows on
+this tree, so the next row prices against how far off the last ones ran. A plan
+that runs out means the next message is the change or the reason there is none.
 
 ### Cost
 
