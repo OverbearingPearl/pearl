@@ -7,6 +7,7 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::Mutex;
 
 use pearl_provider::types::{ChatMessage, CompletionRequest, Role};
 use pearl_provider::{Houses, Provider};
@@ -111,4 +112,41 @@ async fn given_two_endpoints_when_the_choice_moves_then_the_request_follows_it()
         "the request went to the launch endpoint instead"
     );
     let _ = handle.join().unwrap();
+}
+
+/// The environment is a key set for this run, so it wins over a file that
+/// serves every tool on the machine -- and it is read under the house's own
+/// name, so the surface and the request cannot spell the lookup differently.
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+#[rstest]
+fn given_a_key_in_the_environment_and_one_in_the_file_when_the_credential_is_asked_for_then_the_environment_serves_it()
+ {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("authinfo");
+    std::fs::write(
+        &path,
+        "machine api.deepseek.com login me password sk-from-the-file\n",
+    )
+    .unwrap();
+    let _held = ENV_LOCK.lock().unwrap();
+    let old = std::env::var("DEEPSEEK_API_KEY").ok();
+    // Edition 2024 marks env mutation unsafe; the lock is what makes it sound.
+    unsafe { std::env::set_var("DEEPSEEK_API_KEY", "sk-from-the-shell") };
+    let h = Houses::new("https://api.deepseek.com", String::new).with_authinfo(Some(path));
+    let got = h
+        .credential()
+        .expect("the key in the environment was not found");
+    assert_eq!(
+        got.key, "sk-from-the-shell",
+        "the file's key shadowed the one set for this run"
+    );
+    assert_eq!(
+        got.provider, "deepseek",
+        "the house the key belongs to was not named"
+    );
+    match old {
+        Some(v) => unsafe { std::env::set_var("DEEPSEEK_API_KEY", v) },
+        None => unsafe { std::env::remove_var("DEEPSEEK_API_KEY") },
+    }
 }

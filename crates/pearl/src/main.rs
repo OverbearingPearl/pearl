@@ -357,17 +357,11 @@ fn base_url() -> String {
 }
 
 /// Resolve the key at use: the environment for this run, else the authinfo line
-/// that names this machine. The env var is the house's own -- DEEPSEEK_API_KEY,
-/// OPENAI_API_KEY -- so one file can serve several houses without a rename.
+/// that names this machine. The same `Houses` the loop holds does the reading,
+/// so the house shown at launch and the key a request finds cannot disagree --
+/// and a machine with only a variable and no authinfo still names its house.
 fn credential() -> Option<pearl_provider::auth::Credential> {
-    let host = pearl_provider::auth::host_of(&base_url());
-    let var = format!(
-        "{}_API_KEY",
-        pearl_provider::auth::provider_name(&host).to_uppercase()
-    );
-    let from_env = std::env::var(&var).ok();
-    let path = pearl_provider::auth::default_path()?;
-    pearl_provider::auth::resolve(&host, from_env, &path)
+    Houses::new(base_url(), base_url).credential()
 }
 
 async fn run(

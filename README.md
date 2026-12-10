@@ -159,7 +159,9 @@ the focused row and every row after it, which is how a list written in one
 sitting starts in one keystroke. The launch endpoint is chosen on the surface: the address list offers
 what the config already names, every machine `~/.authinfo` holds a key for
 (completed with the path its house publishes), and the bases the houses
-publish, so a deployment already paid for is one press away. A typed address
+publish, so a deployment already paid for is one press away. A house's own key
+in the environment (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, its name in capitals)
+counts too, and it wins over the file for the run that set it. A typed address
 may be the whole request URL or only the base, with or without `https://`; a
 public house is only spoken to over https, and another API's path is read as
 chat with a notice, because PEARL speaks one protocol. `PEARL_BASE_URL`
