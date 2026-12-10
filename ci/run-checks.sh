@@ -62,9 +62,9 @@ case "$MODE" in
         ;;
 esac
 
-# The checks are code too: a check that misreads a file fails here, before
-# its findings are believed.
-ci_tools_test "$SUITE" || ci_die "ci-tools' own tests failed"
+# The checks are code too: a check that misreads a file, or that has drifted
+# from the formatter, fails here before its findings are believed.
+ci_tools_self_check "$SUITE" || ci_die "ci-tools' own checks failed"
 
 ci_mktemp
 FINDINGS="$CI_TMP/findings.tsv"
