@@ -343,8 +343,8 @@ const VERBS: &[Verb] = &[
         keys: "a",
         row: Some("a add"),
         tail: false,
-        en: "add a task at the cursor's row: on a topic it goes inside at the end, on a task it goes right after it, on the level itself at the end; the row stands still where it lands, or joins a line that is going, and ␠ starts a row that waits",
-        zh: "在光标所在行加一个任务：光标在话题上就进话题末尾，在任务上就紧跟在它后面，在层级本身上就加在末尾；新行停在落点上，若所在的线正在跑就跟着跑，按 ␠ 才开始停着的那一行",
+        en: "add a task at the cursor's row: on a topic it goes inside at the end, on a task it goes right after it, on the level itself at the end; the row waits wherever it lands, and ␠ starts it",
+        zh: "在光标所在行加一个任务：光标在话题上就进话题末尾，在任务上就紧跟在它后面，在层级本身上就加在末尾；新行落在哪里都等着，按 ␠ 才开始",
     },
     Verb {
         group: "start",
