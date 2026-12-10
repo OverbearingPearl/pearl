@@ -31,7 +31,7 @@ fold's page are the log's, not the model's (ADR 36).
 
 ### Queue
 
-The task tree the human edits while the runner works. A tree in data, a
+The node tree the human edits while the runner works. A tree in data, a
 single-focus flat list in view. Persisted outside the model context so fold
 cannot drop it. The core mechanism (ADR 2).
 
@@ -44,8 +44,25 @@ tree (ADR 17).
 
 ### Node
 
-One task in the queue, with a state, a steering log, an optional frame, an
-optional question, and children. A parent finishes only when its children settle.
+One entry in the queue tree, with an id (`NodeId`), a form, a state, a steering
+log, an optional frame, an optional question, and children. A node is not
+necessarily a task: a topic is a node that runs none of its own work. A parent
+finishes only when its children settle.
+
+### Task
+
+A node whose form is `Task`: it runs, is priced, and settles. `a` and
+`Request::task` make one. A topic is not a task, because it runs nothing
+itself; a row is not always a task, because a topic wears a row too.
+
+### Row
+
+The line the surface draws for one node, task or topic: what the human moves,
+focuses, and reads a badge on. A row is the view of a node, not a second kind
+of work. The screen's words say row because the screen is what the human sees;
+`task` is kept for the thing that runs, and `node` for the tree. "Add a task at
+the cursor's row" is two true words: the new entry is a task, and the place it
+lands is a row.
 
 ### Handover
 
@@ -128,8 +145,8 @@ costs a notice, not a broken key.
 
 ### Request
 
-A task not yet placed: a title, a `Form` (`Task` or `Steering`), and an optional
-target. The disassembled form of a node; there is no separate draft type.
+A node not yet placed: a title, a `Form` (`Task`, `Steering` or `Topic`), and an
+optional target. The disassembled form of a node; there is no separate draft type.
 
 ### Hold and run
 
