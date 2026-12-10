@@ -177,6 +177,7 @@ style.
 ## Layout
 
 ```
+.github/workflows/       this repository's own gate, not a template
 bootstrap.sh            write the project-owned files, once
 run-checks.sh           the lint orchestrator and the generated table
 run-tests.sh            the test gate
