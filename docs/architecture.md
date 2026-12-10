@@ -1570,11 +1570,12 @@ A topic that receives a row opens for it — a held place hides everything insid
 it, and a place that says "done" is not looked at at all — but opening is not
 running, so the line says nothing about a run it is not making.
 
-Taking a row that is working stops it first, where it was: a lift is always a
-row nobody is working on, and a lift that refused a working row would be a move
-with a second, hidden key in front of it (ADR 71). The row that goes back down
-is stopped only if the human had stopped it, and `␠` is what lets it go on
-(ADR 72).
+A lift changes a place and nothing else (ADR 80). A row at work goes on
+working while it is carried and after it lands, because a round's entries name
+the task and not the level it stood on; a stopped row lands stopped; `t`, `a`,
+`␛` and `Z` never start or stop anything. Nothing is refused, so a lift cannot
+leave the queue half changed, and a row a human wrote stays held wherever it is
+put down — moving a list is not releasing it.
 
 Moving a task is not the only way to change its words. `r` rewrites the
 objective where it stands, queued or running: the node keeps its place in the
@@ -1594,10 +1595,10 @@ change of words.
   `Running` by anyone else is one the runner never looks at again. **Start from
   here** (`!`) is the same door for a row and every row after it, which is how a
   list composed in one sitting begins.
-- **Take** stops a row that is working before it lifts it, so any row can be
-  moved (ADR 71); a row with a part still running is refused and the refusal
-  says which part to stop first. A written row is already stopped, so a list
-  still being composed is moved without spending anything.
+- **Take** changes only where a row stands (ADR 80): a row at work is lifted
+  and goes on working, a held row stays held, and nothing is refused, so a
+  refused lift cannot leave a queue half changed. A written row is already
+  waiting, so a list still being composed is moved without spending anything.
 - **Rewrite** retitles a node in place -- a queued node's words are the whole
   objective, a live one is also steered; **cancel** stops one, and on a settled
   one it forgets the row; **retry** queues a finished one again.
