@@ -507,7 +507,7 @@ const VERBS: &[Verb] = &[
     Verb {
         group: "work",
         keys: "Z",
-        row: Some("Z put back"),
+        row: Some("Z undo move"),
         tail: false,
         en: "put the row you just moved back where it came from: z takes back what a row wrote, Z takes back where a row went",
         zh: "把刚挪走的那一行放回原处：z 撤回一行写下的内容，Z 撤回一行挪去的位置",
@@ -3356,7 +3356,7 @@ impl App {
                     line.push_str("; the row had already finished");
                 }
                 if self.queue.can_undo_move() {
-                    line.push_str("; Z puts it back");
+                    line.push_str("; Z undoes the move");
                 }
                 self.notice = Some(line);
             }
@@ -3512,11 +3512,23 @@ impl App {
             };
         }
         let Some(id) = self.focused() else {
-            // Nothing is focused, so the row shows the shape a queued task
-            // offers: the keys a list with work in it answers to.
+            // Nothing is under the cursor, so the row is the keys that need no
+            // row: the two that make one, the one that puts it first, the way
+            // out of a level, and the ones that change the screen or the
+            // settings. Every other word would answer "nothing is focused",
+            // and a row is a keyboard, not a preview of one.
             return match verb.keys {
-                "R" => None,
-                _ => Some(spell(row)),
+                "a" | "i" | "/" | "T" | "S" | ":" | "1|2|3" => Some(spell(row)),
+                // A topic is a root, and a level that is already inside one
+                // has no room for another; the row keeps the key that makes
+                // parts and drops the one that would refuse.
+                "A" if self.queue.scope().is_none() => Some(spell(row)),
+                "Z" => self.queue.can_undo_move().then(|| spell(row)),
+                // `u` leaves a level and `⏎` needs a row to go into; the pair
+                // is one label, so it is shown only while the step out is a
+                // real move.
+                "⏎|u" if self.queue.scope().is_some() => Some(String::from("u out")),
+                _ => None,
             };
         };
         let found = self.queue.get(id);

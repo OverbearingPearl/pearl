@@ -352,8 +352,8 @@ fn given_a_row_just_moved_when_the_legend_is_read_then_it_offers_the_key_that_ta
     app.queue.focus_on(first).unwrap();
     let before = legend(&app);
     assert!(
-        !before.contains("Z put back"),
-        "the row offered a key with nothing to put back: {before}"
+        !before.contains("Z undo move"),
+        "the row offered a key with no move to take back: {before}"
     );
 
     app.handle_key(key(KeyCode::Char('t')));
@@ -361,7 +361,7 @@ fn given_a_row_just_moved_when_the_legend_is_read_then_it_offers_the_key_that_ta
 
     let after = legend(&app);
     assert!(
-        after.contains("Z put back"),
+        after.contains("Z undo move"),
         "the row kept the key that undoes the move off itself: {after}"
     );
 }
@@ -417,7 +417,7 @@ fn given_a_row_moved_when_it_lands_then_the_line_says_where_it_went_and_how_to_t
 
     let said = app.notice.clone().unwrap_or_default();
     assert!(
-        said.contains("at the root") && said.contains("Z puts it back"),
+        said.contains("at the root") && said.contains("Z undoes the move"),
         "the line did not say where the row went or how to undo it: {said:?}"
     );
 }
