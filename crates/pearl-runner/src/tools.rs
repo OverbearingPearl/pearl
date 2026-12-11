@@ -124,6 +124,14 @@ impl ToolRegistry {
         forked
     }
 
+    /// A registry for a line that shares this launch but does not own the
+    /// trunk yet: scratch-only until a call takes the write lane.
+    pub fn fork_line(&self, scratch: impl AsRef<std::path::Path>) -> Self {
+        let mut forked = self.fork().with_scratch(scratch);
+        forked.policy = Policy::ScratchOnly;
+        forked
+    }
+
     /// Say where this launch's shell may reach. A launch nobody told keeps
     /// the loopback.
     pub fn with_net(mut self, net: Network) -> Self {

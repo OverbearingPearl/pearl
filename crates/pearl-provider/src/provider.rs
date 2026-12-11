@@ -31,3 +31,15 @@ pub trait Provider {
         request: CompletionRequest,
     ) -> impl std::future::Future<Output = Result<Completion, ProviderError>> + Send;
 }
+
+/// A shared provider is still one provider. Several work lines ask the same
+/// endpoint through one handle, so a launch can fork its runner without
+/// cloning credentials or choosing a second model.
+impl<P: Provider + ?Sized> Provider for std::sync::Arc<P> {
+    fn complete(
+        &self,
+        request: CompletionRequest,
+    ) -> impl std::future::Future<Output = Result<Completion, ProviderError>> + Send {
+        self.as_ref().complete(request)
+    }
+}

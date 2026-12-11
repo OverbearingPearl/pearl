@@ -8,9 +8,49 @@
 //! fork without losing the one promise that has to be shared.
 
 use pearl_core::{NodeId, NodeState, Queue};
+use std::collections::HashSet;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// The lines a launch has in flight. A runner claims one row at a time, and
+/// holds its line until that row settles; another runner can then take a row
+/// from a different line without either of them hearing about the other's
+/// conversation.
+#[derive(Debug, Clone, Default)]
+pub struct LineClaims {
+    busy: Arc<Mutex<HashSet<Option<NodeId>>>>,
+}
+
+impl LineClaims {
+    /// Take the first runnable row whose line nobody holds. Selection and the
+    /// claim are one act under one lock, so two runners cannot be handed the
+    /// same line.
+    pub fn take(&self, queue: &Queue) -> Option<NodeId> {
+        let mut busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
+        let id = queue.next_queued_except(&busy.iter().copied().collect::<Vec<_>>())?;
+        busy.insert(queue.line_of(id));
+        Some(id)
+    }
+
+    /// Whether some line has work nobody holds. A serving runner uses this to
+    /// sleep instead of spinning when the queue is empty or every line is in
+    /// flight; it does not claim anything.
+    pub fn has_free(&self, queue: &Queue) -> bool {
+        let busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
+        queue
+            .next_queued_except(&busy.iter().copied().collect::<Vec<_>>())
+            .is_some()
+    }
+
+    /// Hand the line back when the row settles or fails.
+    pub fn put(&self, line: Option<NodeId>) {
+        self.busy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&line);
+    }
+}
 
 /// Why a wait on the lane ended without it. Both are facts the row can read:
 /// one says a key ended the wait, the other says how long it waited before

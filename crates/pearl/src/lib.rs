@@ -354,6 +354,10 @@ pub fn keep_before_fresh(path: &std::path::Path) -> std::io::Result<Option<PathB
 /// names the same ground the runner is held to.
 pub const RUNNER_POLICY: Policy = Policy::WorkspaceWrite;
 
+/// How many work lines one launch may run at once. A topic is a line and the
+/// bare rows under the root share one more; rows inside a line stay serial.
+pub const LINES: usize = 4;
+
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_runner<P: Provider + Send + Sync + 'static>(
     root: PathBuf,
@@ -399,14 +403,15 @@ pub fn spawn_runner_with_scope<P: Provider + Send + Sync + 'static>(
     tokio::task::JoinHandle<Result<usize, RunnerError>>,
 ) {
     let model = settings.model();
-    let mut runner = Runner::new(queue, provider, store, model)
+    let mut runner = Runner::new(queue, std::sync::Arc::new(provider), store, model)
         .with_settings(settings)
         .with_tools_scoped(root, RUNNER_POLICY, scope)
         .with_net(network)
         .with_ops(ops)
+        .with_lane(pearl_runner::WriteLane::new())
         .with_gauge(gauge);
     let (halt, rx) = tokio::sync::watch::channel(false);
-    let handle = tokio::spawn(async move { runner.serve(rx).await });
+    let handle = tokio::spawn(async move { runner.serve_lanes(rx, LINES).await });
     (halt, handle)
 }
 

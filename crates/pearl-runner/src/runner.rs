@@ -7,6 +7,7 @@
 //! chosen per request; the queue is the subject the loop serves.
 
 use crate::facts;
+use crate::lane::{LineClaims, WriteLane};
 use crate::spawn::{Spawned, SubagentPool, child_copy, child_log, read_base};
 use crate::tools::ToolRegistry;
 use pearl_core::{Event, Form, Gauge, NodeId, NodeState, Queue, Scheduler, Settings};
@@ -390,6 +391,11 @@ pub struct Runner<P: Provider> {
     settings: Settings,
     gauge: Gauge,
     tools: Option<ToolRegistry>,
+    /// The launch's one write lane, shared by every line's tools.
+    lane: Option<WriteLane>,
+    /// The lines already held by runners in this launch. Without one, a
+    /// runner keeps the original one-row-at-a-time behaviour.
+    claims: Option<LineClaims>,
     /// Where this launch's shell may reach. Read when the hands are given,
     /// so a `with_net` after `with_tools` still reaches them.
     net: Network,
@@ -485,6 +491,8 @@ impl<P: Provider + Sync> Runner<P> {
             settings: Settings::new(model),
             gauge: Gauge::new(),
             tools: None,
+            lane: None,
+            claims: None,
             net: Network::Loopback,
             topic: None,
             task: None,
@@ -548,6 +556,16 @@ impl<P: Provider + Sync> Runner<P> {
         if let Some(tools) = self.tools.take() {
             self.tools = Some(tools.with_net(net));
         }
+        self
+    }
+
+    /// Give every line of this launch the same write lane. The hands already
+    /// given are told too, so the order of the builders does not matter.
+    pub fn with_lane(mut self, lane: WriteLane) -> Self {
+        if let Some(tools) = self.tools.take() {
+            self.tools = Some(tools.with_lane(lane.clone()));
+        }
+        self.lane = Some(lane);
         self
     }
 
@@ -1248,10 +1266,150 @@ impl<P: Provider + Sync> Runner<P> {
         );
     }
 
+    /// A second runner for another work line. It shares the queue, the log,
+    /// the ledger, the gauge, the provider and the write lane, but keeps its
+    /// own conversation state and its own scratch. A line that does not hold
+    /// the lane cannot write the trunk even by accident.
+    fn fork(&self, number: usize) -> Self
+    where
+        P: Clone,
+    {
+        let scratch =
+            std::env::temp_dir().join(format!("pearl-line-{}-{number}", std::process::id()));
+        Self {
+            queue: self.queue.clone(),
+            provider: self.provider.clone(),
+            store: self.store.clone(),
+            settings: self.settings.clone(),
+            gauge: self.gauge.clone(),
+            tools: self.tools.as_ref().map(|tools| tools.fork_line(scratch)),
+            lane: self.lane.clone(),
+            claims: self.claims.clone(),
+            net: self.net,
+            meter: self.meter,
+            topic: None,
+            task: None,
+            request: None,
+            billed: 0,
+            read: None,
+            read_view: 0,
+            ceiling: None,
+            stubbed: std::cell::Cell::new(0),
+            spend_told: std::collections::HashMap::new(),
+            cache_seen: std::collections::HashMap::new(),
+            cache_told: std::collections::HashMap::new(),
+            asking: None,
+            page_refused: false,
+            page_nothing: false,
+        }
+    }
+
+    /// Set the line claims a fleet of runners shares. A runner with claims
+    /// takes one free line at a time instead of the first queued row.
+    pub fn with_claims(mut self, claims: LineClaims) -> Self {
+        self.claims = Some(claims);
+        self
+    }
+
+    /// Drain the queue with `lanes` runners at once. Each takes a row from a
+    /// different line; rows on one line still run in their original order.
+    pub async fn run_lanes(&mut self, lanes: usize) -> Result<usize, RunnerError>
+    where
+        P: Clone + Send + 'static,
+    {
+        let claims = LineClaims::default();
+        let mut hands = Vec::new();
+        for number in 0..lanes.max(1) {
+            let mut runner = self.fork(number).with_claims(claims.clone());
+            hands.push(tokio::spawn(async move {
+                let mut ran = 0;
+                while runner.step_claimed().await?.is_some() {
+                    ran += 1;
+                }
+                Ok::<usize, RunnerError>(ran)
+            }));
+        }
+        let mut ran = 0;
+        for hand in hands {
+            ran += hand
+                .await
+                .map_err(|e| RunnerError::Workspace(format!("a line stopped: {e}")))??;
+        }
+        Ok(ran)
+    }
+
+    /// Serve the queue with several lines, waiting for new work between runs
+    /// just as the single runner does.
+    pub async fn serve_lanes(
+        &mut self,
+        stop: watch::Receiver<bool>,
+        lanes: usize,
+    ) -> Result<usize, RunnerError>
+    where
+        P: Clone + Send + 'static,
+    {
+        let claims = LineClaims::default();
+        let mut hands = Vec::new();
+        for number in 0..lanes.max(1) {
+            let mut runner = self.fork(number).with_claims(claims.clone());
+            let mut stop = stop.clone();
+            hands.push(tokio::spawn(async move {
+                let mut ran = 0;
+                while !*stop.borrow() {
+                    if !runner
+                        .claims
+                        .as_ref()
+                        .is_some_and(|claims| claims.has_free(&runner.queue))
+                    {
+                        tokio::select! {
+                            _ = stop.changed() => break,
+                            _ = tokio::time::sleep(IDLE_POLL) => {}
+                        }
+                        continue;
+                    }
+                    if runner.step_claimed().await?.is_some() {
+                        ran += 1;
+                    }
+                }
+                Ok::<usize, RunnerError>(ran)
+            }));
+        }
+        let mut ran = 0;
+        for hand in hands {
+            ran += hand
+                .await
+                .map_err(|e| RunnerError::Workspace(format!("a line stopped: {e}")))??;
+        }
+        Ok(ran)
+    }
+
     /// Run one task to completion: dispatch, ask the model, execute any tool
     /// calls and ask again, then finish. Returns the task id, or `None` when
     /// the queue has nothing dispatchable.
     pub async fn step(&mut self) -> Result<Option<NodeId>, RunnerError> {
+        self.step_from(None).await
+    }
+
+    /// Step one claimed row. The line stays held until the row settles, so a
+    /// second runner can work another line for the whole of this row without
+    /// either runner seeing the other's conversation.
+    async fn step_claimed(&mut self) -> Result<Option<NodeId>, RunnerError> {
+        let Some(id) = self
+            .claims
+            .as_ref()
+            .and_then(|claims| claims.take(&self.queue))
+        else {
+            return Ok(None);
+        };
+        let line = self.queue.line_of(id);
+        let ran = self.step_from(Some(id)).await;
+        if let Some(claims) = &self.claims {
+            claims.put(line);
+        }
+        ran
+    }
+
+    async fn step_from(&mut self, chosen: Option<NodeId>) -> Result<Option<NodeId>, RunnerError> {
         // A row settles without a round ending it too: the human cancels while
         // the runner is between rounds, and then there is no last word to land
         // on. So whatever was in hand is closed before the next row starts. A
@@ -1260,7 +1418,7 @@ impl<P: Provider + Sync> Runner<P> {
         if let Some(last) = self.request.as_ref().map(|(id, _, _)| *id) {
             self.close_the_row(last)?;
         }
-        let Some(id) = self.queue.next_queued() else {
+        let Some(id) = chosen.or_else(|| self.queue.next_queued()) else {
             return Ok(None);
         };
         // A child back in line is not a task of the human's: it goes on in
