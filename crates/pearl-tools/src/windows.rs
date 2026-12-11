@@ -9,19 +9,19 @@
 
 use std::io;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree, WAIT_OBJECT_0};
 use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
 use windows_sys::Win32::Security::Authorization::{
-    EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, SE_FILE_OBJECT, SetEntriesInAclW,
-    SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    ConvertStringSidToSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, SE_FILE_OBJECT,
+    SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, EqualSid,
-    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_CAPABILITIES,
-    SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_CAPABILITIES,
+    SID_AND_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -35,7 +35,49 @@ use windows_sys::Win32::System::Threading::{
     UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
-use super::Policy;
+use super::{Network, Policy};
+
+/// The capability that lets an AppContainer reach past this machine.
+///
+/// An AppContainer's default is no network at all, the loopback included,
+/// which is why ADR 55's promise was never true here (ADR 87). Opening the
+/// network is naming this one capability and nothing else: a container that
+/// carries it may connect anywhere this machine can, and its writes are still
+/// the ones the grants on disk allow.
+const INTERNET_CLIENT: &str = "S-1-15-3-1";
+
+/// `SE_GROUP_ENABLED`, which `windows-sys` keeps in a feature this crate does
+/// not ask for; the value is the one the header names.
+const SE_GROUP_ENABLED: u32 = 0x0000_0004;
+
+/// The capabilities a launch confined to `network` carries.
+///
+/// This is the decision this platform makes about the network, in words a
+/// story can read: an empty list is the AppContainer's own default, and the
+/// one name that opens the network comes from the flag alone.
+pub fn capabilities(network: Network) -> &'static [&'static str] {
+    match network {
+        Network::Loopback => &[],
+        Network::Any => &[INTERNET_CLIENT],
+    }
+}
+
+/// Capability SIDs made for one launch, freed when it is done with them.
+///
+/// `ConvertStringSidToSidW` allocates, and every way out of a spawn -- the
+/// refusals included -- has to give it back. The profile's own SID is cached
+/// for the process and is not one of these.
+struct CapabilitySids(Vec<PSID>);
+
+impl Drop for CapabilitySids {
+    fn drop(&mut self) {
+        for sid in self.0.drain(..) {
+            // SAFETY: each SID came from `ConvertStringSidToSidW` in this
+            // launch and is freed exactly once, here.
+            unsafe { LocalFree(sid as HLOCAL) };
+        }
+    }
+}
 
 /// A confined process: its handle and the Job Object that owns its tree.
 pub struct WinChild {
@@ -119,6 +161,7 @@ pub fn spawn_confined(
     program: &str,
     args: &[String],
     policy: Policy,
+    network: Network,
     root: &str,
     sink: super::Sink<'_>,
 ) -> io::Result<WinChild> {
@@ -229,10 +272,34 @@ pub fn spawn_confined(
             }
         }
 
+        // What the launch may reach is the capability list (ADR 87): a
+        // container that carries none reaches nothing, and the one name that
+        // opens the network comes from the flag alone. The SIDs are made here
+        // and freed when this call is done, on every path out of it.
+        let mut made = CapabilitySids(Vec::new());
+        let mut attributes: Vec<SID_AND_ATTRIBUTES> = Vec::new();
+        for name in capabilities(network) {
+            let name = wide(name);
+            let mut capability: PSID = std::ptr::null_mut();
+            if ConvertStringSidToSidW(name.as_ptr(), &mut capability) == 0 || capability.is_null() {
+                CloseHandle(job);
+                return Err(last_error());
+            }
+            made.0.push(capability);
+            attributes.push(SID_AND_ATTRIBUTES {
+                Sid: capability,
+                Attributes: SE_GROUP_ENABLED,
+            });
+        }
+
         let mut caps = SECURITY_CAPABILITIES {
             AppContainerSid: sid,
-            Capabilities: std::ptr::null_mut(),
-            CapabilityCount: 0,
+            Capabilities: if attributes.is_empty() {
+                std::ptr::null_mut()
+            } else {
+                attributes.as_mut_ptr()
+            },
+            CapabilityCount: attributes.len() as u32,
             Reserved: 0,
         };
 
@@ -457,7 +524,7 @@ fn already_granted(sid: *mut core::ffi::c_void, path: &str, write: bool, inherit
                 break;
             }
         }
-        windows_sys::Win32::Foundation::LocalFree(sd);
+        LocalFree(sd);
         found
     }
 }

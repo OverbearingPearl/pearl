@@ -17,6 +17,8 @@ pub use linux::net_access;
 #[cfg(target_os = "windows")]
 #[path = "windows.rs"]
 mod windows;
+#[cfg(target_os = "windows")]
+pub use windows::capabilities;
 
 /// What a command is allowed to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,7 +212,8 @@ pub fn spawn(
             let _ = std::fs::File::create(path);
             let _ = windows::permit_report(root, &[path]);
         }
-        return windows::spawn_confined(program, args, policy, root, sink).map(ConfinedChild::Win);
+        return windows::spawn_confined(program, args, policy, network, root, sink)
+            .map(ConfinedChild::Win);
     }
     #[cfg(target_os = "linux")]
     {
