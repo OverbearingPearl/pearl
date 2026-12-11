@@ -87,4 +87,5 @@
 | 0088 | [Why a shell undo restores only the paths the command changed](0088-why-a-shell-undo-restores-only-the-paths-the-command-changed.md) | Accepted. Amends [13](0013-why-shell-revert-is-a-workspace-baseline.md), |
 | 0089 | [Why a topic is a work line](0089-why-a-topic-is-a-work-line.md) | Accepted |
 | 0090 | [Why a line may write only its own scratch](0090-why-a-line-may-write-only-its-own-scratch.md) | Accepted |
+| 0091 | [Why the next row gets a price anchor](0091-why-the-next-row-gets-a-price-anchor.md) | Accepted |
 

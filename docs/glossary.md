@@ -483,11 +483,16 @@ it is the human's to pass rather than a wall.
 ### Plan
 
 What a row says it will spend before it spends it: `rounds`, `tokens` and
-`minutes`, the three numbers a request's fenced `plan` block names. It is
+`minutes`, the three numbers a request's fenced `plan` block names. `tokens`
+is the whole row's bill, not one request: every round re-sends the
+conversation, so N rounds cost roughly N times one round's weight. It is
 checked and not obeyed -- the report prints the promise and every round's bill,
 and the ledger prints both halves as `~3r/44.0k -> 6r/104.8k` for the rows on
-this tree, so the next row prices against how far off the last ones ran. A plan
-that runs out means the next message is the change or the reason there is none.
+this tree, so the next row prices against how far off the last ones ran.
+Beside that, the first request carries a price anchor naming the rounds and
+tokens those rows actually paid, which the row can depart from by saying why.
+A plan that runs out means the next message is the change or the reason there
+is none.
 
 ### Cost
 
