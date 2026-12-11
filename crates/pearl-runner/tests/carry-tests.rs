@@ -341,7 +341,7 @@ async fn given_a_tail_heavier_than_a_quarter_of_the_point_when_a_page_is_written
         std::fs::write(dir.path().join(format!("f{n:02}.txt")), format!("{body}\n")).unwrap();
     }
     let store = Store::open(dir.path().join("log.jsonl")).unwrap();
-    let mut settings = Settings::new("mock");
+    let settings = Settings::new("mock");
     settings.apply("window 8000").unwrap();
     let mut a = Runner::new(Queue::new(), provider, store, "mock")
         .with_settings(settings)

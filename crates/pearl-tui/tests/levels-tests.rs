@@ -117,7 +117,7 @@ fn given_the_cursor_on_a_topic_when_the_list_is_drawn_then_its_rule_points_at_th
 fn given_the_view_narrowed_into_a_topic_when_the_rule_is_drawn_then_it_names_the_level_once() {
     // Inside the topic the view and the aim are the same place, and saying it
     // twice -- `in "parser" → in "parser"` -- would read as two levels.
-    let (mut app, topic) = topic_with_a_part();
+    let (app, topic) = topic_with_a_part();
     app.queue.narrow(topic).unwrap();
 
     let drawn = screen(&app, 80, 24);
