@@ -616,6 +616,94 @@ async fn given_a_refused_landing_when_the_child_is_read_then_its_notice_shows_wh
 
 #[rstest]
 #[tokio::test]
+async fn given_a_refused_landing_when_the_fan_out_settles_then_a_row_is_opened_to_resolve_it() {
+    let outer = TempDir::new().unwrap();
+    let dir = outer.path().join("work");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("painted.txt"), "the child's starting point").unwrap();
+    let store = Store::open(outer.path().join("s.jsonl")).unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        Painter {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(&dir, Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("ask for paint");
+    let spawned = a.spawn(parent, &["paint"]).unwrap();
+    std::fs::write(dir.join("painted.txt"), "the parent's rewrite").unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
+
+    let rows = a.queue.view();
+    let resolve_row = rows
+        .iter()
+        .find(|n| n.title.starts_with("resolve the landing:"))
+        .expect("the refused landing did not open a resolve row");
+    assert_eq!(
+        resolve_row.state,
+        NodeState::Queued,
+        "the resolve row is not queued"
+    );
+    assert!(
+        resolve_row.title.contains("painted.txt"),
+        "the resolve row did not name the conflict: {}",
+        resolve_row.title
+    );
+    let words = resolve_row
+        .steering
+        .iter()
+        .map(|s| s.text.clone())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        words.contains("child was here") && words.contains("the parent's rewrite"),
+        "the resolve row carries no versions to decide from: {words}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_two_conflicts_from_one_parent_when_both_settle_then_one_resolve_row_opens() {
+    let outer = TempDir::new().unwrap();
+    let dir = outer.path().join("work");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("painted.txt"), "starting point").unwrap();
+    let store = Store::open(outer.path().join("s.jsonl")).unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        Painter {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(&dir, Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("ask for paint");
+    let a_spawn = a.spawn(parent, &["paint"]).unwrap();
+    std::fs::write(dir.join("painted.txt"), "the parent's rewrite").unwrap();
+    a.run_children(&a_spawn, parent).await.unwrap();
+    let b_spawn = a.spawn(parent, &["paint again"]).unwrap();
+    std::fs::write(dir.join("painted.txt"), "the parent's second rewrite").unwrap();
+    a.run_children(&b_spawn, parent).await.unwrap();
+
+    let resolves = a
+        .queue
+        .view()
+        .iter()
+        .filter(|n| n.title.starts_with("resolve the landing:"))
+        .count();
+    assert_eq!(
+        resolves, 1,
+        "two conflicts opened {resolves} resolve rows for one parent"
+    );
+}
+
+#[rstest]
+#[tokio::test]
 async fn given_a_suite_that_refuses_the_change_when_a_child_settles_then_nothing_lands() {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();

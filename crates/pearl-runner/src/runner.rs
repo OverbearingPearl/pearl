@@ -2340,6 +2340,9 @@ impl<P: Provider + Sync> Runner<P> {
                             ));
                         }
                         let _ = self.noticed(child, round, pearl_core::one_line(&said));
+                        if refusal.conflict.is_some() {
+                            self.open_resolve_row(row, &refusal);
+                        }
                         false
                     }
                 };
@@ -2366,6 +2369,41 @@ impl<P: Provider + Sync> Runner<P> {
             }
         }
         Ok(())
+    }
+
+    /// Open the row that resolves a refused landing, beside the row that
+    /// fanned out. The model in the next round can read the two versions and
+    /// decide; a human can hold, move or cancel the row with the keys they
+    /// already know. One open resolve row per parent, so a task that keeps
+    /// fanning out into the same conflict does not bury the queue (M158).
+    fn open_resolve_row(&mut self, parent: NodeId, refusal: &Refusal) {
+        const PREFIX: &str = "resolve the landing:";
+        let already = self.queue.view().iter().any(|n| {
+            n.title.starts_with(PREFIX)
+                && !matches!(
+                    n.state,
+                    NodeState::Done | NodeState::Failed | NodeState::Cancelled
+                )
+        });
+        if already {
+            return;
+        }
+        let Some((path, child_text, trunk_text)) = &refusal.conflict else {
+            return;
+        };
+        let title = format!("{PREFIX} {}", path.display());
+        let Ok((id, _)) = self.queue.continue_after(parent, title) else {
+            return;
+        };
+        let words = format!(
+            "[the landing was refused] {}\nThe child wrote in {}:\n{}\nThe trunk now holds in {}:\n{}\nDecide what should become of this path.",
+            refusal.why,
+            path.display(),
+            child_text,
+            path.display(),
+            trunk_text
+        );
+        let _ = self.queue.steer(id, words);
     }
 
     /// Go on with a child the human gave another stretch.
