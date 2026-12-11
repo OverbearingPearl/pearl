@@ -10,7 +10,7 @@
 //! (the command line and the shell), and a test that fights its own quoting
 //! proves nothing about confinement.
 
-use pearl_tools::sandbox::{self, Policy, Sink, spawn};
+use pearl_tools::sandbox::{self, Network, Policy, Sink, spawn};
 use rstest::rstest;
 use tempfile::TempDir;
 
@@ -43,6 +43,7 @@ fn run_shell(command: &str, policy: Policy, root: &str) -> Option<i32> {
         program,
         &[flag.into(), command.into()],
         policy,
+        Network::Loopback,
         root,
         Sink::None,
     )
@@ -66,6 +67,7 @@ fn run_shell_saying(
         program,
         &[flag.into(), command.into()],
         policy,
+        Network::Loopback,
         root,
         Sink::File(said),
     )
@@ -87,8 +89,15 @@ fn scratch(relative: &str) -> String {
 /// Spawn the command under `policy` with `root` as the workspace, and wait.
 fn run(target: &str, text: &str, policy: Policy, root: &str) {
     let (program, args) = write_cmd(target, text);
-    let mut child =
-        sandbox::spawn(&program, &args, policy, root, sandbox::Sink::None).expect("spawn");
+    let mut child = sandbox::spawn(
+        &program,
+        &args,
+        policy,
+        Network::Loopback,
+        root,
+        sandbox::Sink::None,
+    )
+    .expect("spawn");
     child.wait_code().expect("wait");
 }
 
@@ -165,6 +174,7 @@ fn capture_shell(
         program,
         &args,
         policy,
+        Network::Loopback,
         root,
         pearl_tools::sandbox::Sink::File(capture),
     )
@@ -298,6 +308,7 @@ fn given_a_capture_when_the_shell_cannot_read_the_command_then_it_says_so_in_the
         "sh",
         &args,
         Policy::Full,
+        Network::Loopback,
         root.path().to_str().unwrap(),
         Sink::File(&capture),
     )
@@ -320,6 +331,7 @@ fn given_a_capture_when_a_command_speaks_then_the_words_land_in_it() {
         "sh",
         &args,
         Policy::Full,
+        Network::Loopback,
         root.path().to_str().unwrap(),
         Sink::File(&capture),
     )
@@ -355,6 +367,7 @@ fn given_read_only_when_a_write_is_refused_then_the_words_are_read_as_the_sandbo
         &program,
         &args,
         Policy::ReadOnly,
+        Network::Loopback,
         root.path().to_str().unwrap(),
         Sink::File(&capture),
     )
@@ -409,6 +422,7 @@ fn given_workspace_write_when_the_write_lands_then_nothing_is_read_as_a_refusal(
         &program,
         &args,
         Policy::WorkspaceWrite,
+        Network::Loopback,
         root.path().to_str().unwrap(),
         Sink::File(&capture),
     )
@@ -448,6 +462,7 @@ fn given_a_confined_command_when_it_is_run_twice_then_both_start_and_exit() {
             program,
             &[flag.into(), command.into()],
             Policy::WorkspaceWrite,
+            Network::Loopback,
             root,
             Sink::None,
         )

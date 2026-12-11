@@ -1,0 +1,107 @@
+# 87. Why a launch may reach the network
+
+Date: 2026-12-11
+
+## Status
+
+Accepted. Amends [55](0055-why-a-run-may-bind-a-loopback-port.md).
+
+## Context
+
+A run is regularly asked to do work that needs the world: read a vendor's
+changelog, fetch a dependency the project names, check whether an endpoint
+answers. Until this record the sandbox had one answer about the network and it
+was loopback (ADR 55) -- enough for a project's own tests to bind a port, and
+nothing else. A task that needed more met a refusal nobody could act on, or
+found a way around it, and the row's report said nothing about which.
+
+The write boundary is the promise ADR 18 made and it is not in question here.
+What is in question is a second axis: where a command may connect. It was never
+a setting and never the model's to ask for, for the reason ADR 55 already
+recorded -- a setting is something a model can argue a human into, and a task
+must not be able to obtain an unbounded shell from the code it was asked to
+repair. The same argument holds for a socket, which is why this is a flag a
+human types at a launch rather than a key in a kept file.
+
+Two of the three platforms cannot say "loopback only", which is what makes this
+a decision rather than a parameter:
+
+- macOS Seatbelt names `localhost:*`, so the default can stay exactly what ADR
+  55 made it.
+- Linux Landlock (0.4.8, ABI 4) handles `BindTcp` and `ConnectTcp` for the
+  whole process, and its port rules name a port rather than an address, so
+  "this machine only" cannot be expressed. Handling the network at all denies
+  every TCP bind and connect, loopback included.
+- Windows AppContainer grants the network by capability. With no capability the
+  container has none, and its loopback stays blocked unless an exemption is
+  set, which takes administrator rights.
+
+## Options considered
+
+- **A key in the kept knobs (`network = true`), or a setting the surface can
+  flip.** Rejected for the reason ADR 55 gave: it outlives the launch, so one
+  time a human is talked into it and every launch afterwards has it.
+- **Let the model ask for it.** A tool that says "this task needs the network"
+  is the model asking for a privilege, and the human's answer would arrive
+  after the work has already failed.
+- **A flag on the launch, and nothing else.** Chosen: `pearl --allow-network`.
+  It opens the network for this process and is forgotten when the process
+  ends; nothing is written to the kept knobs and no row can ask for it.
+- **Fold the network into `Policy`, with `Full` meaning everything.** `Policy`
+  answers where a command may write, and `Policy::Full` is unreachable in the
+  product on purpose (ADR 55). Two axes in one enum makes `Full` mean two
+  things at once and invites the next reader to reach for it as a network
+  switch.
+- **Leave Landlock's network unhandled on Linux, so nothing changes there.**
+  Rejected: the flag would be a no-op on one platform, and the default would be
+  "the world is reachable" -- a promise no screen makes.
+
+## Decision
+
+`Network` is a second axis beside `Policy`, with two values: `Loopback`, which
+every launch starts with, and `Any`. Only `--allow-network`, a global flag on
+the launch, chooses `Any`; `pearl usage` refuses it, because a report opens no
+process for it to open.
+
+A launch says what it was given in the three places a person can read: the
+surface header carries `net:on` beside the write boundary, the ground the model
+is born with says `This launch may reach the network.`, and the launch mark in
+the log carries `net:on`, so a week later the record still says which run could
+send something. Silence is the default: a launch nobody opened says nothing
+about the network.
+
+The three platforms keep different defaults because they can express different
+things, and this is stated rather than smoothed over:
+
+- **macOS**: `Loopback` keeps ADR 55's `localhost:*` rules. `Any` replaces them
+  with an allow on bind, inbound and outbound, still under `(deny default)`.
+  The write rules are not touched.
+- **Linux**: `Loopback` handles `AccessNet` and adds no network rule, which
+  denies every TCP bind and connect, loopback included. `Any` does not handle
+  the network at all. The ruleset that confines the network is built with
+  `HardRequirement`, so a kernel without Landlock ABI 4 (Linux 6.7) refuses the
+  launch with a sentence naming the requirement instead of degrading into a
+  command that can reach everything.
+- **Windows**: `Loopback` grants no capability, which is what an AppContainer
+  already does. `Any` adds the `internetClient` capability (`S-1-15-3-1`).
+
+## Consequences
+
+ADR 55's promise that a confined command may bind a loopback port now holds on
+macOS only. On Linux it takes `--allow-network`, which is the price of a kernel
+that cannot name an address; the story that proves it says so and runs under
+the flag there. On Windows the promise was never proved: the story is
+`#[cfg(unix)]`, and nothing in this record makes it true, because the exemption
+that would needs administrator rights this work cannot take for granted.
+
+A launch with the flag can send what it read: a line of `~/.authinfo`, the
+contents of a log, a token it found in the tree. It can push a branch, and it
+can spend money at an endpoint. `u` and `z` take writes back; nothing takes
+back a request that left the machine, which is why the header, the ground and
+the log all say the launch was opened.
+
+Cost: the flag is a privilege a human has to remember exists, and the three
+platforms no longer mean the same thing by "the default" -- macOS reaches this
+machine, Linux and Windows reach nothing. A project whose tests bind a port now
+needs the flag on two of the three, and a person who does not read the header
+will not know why a run failed.

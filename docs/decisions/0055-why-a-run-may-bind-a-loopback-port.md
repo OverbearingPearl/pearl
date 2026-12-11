@@ -4,7 +4,7 @@ Date: 2026-11-30
 
 ## Status
 
-Accepted
+Accepted. Amended by [87](0087-why-a-launch-may-reach-the-network.md).
 
 ## Context
 

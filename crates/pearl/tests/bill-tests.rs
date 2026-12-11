@@ -11,6 +11,7 @@ use pearl_core::{Queue, Settings};
 use pearl_log::Store;
 use pearl_provider::{Completion, CompletionRequest, Provider, ProviderError, Usage};
 use pearl_runner::{Policy, Runner};
+use pearl_tools::sandbox::Network;
 use rstest::rstest;
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -206,7 +207,7 @@ async fn given_a_round_the_cache_mostly_served_when_the_window_is_reopened_then_
             .unwrap();
     }
 
-    let store = pearl::log(&path, true).unwrap();
+    let store = pearl::log(&path, true, Network::Loopback).unwrap();
     let back = Queue::new();
     pearl::restore_queue(&store, &back).unwrap();
     let app = pearl_tui::App::new(back);

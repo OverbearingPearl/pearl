@@ -846,6 +846,9 @@ pub struct App {
     /// reads the ground each frame; the caller says which ground it is.
     pub workspace: std::path::PathBuf,
     pub policy: pearl_tools::sandbox::Policy,
+    /// Where this launch's shell may reach. Read when the ground is refreshed,
+    /// so the header says what the human gave this launch.
+    pub net: pearl_tools::sandbox::Network,
     /// The discovery rule shared with the runner. The key `X` adds a path the
     /// human wants found; the header says how many stand.
     pub scope: Scope,
@@ -986,6 +989,7 @@ impl App {
             place: None,
             workspace: std::path::PathBuf::from("."),
             policy: pearl_tools::sandbox::Policy::ReadOnly,
+            net: pearl_tools::sandbox::Network::Loopback,
             scope: Scope::default(),
             chord_x: false,
             pending_g: None,
@@ -1032,6 +1036,13 @@ impl App {
     ) -> Self {
         self.workspace = root.into();
         self.policy = policy;
+        self
+    }
+
+    /// Say where this launch's shell may reach, so the ground the header
+    /// prints names the network the human gave it.
+    pub fn with_net(mut self, net: pearl_tools::sandbox::Network) -> Self {
+        self.net = net;
         self
     }
 

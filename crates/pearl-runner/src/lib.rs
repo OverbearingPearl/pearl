@@ -10,7 +10,7 @@ pub mod runner;
 pub mod spawn;
 pub mod tools;
 
-pub use pearl_tools::sandbox::Policy;
+pub use pearl_tools::sandbox::{Network, Policy};
 pub use runner::{Runner, RunnerError, replay};
 pub use spawn::{Spawned, SubagentPool};
 pub use tools::ToolRegistry;

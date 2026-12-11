@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use pearl_core::{NodeId, NodeState, Queue};
 use pearl_log::Store;
 use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
+use pearl_tools::sandbox::Network;
 use rstest::rstest;
 use tempfile::TempDir;
 
@@ -51,6 +52,7 @@ async fn given_a_runner_started_over_the_queue_when_a_task_is_placed_then_that_q
         pearl_core::Settings::new("mock"),
         pearl_tools::Ops::new(),
         pearl_core::Gauge::new(),
+        Network::Loopback,
     );
 
     let (id, _) = queue.append("ship it");
@@ -77,6 +79,7 @@ async fn given_a_runner_when_halted_then_a_task_placed_afterwards_stays_queued()
         pearl_core::Settings::new("mock"),
         pearl_tools::Ops::new(),
         pearl_core::Gauge::new(),
+        Network::Loopback,
     );
 
     halt.send(true).unwrap();

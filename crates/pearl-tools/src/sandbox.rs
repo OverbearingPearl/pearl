@@ -27,6 +27,23 @@ pub enum Policy {
     Full,
 }
 
+/// Where a command may reach on the network.
+///
+/// `Policy` answers where a command may write; this answers where it may
+/// connect. They are two axes on purpose: a launch that opens the network
+/// still writes only inside the tree, and a policy that is about files says
+/// nothing about a socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Network {
+    /// This machine only: what a project's own tests need to bind a port.
+    /// Every launch nobody told otherwise.
+    #[default]
+    Loopback,
+    /// Anywhere this machine can reach. Only a human's `--allow-network`
+    /// chooses it, and only for the launch that carried the flag.
+    Any,
+}
+
 /// Whether this platform confines a command natively.
 pub fn native_available() -> bool {
     cfg!(any(
@@ -149,14 +166,19 @@ pub fn permit_report(root: &str, paths: &[&std::path::Path]) -> io::Result<()> {
 }
 
 /// Spawn `program` under `policy`, confined to writes under `root` where the
-/// policy allows them. Returns the running child the caller can wait on.
+/// policy allows them and to `network` for anything it opens. Returns the
+/// running child the caller can wait on.
 pub fn spawn(
     program: &str,
     args: &[String],
     policy: Policy,
+    network: Network,
     root: &str,
     sink: Sink<'_>,
 ) -> io::Result<ConfinedChild> {
+    // Carried to the platforms in the commits that confine it; until then the
+    // axis is named and not read, and every launch behaves as it did.
+    let _ = network;
     if policy == Policy::Full {
         let mut cmd = std::process::Command::new(program);
         cmd.args(args).current_dir(root);

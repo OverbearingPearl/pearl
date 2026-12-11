@@ -11,11 +11,11 @@
 //! workspace baseline, and files were written by redirect when the write
 //! tool records a before-image of just that file.
 
-use pearl_tools::sandbox::Policy;
+use pearl_tools::sandbox::{Network, Policy};
 use std::path::Path;
 
 /// The words a task is born with.
-pub fn words(root: &Path, policy: Policy) -> String {
+pub fn words(root: &Path, policy: Policy, network: Network) -> String {
     format!(
         "{}{}\n\n\
          Every round sends this conversation again, so the reads you already \
@@ -48,7 +48,7 @@ pub fn words(root: &Path, policy: Policy) -> String {
          with a history is a tree whose prices can be checked -- if rows like this one \
          ran to three times the rounds they named, say so in your numbers instead of \
          repeating the estimate they all made.{}",
-        place(root, policy),
+        place(root, policy, network),
         hand_off(),
         moves(),
     )
@@ -56,7 +56,7 @@ pub fn words(root: &Path, policy: Policy) -> String {
 
 /// The same for a child: the same ground, said without the tool it does not
 /// have, and with the message that started it named as the whole task.
-pub fn child_words(root: &Path, policy: Policy) -> String {
+pub fn child_words(root: &Path, policy: Policy, network: Network) -> String {
     format!(
         "{}{}\n\n\
          You are a child task: the reading you do stays here, and only your answer \
@@ -75,13 +75,13 @@ pub fn child_words(root: &Path, policy: Policy) -> String {
          one sentence naming what you will find, then a block that opens with \
          ```plan, three lines -- rounds: 2, tokens: 12k, minutes: 2 -- and the \
          fence again.",
-        place(root, policy),
+        place(root, policy, network),
         ""
     )
 }
 
 /// Where the work is and what the policy allows there.
-fn place(root: &Path, policy: Policy) -> String {
+fn place(root: &Path, policy: Policy, network: Network) -> String {
     let allows = match policy {
         Policy::Full => String::from("This launch may write anywhere."),
         Policy::ReadOnly => {
@@ -93,8 +93,16 @@ fn place(root: &Path, policy: Policy) -> String {
             root.display()
         ),
     };
+    // Said only when a human opened it: a model told the world is out on
+    // every launch would learn to reach for it, and the silence is the
+    // default the sandbox actually keeps.
+    let reach = if network == Network::Any {
+        " This launch may reach the network."
+    } else {
+        ""
+    };
     format!(
-        "You work inside {}. {allows} To change a file outside that ground, say in your \
+        "You work inside {}. {allows}{reach} To change a file outside that ground, say in your \
          answer what should change there instead of trying to save it.\n\n\
          Commands already run in that root: a cd prefix is never needed.\n\n\
          Reading a file and finding text belong to read and search: they skip the \

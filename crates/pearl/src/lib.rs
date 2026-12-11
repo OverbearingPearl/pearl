@@ -18,6 +18,7 @@ use pearl_log::Store;
 use pearl_provider::Provider;
 use pearl_runner::{Policy, Runner, RunnerError};
 use pearl_tools::Scope;
+use pearl_tools::sandbox::Network;
 
 /// The log a launch opens when the human names none: every run in this
 /// directory, beside the tree it was first launched in.
@@ -41,6 +42,9 @@ pub enum Plan {
         /// promise the file is there; only the flagless default may open a
         /// new one, and only `--fresh` says so on purpose.
         named: bool,
+        /// Where this launch's shell may reach. A launch nobody told keeps
+        /// the loopback.
+        network: Network,
     },
     /// Print what the log says about key use, then leave. It opens nothing and
     /// changes nothing: a report is read, not acted on.
@@ -62,6 +66,8 @@ pub enum Plan {
         resumed: bool,
         /// Whether the human named the file with `--log`.
         named: bool,
+        /// Where this launch's shell may reach.
+        network: Network,
     },
 }
 
@@ -105,6 +111,13 @@ struct Cli {
     // the report is refused for the same reason.
     #[arg(long)]
     fresh: bool,
+    /// Let this launch's shell reach the network. It lasts for this launch
+    /// and no longer -- nothing is kept, and no setting remembers it -- and
+    /// writes still land only under the workspace.
+    // Global, so it reads the same on either side of the subcommand; refused
+    // on the usage report, which opens no process for it to open.
+    #[arg(long, global = true)]
+    allow_network: bool,
 }
 
 #[derive(Subcommand)]
@@ -143,6 +156,17 @@ pub fn plan(args: impl IntoIterator<Item = String>) -> Result<Plan, clap::Error>
             "`--fresh` starts a conversation; the usage report opens none\n",
         ));
     }
+    if cli.allow_network && matches!(&cli.command, Some(Command::Usage {})) {
+        return Err(clap::Error::raw(
+            clap::error::ErrorKind::ArgumentConflict,
+            "`--allow-network` opens a process; the usage report opens none\n",
+        ));
+    }
+    let network = if cli.allow_network {
+        Network::Any
+    } else {
+        Network::Loopback
+    };
     let root = cli.root;
     let named = cli.log.is_some();
     let log = log_in(&root, cli.log.unwrap_or_else(|| PathBuf::from(DEFAULT_LOG)));
@@ -154,6 +178,7 @@ pub fn plan(args: impl IntoIterator<Item = String>) -> Result<Plan, clap::Error>
             root,
             resumed: !(cli.fresh || fresh),
             named,
+            network,
         },
         Some(Command::Usage {}) => Plan::Usage { log },
         Some(Command::Queue { fresh }) => Plan::Surface {
@@ -161,12 +186,14 @@ pub fn plan(args: impl IntoIterator<Item = String>) -> Result<Plan, clap::Error>
             root,
             resumed: !(cli.fresh || fresh),
             named,
+            network,
         },
         None => Plan::Surface {
             log,
             root,
             resumed: !cli.fresh,
             named,
+            network,
         },
     })
 }
@@ -193,7 +220,11 @@ fn log_in(root: &std::path::Path, log: PathBuf) -> PathBuf {
 /// starts, so the first request carries what this run said and not what every
 /// run before it said. `resumed` is the human saying "keep the one the last run
 /// left off", and it is the only launch that writes no mark.
-pub fn log(path: &std::path::Path, resumed: bool) -> Result<Store, pearl_log::StoreError> {
+pub fn log(
+    path: &std::path::Path,
+    resumed: bool,
+    network: Network,
+) -> Result<Store, pearl_log::StoreError> {
     // An empty file would resume into an empty conversation and say nothing:
     // the human asked for the last run and would get a fresh log wearing
     // its name. A missing launch is a wrong path, and a wrong path has to be
@@ -212,9 +243,20 @@ pub fn log(path: &std::path::Path, resumed: bool) -> Result<Store, pearl_log::St
     }
     let mut store = Store::open(path)?;
     if !resumed {
-        store.append_launch()?;
+        // The mark is the record of what this launch was given, so the log
+        // says which launches could reach the world. A launch nobody opened
+        // writes the empty mark every log before it wrote.
+        store.append_launch(launch_note(network))?;
     }
     Ok(store)
+}
+
+/// What a launch mark says about the network it was given.
+fn launch_note(network: Network) -> &'static str {
+    match network {
+        Network::Any => "net:on",
+        Network::Loopback => "",
+    }
 }
 
 /// Keep the log a fresh start is about to put out of the view.
@@ -312,6 +354,7 @@ pub fn keep_before_fresh(path: &std::path::Path) -> std::io::Result<Option<PathB
 /// names the same ground the runner is held to.
 pub const RUNNER_POLICY: Policy = Policy::WorkspaceWrite;
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_runner<P: Provider + Send + Sync + 'static>(
     root: PathBuf,
     queue: Queue,
@@ -320,6 +363,7 @@ pub fn spawn_runner<P: Provider + Send + Sync + 'static>(
     settings: pearl_core::Settings,
     ops: pearl_tools::Ops,
     gauge: pearl_core::Gauge,
+    network: Network,
 ) -> (
     tokio::sync::watch::Sender<bool>,
     tokio::task::JoinHandle<Result<usize, RunnerError>>,
@@ -333,6 +377,7 @@ pub fn spawn_runner<P: Provider + Send + Sync + 'static>(
         ops,
         gauge,
         Scope::default(),
+        network,
     )
 }
 
@@ -348,6 +393,7 @@ pub fn spawn_runner_with_scope<P: Provider + Send + Sync + 'static>(
     ops: pearl_tools::Ops,
     gauge: pearl_core::Gauge,
     scope: Scope,
+    network: Network,
 ) -> (
     tokio::sync::watch::Sender<bool>,
     tokio::task::JoinHandle<Result<usize, RunnerError>>,
@@ -356,6 +402,7 @@ pub fn spawn_runner_with_scope<P: Provider + Send + Sync + 'static>(
     let mut runner = Runner::new(queue, provider, store, model)
         .with_settings(settings)
         .with_tools_scoped(root, RUNNER_POLICY, scope)
+        .with_net(network)
         .with_ops(ops)
         .with_gauge(gauge);
     let (halt, rx) = tokio::sync::watch::channel(false);
@@ -412,8 +459,9 @@ pub fn ground(
     store: &pearl_log::Store,
     root: &std::path::Path,
     policy: Policy,
+    network: Network,
 ) -> Result<bool, pearl_log::StoreError> {
-    let words = ground_words(root, policy);
+    let words = ground_words(root, policy, network);
     // Asked of the records that could answer, not of the run: a log a night
     // long held 72 MiB to find out whether one line was in it.
     if store.said(pearl_log::Role::System, &words)? {
@@ -423,8 +471,8 @@ pub fn ground(
     Ok(true)
 }
 
-fn ground_words(root: &std::path::Path, policy: Policy) -> String {
-    pearl_runner::ground::words(root, policy)
+fn ground_words(root: &std::path::Path, policy: Policy, network: Network) -> String {
+    pearl_runner::ground::words(root, policy, network)
 }
 
 pub fn restore_queue(store: &Store, queue: &Queue) -> Result<Option<usize>, pearl_log::StoreError> {
