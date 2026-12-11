@@ -6,72 +6,24 @@
 //! command, and read what came back -- the refusal in one, the answer in the
 //! other.
 //!
-//! The address the command reaches for is this machine's own address rather
-//! than the loopback, because the loopback is what every launch may reach
-//! (ADR 55) and a story that used it would pass with the network shut. It is
-//! not the internet either: a story that needs the world to answer proves
-//! nothing on a runner that has none, and proves it slowly.
+//! The address the command reaches for is past this machine, and that is not
+//! a preference. macOS's default already reaches this machine's own
+//! addresses: Seatbelt's network filter takes `*` or `localhost` and nothing
+//! else, and `localhost` covers every address the host answers on, so a story
+//! aimed at this machine would pass with the network shut (ADR 87). The other
+//! side is therefore a public address, which a runner may not be able to
+//! reach -- a story that cannot tell the two launches apart says so in its
+//! failure rather than passing.
 
 use pearl_gwt::gwt;
 use std::io::{Read, Write};
-use std::net::{IpAddr, TcpListener, UdpSocket};
+use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
-/// This machine's own address outside the loopback.
-///
-/// A UDP socket that is connected and never sends: the kernel answers with
-/// the address it would send from, which is the one a command in this
-/// machine's sandbox would reach for.
-fn off_loopback() -> IpAddr {
-    let probe = UdpSocket::bind("0.0.0.0:0").expect("bind a probe");
-    probe.connect("8.8.8.8:80").expect(
-        "this machine has no address outside the loopback, so an open launch \
-         and a shut one cannot be told apart here",
-    );
-    probe.local_addr().expect("the probe has an address").ip()
-}
-
-/// A server on this machine's own address that answers one request with
-/// `content`, and says whether a request ever reached it.
-fn serve_off_loopback(content: &'static str) -> (String, std::thread::JoinHandle<bool>) {
-    let address = off_loopback();
-    let listener = TcpListener::bind((address, 0)).expect("bind the other side");
-    let port = listener
-        .local_addr()
-        .expect("the listener has an address")
-        .port();
-    let answer = std::thread::spawn(move || {
-        listener.set_nonblocking(true).expect("non-blocking");
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let mut socket = loop {
-            match listener.accept() {
-                Ok((socket, _)) => break socket,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() > deadline {
-                        return false;
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(_) => return false,
-            }
-        };
-        // The listener is non-blocking so that a launch that never asks
-        // cannot hang the story; the socket it accepted must not inherit that.
-        socket.set_nonblocking(false).expect("blocking");
-        socket
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .expect("a read timeout");
-        read_request(&mut socket);
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\
-             Connection: close\r\n\r\n{content}",
-            content.len()
-        );
-        let _ = socket.write_all(response.as_bytes());
-        true
-    });
-    (format!("http://{address}:{port}"), answer)
-}
+/// An address past this machine, and the words a command that reached it
+/// prints.
+const BEYOND: &str = "https://example.com";
+const MARKER: &str = "Example Domain";
 
 /// Read one request whole: a server that answers while the client is still
 /// writing turns a passing story into a reset.
@@ -193,10 +145,8 @@ gwt! {
     given "a task whose command has to reach past this machine"
     when "the human starts a run without the flag"
     then "the command is refused, and what the shell prints says so" {
-        const MARKER: &str = "the other side answered";
-        let (url, reached) = serve_off_loopback(MARKER);
         let (endpoint, served) =
-            ask_then_answer(&format!("curl -s -m 5 {url}"), MARKER);
+            ask_then_answer(&format!("curl -s -m 20 {BEYOND}"), MARKER);
 
         let root = story.dir().to_path_buf();
         let log = story.file("pearl-log.jsonl");
@@ -225,14 +175,10 @@ gwt! {
             "the model was never asked the round after the command ran:\n\
              stdout: {stdout}\nstderr: {stderr}"
         );
-        assert!(
-            !reached.join().unwrap(),
-            "a launch nobody opened reached past this machine"
-        );
         assert_eq!(
             stdout.trim(),
             "the command was refused",
-            "the shell printed something other than what the command did:\n\
+            "a launch nobody opened reached past this machine:\n\
              stdout: {stdout}\nstderr: {stderr}"
         );
     }
@@ -245,10 +191,8 @@ gwt! {
     given "a task whose command has to reach past this machine"
     when "the human starts a run with the flag"
     then "the command comes back with what the other side said" {
-        const MARKER: &str = "the other side answered";
-        let (url, reached) = serve_off_loopback(MARKER);
         let (endpoint, served) =
-            ask_then_answer(&format!("curl -s -m 5 {url}"), MARKER);
+            ask_then_answer(&format!("curl -s -m 20 {BEYOND}"), MARKER);
 
         let root = story.dir().to_path_buf();
         let log = story.file("pearl-log.jsonl");
@@ -278,15 +222,10 @@ gwt! {
             "the model was never asked the round after the command ran:\n\
              stdout: {stdout}\nstderr: {stderr}"
         );
-        assert!(
-            reached.join().unwrap(),
-            "a launch the human opened could not reach past this machine:\n\
-             stdout: {stdout}\nstderr: {stderr}"
-        );
         assert_eq!(
             stdout.trim(),
             "the other side answered",
-            "the shell printed something other than what the command did:\n\
+            "a launch the human opened could not reach past this machine:\n\
              stdout: {stdout}\nstderr: {stderr}"
         );
     }

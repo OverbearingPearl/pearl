@@ -1840,7 +1840,9 @@ carries it says so in the three places a person reads: `net:on` in the header
 beside the write boundary, a sentence in the ground the model is born with, and
 the launch mark in the log, so a week later the record still says which run
 could send something. What the default means is stated rather than smoothed
-over: macOS keeps ADR 55's `localhost:*`; Linux denies every TCP bind and
+over: macOS keeps ADR 55's `localhost:*`, which is this machine's own
+addresses -- Seatbelt's network filter takes `*` or `localhost` and nothing
+else, so the loopback alone cannot be named; Linux denies every TCP bind and
 connect, loopback included, because Landlock's network rights are global and
 its port rules name a port rather than an address, and the ruleset that
 confines them is built with `HardRequirement` so a kernel without ABI 4 refuses
