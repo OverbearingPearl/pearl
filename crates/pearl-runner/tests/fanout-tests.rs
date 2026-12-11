@@ -6,6 +6,7 @@
 //! their answers back in the same round.
 
 use pearl_core::{NodeId, NodeState, Queue, Settings};
+use pearl_gwt::gwt;
 use pearl_log::Store;
 use pearl_provider::{
     Completion, CompletionRequest, Function, Provider, ProviderError, Role, ToolCall, Usage,
@@ -722,6 +723,116 @@ async fn given_a_refused_landing_when_the_fan_out_settles_then_a_row_is_opened_t
         words.contains("child was here") && words.contains("the parent's rewrite"),
         "the resolve row carries no versions to decide from: {words}"
     );
+}
+
+gwt! {
+    #[tokio::test]
+    async
+    given "desktop metadata in a child's copy that neither side holds any more"
+    when "the fan-out settles"
+    then "no resolve row asks about the metadata and the child's work lands" {
+        let outer = TempDir::new().unwrap();
+        let dir = outer.path().join("work");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".DS_Store"), "folder view state").unwrap();
+        let store = Store::open(outer.path().join("s.jsonl")).unwrap();
+        let mut a = Runner::new(
+            Queue::new(),
+            Painter { calls: AtomicUsize::new(0) },
+            store,
+            "mock",
+        )
+        .with_settings(Settings::new("mock"))
+        .with_tools(&dir, Policy::WorkspaceWrite);
+        let (parent, _) = a.queue.append("ask for paint");
+        let spawned = a.spawn(parent, &["paint"]).unwrap();
+        std::fs::remove_file(dir.join(".DS_Store")).unwrap();
+        let copy_metadata = spawned[0].workspace.join(".DS_Store");
+        if copy_metadata.exists() {
+            std::fs::remove_file(copy_metadata).unwrap();
+        }
+        a.run_children(&spawned, parent).await.unwrap();
+        let titles = a.queue.view().iter().map(|n| n.title.clone())
+            .collect::<Vec<_>>().join(" | ");
+        assert!(!titles.contains(".DS_Store"),
+            "the queue asked the human to resolve desktop metadata: {titles}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("painted.txt")).unwrap_or_default(),
+            "child was here",
+            "metadata stopped the child's real work from landing"
+        );
+    }
+}
+
+gwt! {
+    #[tokio::test]
+    async
+    given "a file the child dropped that the trunk dropped too"
+    when "the fan-out settles"
+    then "no resolve row opens and the file is not brought back" {
+        let outer = TempDir::new().unwrap();
+        let dir = outer.path().join("work");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("old.txt"), "folded away").unwrap();
+        let store = Store::open(outer.path().join("s.jsonl")).unwrap();
+        let mut a = Runner::new(
+            Queue::new(),
+            Painter { calls: AtomicUsize::new(0) },
+            store,
+            "mock",
+        )
+        .with_settings(Settings::new("mock"))
+        .with_tools(&dir, Policy::WorkspaceWrite);
+        let (parent, _) = a.queue.append("ask for paint");
+        let spawned = a.spawn(parent, &["paint"]).unwrap();
+        std::fs::remove_file(dir.join("old.txt")).unwrap();
+        std::fs::remove_file(spawned[0].workspace.join("old.txt")).unwrap();
+        a.run_children(&spawned, parent).await.unwrap();
+        let titles = a.queue.view().iter().map(|n| n.title.clone())
+            .collect::<Vec<_>>().join(" | ");
+        assert!(!titles.contains("old.txt"),
+            "a path neither side held still opened a resolve row: {titles}");
+        assert!(!dir.join("old.txt").exists(), "a path both sides dropped was brought back");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("painted.txt")).unwrap_or_default(),
+            "child was here",
+            "the false conflict stopped the child's real work from landing"
+        );
+    }
+}
+
+gwt! {
+    #[tokio::test]
+    async
+    given "a file the child wrote that the trunk wrote with the same bytes"
+    when "the fan-out settles"
+    then "no resolve row opens and the file holds what both sides wrote" {
+        let outer = TempDir::new().unwrap();
+        let dir = outer.path().join("work");
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(outer.path().join("s.jsonl")).unwrap();
+        let mut a = Runner::new(
+            Queue::new(),
+            Painter { calls: AtomicUsize::new(0) },
+            store,
+            "mock",
+        )
+        .with_settings(Settings::new("mock"))
+        .with_tools(&dir, Policy::WorkspaceWrite);
+        let (parent, _) = a.queue.append("ask for paint");
+        let spawned = a.spawn(parent, &["paint"]).unwrap();
+        std::fs::write(dir.join("painted.txt"), "child was here").unwrap();
+        a.run_children(&spawned, parent).await.unwrap();
+        let titles = a.queue.view().iter().map(|n| n.title.clone())
+            .collect::<Vec<_>>().join(" | ");
+        assert!(!titles.contains("painted.txt"),
+            "identical writes still opened a resolve row: {titles}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("painted.txt")).unwrap_or_default(),
+            "child was here",
+            "the agreed path did not hold the agreed bytes"
+        );
+    }
 }
 
 #[rstest]
