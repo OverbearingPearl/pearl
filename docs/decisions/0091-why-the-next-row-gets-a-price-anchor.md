@@ -39,12 +39,18 @@ number the next row can write.
 
 ## Decision
 
-`facts::price_anchor` reads the same settled rows the ledger reads and names
-their median rounds, tokens per round, whole-row tokens, and the factor by
-which their prices under-ran the work. It goes into the first request only,
-beside the ledger. The ground says that tokens are the whole row's bill, that
-each round re-sends the conversation, and to start from the anchor unless the
-task is plainly different.
+`facts::price_anchor` reads the last settled rows that spent a round, whether
+or not they named a price, and names their median rounds, tokens per round and
+whole-row tokens. A row that never priced has a bill like any other; calling
+the last two priced rows "the last two rows" would have been a lie in a log
+where 86 of 137 rows wrote no plan. The factor by which prices under-ran the
+work is still computed from the rows that did name a price, since an unpriced
+row has no miss to divide.
+
+The anchor goes into the first request only, beside the ledger, which keeps
+its own rule of comparing only priced rows. The ground says that tokens are
+the whole row's bill, that each round re-sends the conversation, and to start
+from the anchor unless the task is plainly different.
 
 Medians are used on purpose. One row that ran 52 rounds is a story about that
 row, not the price of the next one.
