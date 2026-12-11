@@ -2,11 +2,12 @@
 //!
 //! The edit path is revertible because each write keeps a before-image. A shell
 //! command is arbitrary, so it gets no per-write hook; instead we snapshot the
-//! whole workspace before it runs and diff afterwards. Restoring the baseline
-//! undoes whatever the command did to the files: changed files go back,
-//! created files are removed, deleted files return. This is coarse (a whole
-//! tree, not one file) but it is pure Rust and works on every platform we ship,
-//! with no kernel or FUSE dependency.
+//! workspace before it runs and again after, then keep only the paths that
+//! differ. Taking the op back puts those paths back: changed files go back,
+//! created files are removed, deleted files return. The diff is what makes a
+//! shell write as checkable as a named write -- a path someone else changed
+//! afterwards refuses the undo instead of being overwritten. This is pure Rust
+//! and works on every platform we ship, with no kernel or FUSE dependency.
 //!
 //! The snapshot skips `.git` and build output: those are not the user's work,
 //! and copying them would make every shell op pay for the whole repository.
@@ -266,6 +267,42 @@ impl Baseline {
     /// `HEAD` as it stood at capture, when the tree is a checkout.
     pub fn head(&self) -> Option<&str> {
         self.head.as_deref()
+    }
+
+    /// The paths whose bytes differ between two snapshots, with both sides.
+    /// `None` on one side is a file the command created or deleted. This is a
+    /// shell op's footprint: an undo restores these paths, not the whole tree,
+    /// and a path written afterwards can refuse it like any named write.
+    pub fn diff(
+        &self,
+        after: &Self,
+    ) -> io::Result<Vec<(PathBuf, Option<Vec<u8>>, Option<Vec<u8>>)>> {
+        if self.root != after.root {
+            return Err(io::Error::other(
+                "the two snapshots are of different workspaces",
+            ));
+        }
+        let mut paths: Vec<&PathBuf> = self.files.keys().chain(after.files.keys()).collect();
+        paths.sort();
+        paths.dedup();
+        let mut changed = Vec::new();
+        for path in paths {
+            let was = self.files.get(path);
+            let is = after.files.get(path);
+            if was == is {
+                continue;
+            }
+            let before = match was {
+                Some(image) => Some(self.images.get(*image)?),
+                None => None,
+            };
+            let after = match is {
+                Some(image) => Some(after.images.get(*image)?),
+                None => None,
+            };
+            changed.push((path.clone(), before, after));
+        }
+        Ok(changed)
     }
 
     /// Restore the workspace to the captured state. Changed and deleted files

@@ -74,6 +74,60 @@ fn given_git_and_target_when_capture_then_they_are_skipped() {
 }
 
 #[rstest]
+fn given_a_command_that_changed_one_file_when_two_snapshots_are_diffed_then_only_that_path_is_named()
+ {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("kept.txt"), "stable").unwrap();
+    fs::write(dir.path().join("changed.txt"), "before").unwrap();
+    let before = Baseline::capture(dir.path()).unwrap();
+
+    fs::write(dir.path().join("changed.txt"), "after").unwrap();
+    fs::write(dir.path().join("new.txt"), "made").unwrap();
+    let after = Baseline::capture(dir.path()).unwrap();
+
+    let changed = before.diff(&after).unwrap();
+    let mut named: Vec<_> = changed.iter().map(|(path, _, _)| path.clone()).collect();
+    named.sort();
+    assert_eq!(
+        named,
+        [
+            std::path::PathBuf::from("changed.txt"),
+            std::path::PathBuf::from("new.txt")
+        ],
+        "the diff named a file the command did not touch"
+    );
+    let (_, was, is) = changed
+        .iter()
+        .find(|(path, _, _)| path == std::path::Path::new("changed.txt"))
+        .unwrap();
+    assert_eq!(was.as_deref(), Some(&b"before"[..]));
+    assert_eq!(is.as_deref(), Some(&b"after"[..]));
+    let (_, was, is) = changed
+        .iter()
+        .find(|(path, _, _)| path == std::path::Path::new("new.txt"))
+        .unwrap();
+    assert!(was.is_none(), "a created file was said to have a before");
+    assert_eq!(is.as_deref(), Some(&b"made"[..]));
+}
+
+#[rstest]
+fn given_a_command_that_deleted_a_file_when_two_snapshots_are_diffed_then_the_after_side_is_absent()
+{
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("gone.txt"), "was here").unwrap();
+    let before = Baseline::capture(dir.path()).unwrap();
+    fs::remove_file(dir.path().join("gone.txt")).unwrap();
+    let after = Baseline::capture(dir.path()).unwrap();
+
+    let changed = before.diff(&after).unwrap();
+    assert_eq!(changed.len(), 1);
+    let (path, was, is) = &changed[0];
+    assert_eq!(path, std::path::Path::new("gone.txt"));
+    assert_eq!(was.as_deref(), Some(&b"was here"[..]));
+    assert!(is.is_none(), "a deleted file was said to have an after");
+}
+
+#[rstest]
 fn given_no_change_when_restore_then_nothing_is_touched() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("a.txt"), "stable").unwrap();
