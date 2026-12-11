@@ -38,6 +38,13 @@ fn answer_once(content: &'static str) -> (String, std::thread::JoinHandle<bool>)
                 Err(_) => return false,
             }
         };
+        // The listener is non-blocking so that a process that never asks
+        // cannot hang the story; the socket it accepts must not inherit that.
+        // On Windows an accepted socket keeps the listener's mode, so the
+        // first read returns WouldBlock before the request has arrived, the
+        // server answers an empty request, and the client reports a transport
+        // error: the story failed on the platform, not in the product.
+        socket.set_nonblocking(false).unwrap();
         socket
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
@@ -71,6 +78,16 @@ fn answer_once(content: &'static str) -> (String, std::thread::JoinHandle<bool>)
                         }
                     }
                 }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    if Instant::now() > deadline {
+                        break;
+                    }
+                }
                 Err(_) => break,
             }
         }
@@ -83,7 +100,6 @@ fn answer_once(content: &'static str) -> (String, std::thread::JoinHandle<bool>)
             body.len()
         );
         let _ = socket.write_all(response.as_bytes());
-        let _ = socket.flush();
         true
     });
     (format!("http://127.0.0.1:{port}"), answer)
