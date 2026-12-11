@@ -717,3 +717,62 @@ fn given_a_completion_that_is_open_when_a_letter_arrives_then_the_list_closes_an
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn given_emacs_keys_when_a_query_is_typed_then_the_hint_shows_the_query() {
+    let mut app = emacs_app();
+    app.handle_key(key(KeyCode::Char('a')));
+    typing(&mut app, "one two one");
+
+    app.handle_key(with(KeyCode::Char('s'), KeyModifiers::CONTROL));
+
+    typing(&mut app, "one");
+    assert_eq!(
+        app.draft_hint().as_deref(),
+        Some("I-search: one"),
+        "the query is where the hand is looking"
+    );
+    assert_eq!(
+        text(&app),
+        "one two one",
+        "the query never wrote to the draft"
+    );
+}
+
+#[test]
+fn given_an_emacs_query_when_it_is_confirmed_then_the_hint_is_ordinary_again() {
+    let mut app = emacs_app();
+    app.handle_key(key(KeyCode::Char('a')));
+    typing(&mut app, "one two");
+    app.handle_key(with(KeyCode::Char('s'), KeyModifiers::CONTROL));
+    typing(&mut app, "two");
+    assert!(
+        app.draft_hint()
+            .as_deref()
+            .is_some_and(|h| h.starts_with("I-search"))
+    );
+    app.handle_key(key(KeyCode::Enter));
+    assert!(
+        !app.draft_hint()
+            .as_deref()
+            .is_some_and(|h| h.starts_with("I-search")),
+        "a confirmed query is no longer a query"
+    );
+}
+
+#[test]
+fn given_vim_keys_when_a_query_is_typed_then_the_hint_shows_the_query() {
+    let mut app = App::new(Queue::new());
+    app.settings.apply("keys vim").unwrap();
+    app.handle_key(key(KeyCode::Char('a')));
+    typing(&mut app, "one two");
+    app.handle_key(key(KeyCode::Esc));
+    app.handle_key(key(KeyCode::Char('/')));
+    typing(&mut app, "two");
+    assert_eq!(
+        app.draft_hint().as_deref(),
+        Some("/two"),
+        "vim's query prompt is its own"
+    );
+    assert_eq!(text(&app), "one two", "the query never wrote to the draft");
+}

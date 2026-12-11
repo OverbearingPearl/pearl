@@ -2618,6 +2618,18 @@ impl App {
         if !input.focused {
             return Some(String::from("Tab to return"));
         }
+        // A query is where the hand is looking: its prompt and the letters
+        // typed so far take the hint line over everything else, and disappear
+        // the moment the query is confirmed or cancelled. The editor owns the
+        // query; this side only draws it.
+        let query = match self.settings.keys() {
+            Keys::Emacs => self.emacs.query(),
+            Keys::Vim => self.vim.query(),
+            Keys::Plain => None,
+        };
+        if let Some(query) = query {
+            return Some(format!("{}{}", query.prompt(), query.text()));
+        }
         // A held task is a move half made: the ways to finish or undo it sit
         // on the line, because the row is behind the draft while it is open.
         if matches!(input.kind, InputKind::EditHand) && self.hand.is_some() {
