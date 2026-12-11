@@ -26,7 +26,9 @@ impl Provider for Writer {
     async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
         if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "do the work.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -71,7 +73,9 @@ impl Provider for FileWriter {
     async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
         if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "do the work.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -211,7 +215,9 @@ impl Provider for Lander {
                 return Ok(Completion::text("PAINTED", "mock"));
             }
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "do the work.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -227,7 +233,9 @@ impl Provider for Lander {
         }
         if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "do the work.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {

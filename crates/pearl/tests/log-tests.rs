@@ -442,13 +442,21 @@ fn given_a_log_whose_ground_was_written_by_an_older_build_when_it_is_opened_then
 }
 
 /// A provider that thought before answering, and was billed for it.
-struct Spender;
+struct Spender {
+    round: std::sync::atomic::AtomicUsize,
+}
 
 impl pearl_provider::Provider for Spender {
     async fn complete(
         &self,
         _request: pearl_provider::CompletionRequest,
     ) -> Result<pearl_provider::Completion, pearl_provider::ProviderError> {
+        if self.round.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            return Ok(pearl_provider::Completion::text(
+                "I will write the parser.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                "mock",
+            ));
+        }
         let mut done = pearl_provider::Completion::text("the parser is written", "mock");
         done.reasoning = Some("I will read the grammar first".to_string());
         done.usage = pearl_provider::Usage {
@@ -474,8 +482,15 @@ async fn given_a_task_that_answered_and_spent_when_the_window_is_reopened_then_t
     let path = dir.path().join("night.jsonl");
     {
         let store = pearl::log(&path, false, Network::Loopback).unwrap();
-        let mut runner = pearl_runner::Runner::new(Queue::new(), Spender, store, "mock")
-            .with_settings(Settings::new("mock"));
+        let mut runner = pearl_runner::Runner::new(
+            Queue::new(),
+            Spender {
+                round: std::sync::atomic::AtomicUsize::new(0),
+            },
+            store,
+            "mock",
+        )
+        .with_settings(Settings::new("mock"));
         runner.queue.append("write the parser");
         runner.run().await.unwrap();
         // What the watcher does when the window closes: the list as it stood.
@@ -501,9 +516,13 @@ async fn given_a_task_that_answered_and_spent_when_the_window_is_reopened_then_t
         Some("I will read the grammar first"),
         "the thinking beside the answer did not come back"
     );
-    assert_eq!(row.bills.len(), 1, "the round's bill did not come back");
-    assert_eq!(row.bills[0].cost.up, 864);
-    assert_eq!(row.bills[0].cost.down, 199);
+    assert_eq!(
+        row.bills.len(),
+        2,
+        "the price and the answer were not both billed"
+    );
+    assert_eq!(row.bills[1].cost.up, 864);
+    assert_eq!(row.bills[1].cost.down, 199);
     assert_eq!(row.cost.up, 864, "the row's total did not come back");
 }
 
@@ -604,8 +623,15 @@ async fn given_children_that_answered_in_their_own_logs_when_the_window_is_reope
     let path = dir.path().join("night.jsonl");
     {
         let store = pearl::log(&path, false, Network::Loopback).unwrap();
-        let mut runner = pearl_runner::Runner::new(Queue::new(), Spender, store, "mock")
-            .with_settings(Settings::new("mock"));
+        let mut runner = pearl_runner::Runner::new(
+            Queue::new(),
+            Spender {
+                round: std::sync::atomic::AtomicUsize::new(0),
+            },
+            store,
+            "mock",
+        )
+        .with_settings(Settings::new("mock"));
         let (parent, _) = runner.queue.append("the big task");
         runner.queue.start(parent).unwrap();
         let spawned = runner.spawn(parent, &["part A", "part B"]).unwrap();

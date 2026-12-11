@@ -491,8 +491,10 @@ and the ledger prints both halves as `~3r/44.0k -> 6r/104.8k` for the rows on
 this tree, so the next row prices against how far off the last ones ran.
 Beside that, the first request carries a price anchor naming the rounds and
 tokens those rows actually paid, which the row can depart from by saying why.
-A plan that runs out means the next message is the change or the reason there
-is none.
+An answer without a plan is billed and asked once again before its tools run,
+with the same anchor in the retry (ADR 92); a second unpriced answer is left
+unpriced and the report says so. A plan that runs out means the next message is
+the change or the reason there is none.
 
 ### Cost
 

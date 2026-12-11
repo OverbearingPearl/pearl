@@ -20,86 +20,93 @@ use std::time::{Duration, Instant};
 /// under test needs it in its environment. The handle says whether a request
 /// ever reached the socket: a run that failed before asking has a different
 /// explanation from one that asked and was refused.
-fn answer_once(content: &'static str) -> (String, std::thread::JoinHandle<bool>) {
+fn answer_twice(content: &'static str) -> (String, std::thread::JoinHandle<bool>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let answer = std::thread::spawn(move || {
         listener.set_nonblocking(true).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
-        let mut socket = loop {
-            match listener.accept() {
-                Ok((socket, _)) => break socket,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() > deadline {
-                        return false;
+        for reply in [
+            "I will answer in words.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+            content,
+        ] {
+            let mut socket = loop {
+                match listener.accept() {
+                    Ok((socket, _)) => break socket,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        if Instant::now() > deadline {
+                            return false;
+                        }
+                        std::thread::sleep(Duration::from_millis(10));
                     }
-                    std::thread::sleep(Duration::from_millis(10));
+                    Err(_) => return false,
                 }
-                Err(_) => return false,
-            }
-        };
-        // The listener is non-blocking so that a process that never asks
-        // cannot hang the story; the socket it accepts must not inherit that.
-        // On Windows an accepted socket keeps the listener's mode, so the
-        // first read returns WouldBlock before the request has arrived, the
-        // server answers an empty request, and the client reports a transport
-        // error: the story failed on the platform, not in the product.
-        socket.set_nonblocking(false).unwrap();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
+            };
+            // The listener is non-blocking so that a process that never asks
+            // cannot hang the story; the socket it accepts must not inherit it.
+            // On Windows an accepted socket keeps the listener's mode, so the
+            // first read returns WouldBlock before the request has arrived; the
+            // server answers an empty request and the client reports a bad
+            // error: the story failed on the platform, not in the product.
+            socket.set_nonblocking(false).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
 
-        // Read the request before answering it: a server that closes while
-        // the client is still writing turns a passing story into a reset.
-        let mut request = Vec::new();
-        let mut buffer = [0u8; 4096];
-        let mut headers_end = None;
-        let mut length = 0;
-        loop {
-            match socket.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(n) => {
-                    request.extend_from_slice(&buffer[..n]);
-                    if headers_end.is_none() {
-                        if let Some(at) = request.windows(4).position(|w| w == b"\r\n\r\n") {
-                            headers_end = Some(at + 4);
-                            let head = String::from_utf8_lossy(&request[..at]);
-                            for line in head.lines() {
-                                let lower = line.to_ascii_lowercase();
-                                if let Some(value) = lower.strip_prefix("content-length:") {
-                                    length = value.trim().parse().unwrap_or(0);
+            // Read the request before answering it: a server that closes while
+            // the client is still writing turns a passing story into a reset.
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 4096];
+            let mut headers_end = None;
+            let mut length = 0;
+            loop {
+                match socket.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        request.extend_from_slice(&buffer[..n]);
+                        if headers_end.is_none() {
+                            if let Some(at) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                                headers_end = Some(at + 4);
+                                let head = String::from_utf8_lossy(&request[..at]);
+                                for line in head.lines() {
+                                    let lower = line.to_ascii_lowercase();
+                                    if let Some(value) = lower.strip_prefix("content-length:") {
+                                        length = value.trim().parse().unwrap_or(0);
+                                    }
                                 }
                             }
                         }
+                        if let Some(at) = headers_end {
+                            if request.len() >= at + length {
+                                break;
+                            }
+                        }
                     }
-                    if let Some(at) = headers_end {
-                        if request.len() >= at + length {
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                        ) =>
+                    {
+                        if Instant::now() > deadline {
                             break;
                         }
                     }
+                    Err(_) => break,
                 }
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    if Instant::now() > deadline {
-                        break;
-                    }
-                }
-                Err(_) => break,
             }
-        }
 
-        let body = format!(
-            r#"{{"model":"deepseek-chat","choices":[{{"message":{{"content":"{content}"}}}}]}}"#
-        );
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        let _ = socket.write_all(response.as_bytes());
+            let body = serde_json::json!({
+                "model": "deepseek-chat",
+                "choices": [{"message": {"content": reply}}]
+            })
+            .to_string();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes());
+        }
         true
     });
     (format!("http://127.0.0.1:{port}"), answer)
@@ -111,7 +118,7 @@ gwt! {
     given "a repository, and a model that answers in one line"
     when "the human runs one task from the shell"
     then "the shell prints that line, not the bill, and the log keeps the finished row" {
-        let (endpoint, served) = answer_once("hello from the local endpoint");
+        let (endpoint, served) = answer_twice("hello from the local endpoint");
 
         let root = story.dir().to_path_buf();
         let log = story.file("pearl-log.jsonl");

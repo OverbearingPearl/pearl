@@ -1113,11 +1113,19 @@ also gets the price the last settled rows actually paid, priced or not (ADR
 91). `[price anchor: the last 2 rows ran 6 rounds, 6.0k tokens a round and
 36.0k tokens the whole row; their prices named 2 rounds and ran 3.0x that.
 Price the whole row: each round re-sends the conversation.]` goes into the
-first request only, because that is the round that writes the price. It names
-medians, so one row that ran away with 52 rounds does not set the price for
-everybody after it. `Queue::settled` supplies the anchor's sample: a row that
-answered in words still cost what it cost. The model may depart from the
-anchor by saying why; the code never applies the correction itself.
+round that writes the price: the first request, and the one retry if that
+answer had no plan (ADR 92). It names medians, so one row that ran away with
+52 rounds does not set the price for everybody after it. `Queue::settled`
+supplies the anchor's sample: a row that answered in words still cost what it
+cost. The model may depart from the anchor by saying why; the code never
+applies the correction itself.
+
+A first answer without a price is billed and logged as `no plan`, then the row
+asks once for the three lines before any tool from that answer runs. The
+retry gets the same anchor, because it is still the round that writes the
+price. A second answer without one goes through: a missing line is a fault to
+read in the report, not a reason to stop the work or to keep paying for
+retries. Proven by `crates/pearl/tests/plan-retry-tests.rs`.
 
 ### A finished row is a line
 

@@ -65,7 +65,9 @@ impl Provider for ShellWriter {
     async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
         if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "do the work.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -107,9 +109,14 @@ impl Printer {
 impl Provider for Printer {
     async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
         self.asked.lock().unwrap().push(request);
-        let mut done = if self.done.fetch_add(1, Ordering::SeqCst) < self.rounds {
+        let round = self.done.fetch_add(1, Ordering::SeqCst);
+        let mut done = if round < self.rounds {
             Completion {
-                content: String::new(),
+                content: if round == 0 {
+                    String::from("do the work.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```")
+                } else {
+                    String::new()
+                },
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![pearl_provider::ToolCall {
@@ -476,6 +483,12 @@ impl Provider for FoldsThenAnswers {
         let n = self.asked.lock().unwrap().len();
         self.asked.lock().unwrap().push(request);
         if n == 0 {
+            return Ok(Completion::text(
+                "I will read it.\n\n```plan\nrounds: 3\ntokens: 18k\nminutes: 2\n```",
+                "mock",
+            ));
+        }
+        if n == 1 {
             return Ok(Completion::text(self.page, "mock"));
         }
         Ok(Completion::text("the answer is alpha", "mock"))
@@ -551,9 +564,14 @@ impl Provider for Reader {
             .sum::<u32>()
             .div_ceil(4);
         self.asked.lock().unwrap().push(request);
-        let mut done = if self.done.fetch_add(1, Ordering::SeqCst) < self.rounds {
+        let round = self.done.fetch_add(1, Ordering::SeqCst);
+        let mut done = if round < self.rounds {
             Completion {
-                content: String::new(),
+                content: if round == 0 {
+                    String::from("do the work.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```")
+                } else {
+                    String::new()
+                },
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {

@@ -15,10 +15,18 @@ use pearl_tools::sandbox::Network;
 use rstest::rstest;
 use tempfile::TempDir;
 
-struct Talker;
+struct Talker {
+    round: AtomicUsize,
+}
 
 impl Provider for Talker {
     async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        if self.round.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(Completion::text(
+                "I will answer.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                "mock",
+            ));
+        }
         Ok(Completion::text("answered by the runner", "mock"))
     }
 }
@@ -47,7 +55,9 @@ async fn given_a_runner_started_over_the_queue_when_a_task_is_placed_then_that_q
     let (halt, handle) = pearl::spawn_runner(
         dir.path().to_path_buf(),
         queue.clone(),
-        Talker,
+        Talker {
+            round: AtomicUsize::new(0),
+        },
         store(&dir),
         pearl_core::Settings::new("mock"),
         pearl_tools::Ops::new(),
@@ -74,7 +84,9 @@ async fn given_a_runner_when_halted_then_a_task_placed_afterwards_stays_queued()
     let (halt, handle) = pearl::spawn_runner(
         dir.path().to_path_buf(),
         queue.clone(),
-        Talker,
+        Talker {
+            round: AtomicUsize::new(0),
+        },
         store(&dir),
         pearl_core::Settings::new("mock"),
         pearl_tools::Ops::new(),
@@ -102,7 +114,9 @@ impl Provider for Drafter {
             return Ok(Completion::text("wrote it", "mock"));
         }
         Ok(Completion {
-            content: String::new(),
+            content: String::from(
+                "do the work.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+            ),
             reasoning: None,
             model: "mock".into(),
             tool_calls: vec![ToolCall {

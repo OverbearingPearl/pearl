@@ -318,7 +318,12 @@ struct ManyReads {
 impl Provider for ManyReads {
     async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
         if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
-            let mut call = Completion::text(String::new(), "mock");
+            let mut call = Completion::text(
+                String::from(
+                    "read both files.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
+                "mock",
+            );
             call.tool_calls = vec![ToolCall {
                 id: String::from("c1"),
                 kind: String::from("function"),
