@@ -37,6 +37,43 @@ fn wants_fanout(c: &pearl_provider::Completion) -> bool {
     c.tool_calls.iter().any(|t| t.function.name == FANOUT)
 }
 
+/// What became of a child's landing. A refusal carries the two versions of
+/// the path that stopped it, so both the report and a follow-up row can say
+/// what the child wrote without asking anyone to open a diff (ADR 49).
+enum Landing {
+    /// The child changed nothing, or had no copy to land.
+    None,
+    /// The trunk took the files; the note names what landed.
+    Landed(String),
+    /// The trunk moved on first, or the suite went red. The copy keeps
+    /// the child's work; the paths and both texts travel with the refusal.
+    Refused(Refusal),
+}
+
+struct Refusal {
+    why: String,
+    /// The path and its two versions when the refusal was a conflict. A red
+    /// suite refuses the whole landing, so there is no single path to name.
+    conflict: Option<(std::path::PathBuf, String, String)>,
+}
+
+/// A file as a report can carry it: text stays readable, binary says what it
+/// is, and neither can make a notice a paragraph. A child can write a
+/// two-megabyte generated file; the report shows its beginning, not all of it.
+fn shown(bytes: &[u8]) -> String {
+    const LIMIT: usize = 600;
+    let text = match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_string(),
+        Err(_) => format!("<{} bytes of binary>", bytes.len()),
+    };
+    let cut = text.chars().take(LIMIT).collect::<String>();
+    if text.chars().count() > LIMIT {
+        format!("{cut} ...")
+    } else {
+        cut
+    }
+}
+
 /// The clock the report reads by: local time, to the minute. A queue has no
 /// clock, so every notice carries the time it was written at -- read back
 /// after a resume, a list of news is a list of things that happened at
@@ -2267,26 +2304,42 @@ impl<P: Provider + Sync> Runner<P> {
         let round = self.queue.get(child).map_or(0, |n| n.bills.len());
         match ended {
             Ok(Ending::Answered(text)) => {
-                let landed = match self.land(spawn, row) {
-                    Ok(said) => {
-                        if let Some(said) = said {
-                            let _ = self.noticed(child, round, said);
-                        }
+                let landing = self.land(spawn, row).unwrap_or_else(|why| {
+                    Landing::Refused(Refusal {
+                        why,
+                        conflict: None,
+                    })
+                });
+                let landed = match landing {
+                    Landing::Landed(said) => {
+                        let _ = self.noticed(child, round, said);
                         true
                     }
-                    Err(why) => {
+                    Landing::None => true,
+                    Landing::Refused(refusal) => {
                         // A landing refused on a conflict or a red suite has
                         // left the child's files only in its copy. Throwing
                         // that copy away made the report say work had been
                         // done that nobody could find. Keep it and name it,
-                        // the way a child that failed keeps its copy (ADR 61).
-                        let kept = (!spawn.workspace.as_os_str().is_empty())
-                            .then(|| spawn.workspace.display().to_string());
-                        let said = match kept {
-                            Some(dir) => format!("not landed: {why} (its work is in {dir})"),
-                            None => format!("not landed: {why}"),
-                        };
-                        let _ = self.noticed(child, round, said);
+                        // and show both versions of a conflicted path so the
+                        // next round can decide without opening a diff.
+                        let mut said = format!("not landed: {}", refusal.why);
+                        if let Some((path, child_text, trunk_text)) = &refusal.conflict {
+                            said.push_str(&format!(
+                                " | child's {}: {} | trunk's {}: {}",
+                                path.display(),
+                                child_text,
+                                path.display(),
+                                trunk_text
+                            ));
+                        }
+                        if !spawn.workspace.as_os_str().is_empty() {
+                            said.push_str(&format!(
+                                " | its work is in {}",
+                                spawn.workspace.display()
+                            ));
+                        }
+                        let _ = self.noticed(child, round, pearl_core::one_line(&said));
                         false
                     }
                 };
@@ -2383,12 +2436,12 @@ impl<P: Provider + Sync> Runner<P> {
     /// Put a child's files into the trunk as one op. What differs from the
     /// copy the child was handed is what it changed, and a path the trunk has
     /// moved on from since is refused whole rather than overwritten (ADR 48).
-    fn land(&self, spawned: &Spawned, row: NodeId) -> Result<Option<String>, String> {
+    fn land(&self, spawned: &Spawned, row: NodeId) -> Result<Landing, String> {
         let Some(tools) = &self.tools else {
-            return Ok(None);
+            return Ok(Landing::None);
         };
         if spawned.workspace.as_os_str().is_empty() {
-            return Ok(None);
+            return Ok(Landing::None);
         }
         let title = self
             .queue
@@ -2415,7 +2468,7 @@ impl<P: Provider + Sync> Runner<P> {
             }
         }
         if changed.is_empty() {
-            return Ok(None);
+            return Ok(Landing::None);
         }
         let root = tools.root();
         let mut files = Vec::with_capacity(changed.len());
@@ -2433,10 +2486,21 @@ impl<P: Provider + Sync> Runner<P> {
                 _ => false,
             };
             if !same {
-                return Err(format!(
-                    "{} changed in the trunk after that child started, so nothing landed",
-                    rel.display()
-                ));
+                let child_text = after
+                    .as_ref()
+                    .map(|bytes| shown(bytes))
+                    .unwrap_or_else(|| String::from("<the child deleted this path>"));
+                let trunk_text = before
+                    .as_ref()
+                    .map(|bytes| shown(bytes))
+                    .unwrap_or_else(|| String::from("<the trunk has no such path>"));
+                return Ok(Landing::Refused(Refusal {
+                    why: format!(
+                        "{} changed in the trunk after that child started, so nothing landed",
+                        rel.display()
+                    ),
+                    conflict: Some((rel.clone(), child_text, trunk_text)),
+                }));
             }
             files.push((path, before, after.clone()));
         }
@@ -2466,7 +2530,10 @@ impl<P: Provider + Sync> Runner<P> {
                         }
                     }
                 }
-                return Err(why);
+                return Ok(Landing::Refused(Refusal {
+                    why,
+                    conflict: None,
+                }));
             }
         }
         let ops = tools.ledger();
@@ -2475,7 +2542,9 @@ impl<P: Provider + Sync> Runner<P> {
         // landing back: the files are in the trunk because of its round, not
         // because of the child's own copy, which is thrown away.
         ops.record_landing(op, row.to_string(), format!("land {title}"), files);
-        Ok(Some(format!("landed {landed} file(s) from {title}")))
+        Ok(Landing::Landed(format!(
+            "landed {landed} file(s) from {title}"
+        )))
     }
 }
 

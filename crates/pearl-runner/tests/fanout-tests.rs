@@ -577,6 +577,45 @@ async fn given_a_child_whose_landing_is_refused_when_it_settles_then_its_copy_st
 
 #[rstest]
 #[tokio::test]
+async fn given_a_refused_landing_when_the_child_is_read_then_its_notice_shows_what_it_wrote() {
+    let outer = TempDir::new().unwrap();
+    let dir = outer.path().join("work");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("painted.txt"), "the child's starting point").unwrap();
+    let store = Store::open(outer.path().join("s.jsonl")).unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        Painter {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(&dir, Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("ask for paint");
+    let spawned = a.spawn(parent, &["paint"]).unwrap();
+    std::fs::write(dir.join("painted.txt"), "the parent's rewrite").unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
+
+    let child = spawned[0].child;
+    let notices = a.queue.get(child).unwrap().notices.join(" ");
+    assert!(
+        notices.contains("painted.txt"),
+        "the notice did not name the conflicted path: {notices}"
+    );
+    assert!(
+        notices.contains("child was here"),
+        "the notice did not show what the child wrote: {notices}"
+    );
+    assert!(
+        notices.contains("the parent's rewrite"),
+        "the notice did not show what the trunk holds: {notices}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
 async fn given_a_suite_that_refuses_the_change_when_a_child_settles_then_nothing_lands() {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();
