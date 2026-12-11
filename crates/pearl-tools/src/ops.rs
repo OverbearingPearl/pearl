@@ -59,6 +59,17 @@ struct Landed {
     after: Option<Image>,
 }
 
+fn paths_to_note(paths: &[PathBuf]) -> Option<String> {
+    if paths.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+    Some(format!(
+        "elsewhere in this workspace, other work changed {}",
+        names.join(", ")
+    ))
+}
+
 impl Entry {
     fn label(&self) -> &str {
         match self {
@@ -378,16 +389,55 @@ impl Ops {
     /// one tree, so a task that starts after another line of work has written
     /// needs to be told which paths moved, or it will read a file as it was.
     pub fn elsewhere(&self, own: &[String]) -> Option<String> {
+        let mine = self.last_of(own);
+        // `foreign_paths` reports at `after` and newer; the note has always
+        // meant writes strictly after the last one this line made.
+        let (_, paths) = self.foreign_paths(own, mine.saturating_add(1));
+        paths_to_note(&paths)
+    }
+
+    /// The newest op id in the ledger, as a point to read forward from. A
+    /// fresh ledger reports zero, so a row starting now hears about every
+    /// write that lands from here on and none that came before it.
+    pub fn high_water(&self) -> u64 {
+        self.ledger().next
+    }
+
+    /// What other work wrote after `after`, and the new point to read from.
+    ///
+    /// A row that spans many rounds asks this each round: a write that lands
+    /// mid-row reaches the model in the very next request, instead of waiting
+    /// for the one note the row was given when it began. The watermark is the
+    /// op id, so a write is named once -- a line that keeps writing does not
+    /// make the reader pay for the same sentence every round.
+    pub fn elsewhere_since(&self, own: &[String], after: u64) -> (u64, Option<String>) {
+        let (high, paths) = self.foreign_paths(own, after);
+        let note = paths_to_note(&paths);
+        (high, note)
+    }
+
+    /// The largest op id belonging to `own`, or zero when it wrote nothing.
+    fn last_of(&self, own: &[String]) -> u64 {
+        self.ledger()
+            .entries
+            .iter()
+            .filter(|(_, entry)| own.iter().any(|task| task == entry.task()))
+            .map(|(id, _)| *id)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Foreign paths written after `after`, with the ledger's new high water.
+    /// Foreign paths at an op id of `after` or newer. `after` is the next
+    /// free op id, so the watermark handed back by one call is exactly the
+    /// point the next call reads from -- no write at the boundary is skipped
+    /// or named twice.
+    fn foreign_paths(&self, own: &[String], after: u64) -> (u64, Vec<PathBuf>) {
         let ledger = self.ledger();
-        let mut mine = 0;
+        let high = ledger.next;
         let mut paths: Vec<&PathBuf> = Vec::new();
         for (id, entry) in &ledger.entries {
-            if own.iter().any(|task| task == entry.task()) {
-                mine = mine.max(*id);
-            }
-        }
-        for (id, entry) in &ledger.entries {
-            if *id <= mine || own.iter().any(|task| task == entry.task()) {
+            if *id < after || own.iter().any(|task| task == entry.task()) {
                 continue;
             }
             match entry {
@@ -396,14 +446,7 @@ impl Ops {
                         paths.push(path);
                     }
                 }
-                Entry::Landing { files, .. } => {
-                    for file in files {
-                        if !paths.contains(&&file.path) {
-                            paths.push(&file.path);
-                        }
-                    }
-                }
-                Entry::Shell { files, .. } => {
+                Entry::Landing { files, .. } | Entry::Shell { files, .. } => {
                     for file in files {
                         if !paths.contains(&&file.path) {
                             paths.push(&file.path);
@@ -412,14 +455,7 @@ impl Ops {
                 }
             }
         }
-        if paths.is_empty() {
-            return None;
-        }
-        let names: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
-        Some(format!(
-            "elsewhere in this workspace, other work changed {}",
-            names.join(", ")
-        ))
+        (high, paths.into_iter().cloned().collect())
     }
 
     /// The work files one task wrote, named relative to `root`, oldest write

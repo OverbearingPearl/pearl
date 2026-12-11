@@ -1516,7 +1516,10 @@ impl<P: Provider + Sync> Runner<P> {
             .unwrap_or_default();
 
         // A topic scopes the conversation, not the files: say what other lines
-        // of work wrote, or this task reads a file as it no longer is.
+        // of work wrote before this row began, or this task reads a file as it
+        // no longer is. Writes that land while the row is running are reported
+        // at the next round instead, from this ledger point forward.
+        let mut elsewhere_at = self.tools.as_ref().map(|t| t.high_water()).unwrap_or(0);
         if let (Some(topic), Some(tools)) = (topic, self.tools.as_ref()) {
             let own = self.queue.tasks_under(topic);
             if let Some(said) = tools.elsewhere(&own) {
@@ -1613,6 +1616,26 @@ impl<P: Provider + Sync> Runner<P> {
             // they said.
             for text in self.read_steering(id)? {
                 messages.push(ChatMessage::new(Role::User, text));
+            }
+            // Another line can write to the shared tree while this one is
+            // working. Say what landed since the last round in the round that
+            // follows it, once: the model reads the path in the request, and
+            // the human reads the same sentence in the report. The ledger's
+            // op id is the watermark, so a line that keeps writing does not
+            // make this row repeat the note every round.
+            let fresh = if let Some(topic) = topic {
+                self.tools.as_ref().and_then(|tools| {
+                    let own = self.queue.tasks_under(topic);
+                    let (at, said) = tools.elsewhere_since(&own, elsewhere_at);
+                    Some((at, said))
+                })
+            } else {
+                None
+            };
+            if let Some((at, Some(said))) = fresh {
+                elsewhere_at = at;
+                self.store.append(EntryRole::User, said.clone())?;
+                messages.push(ChatMessage::new(Role::User, said));
             }
             // Everything true of the row, in one message, rebuilt every
             // round: the room left against the point, how the row reads,

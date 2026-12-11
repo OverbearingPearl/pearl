@@ -560,6 +560,18 @@ impl ToolRegistry {
         self.ops.paths_of(task, self.workspace.root())
     }
 
+    /// The ledger point to read forward from, and what other work wrote past
+    /// it on the last check. One line per write, once, so a long row hears
+    /// about a change in the round after it lands.
+    pub fn elsewhere_since(&self, own: &[String], after: u64) -> (u64, Option<String>) {
+        self.ops.elsewhere_since(own, after)
+    }
+
+    /// The ledger's newest op id, to start incremental reads from.
+    pub fn high_water(&self) -> u64 {
+        self.ops.high_water()
+    }
+
     /// The ops that can still be taken back, oldest first, with what they were.
     pub fn ops(&self) -> Vec<(u64, String)> {
         self.ops.list()
