@@ -145,41 +145,12 @@ fn new_share(bills: &[pearl_core::Bill]) -> f64 {
     new as f64 / paid as f64
 }
 
-/// The paths that differ between two readings of the tree: written, edited,
-/// deleted, or new. A path whose image is the same in both is not a change,
-/// which is what makes a re-read of an unchanged file cost nothing. The list
-/// is sorted and whole, so the count the row carries and the names it prints
-/// are one fact, and a shell's writes are named by the tree that saw them.
-fn moved(
-    before: &[(std::path::PathBuf, pearl_tools::Image)],
-    after: &[(std::path::PathBuf, pearl_tools::Image)],
-) -> Vec<String> {
-    let mut paths = std::collections::BTreeSet::new();
-    for (path, image) in before {
-        if after
-            .iter()
-            .find(|(p, _)| p == path)
-            .is_none_or(|(_, now)| now != image)
-        {
-            paths.insert(path.display().to_string());
-        }
-    }
-    for (path, image) in after {
-        if before
-            .iter()
-            .find(|(p, _)| p == path)
-            .is_none_or(|(_, was)| was != image)
-        {
-            paths.insert(path.display().to_string());
-        }
-    }
-    paths.into_iter().collect()
-}
-
-/// The workspace's work files, by fingerprint. Two of these around a round
-/// answer the only question the survey line really asks: did this round change
-/// anything of the row's. `None` when the tree cannot be walked, which is a
-/// row with no hands rather than a round that worked.
+/// The workspace's work files, by fingerprint, sorted by path. Two readings
+/// around one round say whether that round wrote anything; the list is whole
+/// so two readings of an unchanged tree compare equal and a re-read costs
+/// nothing. This is a round's own before/after, taken with the tools in hand,
+/// not a comparison across a whole row -- another line could write into that
+/// wider window, which is why the row's report reads the ledger instead.
 fn fingerprints(tools: &ToolRegistry) -> Option<Vec<(std::path::PathBuf, pearl_tools::Image)>> {
     let mut said = pearl_tools::Baseline::images_of(tools.root(), tools.own()).ok()?;
     said.sort_by(|a, b| a.0.cmp(&b.0));
@@ -1553,9 +1524,6 @@ impl<P: Provider + Sync> Runner<P> {
             }
         }
         self.queue.start(id)?;
-        // The tree as this stretch found it: what a settled row changed is the
-        // difference, and only the runner can measure it.
-        let began_with = self.tools.as_ref().and_then(fingerprints);
         for s in steering {
             self.store.append(EntryRole::User, s)?;
         }
@@ -2149,12 +2117,17 @@ impl<P: Provider + Sync> Runner<P> {
                 messages.push(ChatMessage::new(Role::User, facts::plan_taken(Some(plan))));
                 continue;
             }
-            // What the tree looks like now, so the row can say whether its
-            // work happened: an answer is words, and the tree is the fact.
-            let now = self.tools.as_ref().and_then(fingerprints);
-            if let (Some(began_with), Some(now)) = (began_with.as_ref(), now) {
-                self.queue.changed_to(id, moved(began_with, &now))?;
-            }
+            // What this row wrote, so the report can say whether its work
+            // happened. The ledger names the task behind every write; a
+            // whole-tree comparison taken across the row would also name paths
+            // another line wrote while this one was reading, and the reader
+            // would be told it changed things it never touched.
+            let changed = self
+                .tools
+                .as_ref()
+                .map(|tools| tools.paths_of(&id.to_string()))
+                .unwrap_or_default();
+            self.queue.changed_to(id, changed)?;
             // The page is taken out of the answer even on the round that
             // answers: a row that fills its window while answering writes the
             // page in that same message, and what the human reads is the

@@ -553,6 +553,13 @@ impl ToolRegistry {
         self.ops.elsewhere(own)
     }
 
+    /// The paths this task wrote, as the report should name them. The ledger
+    /// owns task attribution, so a line reading the trunk cannot be handed a
+    /// path another line wrote while it was running.
+    pub fn paths_of(&self, task: &str) -> Vec<String> {
+        self.ops.paths_of(task, self.workspace.root())
+    }
+
     /// The ops that can still be taken back, oldest first, with what they were.
     pub fn ops(&self) -> Vec<(u64, String)> {
         self.ops.list()

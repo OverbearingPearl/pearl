@@ -422,6 +422,50 @@ impl Ops {
         ))
     }
 
+    /// The work files one task wrote, named relative to `root`, oldest write
+    /// first and without repeats.
+    ///
+    /// A topic is a serial conversation, not a private tree: two lines share
+    /// one trunk, so a whole-tree comparison taken across a row would name
+    /// paths another line wrote while this one was reading. The ledger already
+    /// records the task that made each write, and those are the paths a report
+    /// can honestly put on this row. This is the same set `report` names and
+    /// the undo can check (ADR 88).
+    pub fn paths_of(&self, task: &str, root: &std::path::Path) -> Vec<String> {
+        let ledger = self.ledger();
+        let mut ops: Vec<(u64, &Entry)> = ledger
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.task() == task)
+            .map(|(id, entry)| (*id, entry))
+            .collect();
+        ops.sort_by_key(|(id, _)| *id);
+        let relative = |path: &PathBuf| -> String {
+            path.strip_prefix(root)
+                .unwrap_or(path)
+                .display()
+                .to_string()
+        };
+        let mut paths: Vec<String> = Vec::new();
+        let mut push = |path: &PathBuf| {
+            let name = relative(path);
+            if !paths.contains(&name) {
+                paths.push(name);
+            }
+        };
+        for (_, entry) in &ops {
+            match entry {
+                Entry::File { path, .. } => push(path),
+                Entry::Shell { files, .. } | Entry::Landing { files, .. } => {
+                    for file in files {
+                        push(&file.path);
+                    }
+                }
+            }
+        }
+        paths
+    }
+
     /// Take every write this row made back, in the order they landed.
     ///
     /// A row is the unit of undo (ADR 66): one op at a time was a promise no
