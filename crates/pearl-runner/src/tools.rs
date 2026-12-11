@@ -616,8 +616,9 @@ impl ToolRegistry {
         }
     }
 
-    /// Run the command with its output captured to `capture`, a name relative
-    /// to the workspace root.
+    /// Run the command with its output captured to `path`. `_capture` is the
+    /// relative name used when the capture lives in the workspace root; a
+    /// scratch-only line passes an absolute `path` instead.
     async fn run_capturing(
         &self,
         command: &str,
@@ -656,15 +657,23 @@ impl ToolRegistry {
                     &[&script, path],
                 );
             }
+            // A scratch-only line keeps both files outside the workspace, so
+            // the command has to name them where they actually are rather
+            // than where its working directory is. Quoting is for the spaces
+            // a user's temp path may carry.
+            let named = |p: &std::path::Path| {
+                if p.parent() == Some(self.workspace.root()) {
+                    p.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| p.to_string_lossy().into_owned())
+                } else {
+                    format!("\"{}\"", p.display())
+                }
+            };
+            let ran = format!("{} > {} 2>&1", named(&script), named(path));
             // The batch file redirects its own output; the child still gets
             // no std handle, because CreateProcessW inherits none there.
-            let output = self
-                .bash_into(
-                    &format!("{script_name} > {_capture} 2>&1"),
-                    sandbox::Sink::None,
-                    policy,
-                )
-                .await;
+            let output = self.bash_into(&ran, sandbox::Sink::None, policy).await;
             let _ = std::fs::remove_file(&script);
             return output;
         }
