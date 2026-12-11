@@ -1107,3 +1107,37 @@ fn given_the_network_is_shut_when_a_confined_command_reaches_past_this_machine_t
          saying {words:?}"
     );
 }
+
+// A line that is not writing the trunk still needs somewhere to put a
+// compiler's intermediate. That place is its own scratch root, not the
+// workspace and not the temp directory every other line shares.
+#[cfg(target_os = "macos")]
+#[rstest]
+fn given_a_scratch_only_policy_when_the_profile_is_written_then_it_grants_only_the_private_scratch()
+{
+    let root = TempDir::new().unwrap();
+    let scratch = TempDir::new().unwrap();
+    let scratch = std::fs::canonicalize(scratch.path()).unwrap();
+
+    let profile = sandbox::seatbelt_profile_with_scratch(
+        Policy::ScratchOnly,
+        Network::Loopback,
+        root.path(),
+        Some(&scratch),
+    );
+
+    assert!(
+        profile.contains(&format!(
+            "(allow file-write* (subpath \"{}\"))",
+            scratch.display()
+        )),
+        "a scratch-only line cannot write its own scratch: {profile}"
+    );
+    assert!(
+        !profile.contains(&format!(
+            "(allow file-write* (subpath \"{}\"))",
+            root.path().display()
+        )),
+        "a scratch-only line can write the trunk: {profile}"
+    );
+}

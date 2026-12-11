@@ -67,6 +67,7 @@ impl Place {
             // The scratch roots are writable too, and a boundary that names
             // only the workspace would be a smaller promise than the real one.
             Policy::WorkspaceWrite => vec![format!("write:{here}+tmp")],
+            Policy::ScratchOnly => vec![here.clone(), String::from("scratch-only")],
             Policy::ReadOnly => vec![here.clone(), String::from("read-only")],
             Policy::Full => vec![here.clone(), String::from("full-access")],
         };
@@ -91,6 +92,7 @@ impl Place {
 pub fn policy_name(policy: Policy) -> &'static str {
     match policy {
         Policy::ReadOnly => "read-only",
+        Policy::ScratchOnly => "scratch-only",
         Policy::WorkspaceWrite => "workspace-write",
         Policy::Full => "full-access",
     }

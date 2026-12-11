@@ -78,7 +78,12 @@ pub fn net_access(network: Network) -> BitFlags<AccessNet> {
 /// parent as a bare `EINVAL`, because std sends the errno and drops the
 /// words. A ruleset built in the child could refuse a launch and never say
 /// what it refused, which is the one thing a refusal has to do.
-fn confined(policy: Policy, network: Network, root: &str) -> io::Result<RulesetCreated> {
+fn confined(
+    policy: Policy,
+    network: Network,
+    root: &str,
+    scratch: Option<&std::path::Path>,
+) -> io::Result<RulesetCreated> {
     // The filesystem half asks for what it has always asked for; the network
     // half asks for ABI 4, which is where Landlock learned about sockets.
     let abi = abi_for(network);
@@ -126,8 +131,21 @@ fn confined(policy: Policy, network: Network, root: &str) -> io::Result<RulesetC
                 .map_err(to_io)?;
         }
     }
+    // A scratch-only line gets the private root and nothing else. Landlock
+    // has no notion of "root" here beyond the rule, so a command that tries
+    // the trunk is refused by the kernel rather than by a command whitelist.
+    let ruleset = if policy == Policy::ScratchOnly {
+        let mut ruleset = ruleset;
+        if let Some(dir) = scratch {
+            if let Ok(fd) = PathFd::new(dir) {
+                ruleset = ruleset
+                    .add_rule(PathBeneath::new(fd, rights_for(dir, abi)))
+                    .map_err(to_io)?;
+            }
+        }
+        ruleset
     // Writes only under the workspace root, when the policy allows.
-    let ruleset = if policy == Policy::WorkspaceWrite {
+    } else if policy == Policy::WorkspaceWrite {
         let mut ruleset = ruleset
             .add_rule(PathBeneath::new(
                 PathFd::new(root).map_err(to_io)?,
@@ -202,11 +220,12 @@ pub fn spawn_confined(
     policy: Policy,
     network: Network,
     root: &str,
+    scratch: Option<&std::path::Path>,
     sink: super::Sink<'_>,
 ) -> io::Result<Child> {
     let root = root.to_string();
     // Built here so that a refusal is a sentence: see `confined`.
-    let ruleset = confined(policy, network, &root)?;
+    let ruleset = confined(policy, network, &root, scratch)?;
     let abi = abi_for(network);
     let mut command = std::process::Command::new(program);
     command.args(args).current_dir(&root);

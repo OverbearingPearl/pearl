@@ -84,6 +84,9 @@ pub fn child_words(root: &Path, policy: Policy, network: Network) -> String {
 fn place(root: &Path, policy: Policy, network: Network) -> String {
     let allows = match policy {
         Policy::Full => String::from("This launch may write anywhere."),
+        Policy::ScratchOnly => String::from(
+            "This line may write only in its own scratch; ask for the write lane before changing the tree.",
+        ),
         Policy::ReadOnly => {
             String::from("This launch does not write files: treat everything as read-only.")
         }

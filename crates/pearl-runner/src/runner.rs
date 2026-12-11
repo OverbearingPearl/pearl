@@ -201,7 +201,7 @@ fn a_look(name: &str, args: &str) -> bool {
 /// Whether a shell command only reads. The reading words are a whitelist,
 /// and the writing ones are named outright: a command that redirects or
 /// edits in place is work, however innocuous its first word.
-fn only_reads(command: &str) -> bool {
+pub(crate) fn only_reads(command: &str) -> bool {
     let c = without_the_walk_in(command);
     if c.contains("sed -i") || c.contains(" tee ") || names_a_write(c) {
         return false;

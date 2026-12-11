@@ -25,6 +25,9 @@ pub use windows::capabilities;
 pub enum Policy {
     /// Read anything, write nothing.
     ReadOnly,
+    /// Read anything, write only in this line's private scratch root. A
+    /// line that needs the trunk asks for the write lane first.
+    ScratchOnly,
     /// Read anything, write only under the workspace root.
     WorkspaceWrite,
     /// No confinement; the command runs as the user.
@@ -180,6 +183,20 @@ pub fn spawn(
     root: &str,
     sink: Sink<'_>,
 ) -> io::Result<ConfinedChild> {
+    spawn_with_scratch(program, args, policy, network, root, None, sink)
+}
+
+/// The same spawn, with a private scratch root for a line that has not been
+/// handed the write lane. `scratch` is ignored by every other policy.
+pub fn spawn_with_scratch(
+    program: &str,
+    args: &[String],
+    policy: Policy,
+    network: Network,
+    root: &str,
+    scratch: Option<&Path>,
+    sink: Sink<'_>,
+) -> io::Result<ConfinedChild> {
     if policy == Policy::Full {
         let mut cmd = std::process::Command::new(program);
         cmd.args(args).current_dir(root);
@@ -191,7 +208,7 @@ pub fn spawn(
         // Seatbelt matches resolved paths (/var -> /private/var); the profile
         // must name the canonical root or the subpath will not match.
         let resolved = std::fs::canonicalize(root).unwrap_or_else(|_| root.into());
-        let profile = seatbelt_profile(policy, network, &resolved);
+        let profile = seatbelt_profile_with_scratch(policy, network, &resolved, scratch);
         let mut cmd = std::process::Command::new("sandbox-exec");
         cmd.arg("-p")
             .arg(profile)
@@ -212,12 +229,12 @@ pub fn spawn(
             let _ = std::fs::File::create(path);
             let _ = windows::permit_report(root, &[path]);
         }
-        return windows::spawn_confined(program, args, policy, network, root, sink)
+        return windows::spawn_confined(program, args, policy, network, root, scratch, sink)
             .map(ConfinedChild::Win);
     }
     #[cfg(target_os = "linux")]
     {
-        return linux::spawn_confined(program, args, policy, network, root, sink)
+        return linux::spawn_confined(program, args, policy, network, root, scratch, sink)
             .map(ConfinedChild::Std);
     }
     #[allow(unreachable_code)]
@@ -532,7 +549,29 @@ fn gitlinks_of(tree: &std::path::Path) -> Vec<std::path::PathBuf> {
 /// whole of what this platform was asked to do.
 #[cfg(target_os = "macos")]
 pub fn seatbelt_profile(policy: Policy, network: Network, root: &std::path::Path) -> String {
+    seatbelt_profile_with_scratch(policy, network, root, None)
+}
+
+/// The same profile, with one line's private scratch root named for
+/// `ScratchOnly`. Seatbelt matches resolved paths, so the scratch root is
+/// canonicalised the same way the workspace root is at spawn.
+#[cfg(target_os = "macos")]
+pub fn seatbelt_profile_with_scratch(
+    policy: Policy,
+    network: Network,
+    root: &std::path::Path,
+    scratch: Option<&Path>,
+) -> String {
     let mut profile = String::from("(version 1)(deny default)(allow process*)(allow file-read*)");
+    if policy == Policy::ScratchOnly {
+        if let Some(dir) = scratch {
+            let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+            profile.push_str(&format!(
+                "(allow file-write* (subpath \"{}\"))",
+                real.to_string_lossy()
+            ));
+        }
+    }
     if policy == Policy::WorkspaceWrite {
         profile.push_str(&format!(
             "(allow file-write* (subpath \"{}\"))",

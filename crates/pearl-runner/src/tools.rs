@@ -5,6 +5,7 @@
 //! policy (so bash is confined). The loop calls `call` with a tool name
 //! and JSON arguments; the result is text the model reads on the next round.
 
+use crate::lane::{LaneWait, WriteGuard, WriteLane};
 use pearl_core::{NodeId, NodeState, Queue};
 use pearl_provider::ToolSpec;
 use pearl_tools::sandbox::{self, ConfinedChild, Network, Policy};
@@ -12,7 +13,13 @@ use pearl_tools::{
     EditTool, Ops, Own, ReadTool, Scope, SearchTool, Tool, ToolOutput, Workspace, WriteTool,
 };
 use serde_json::{Value, json};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
+
+/// How long a line will wait for another line to finish writing before it
+/// gives the round back to the model. A writer in a long command or a human
+/// question must not hold every other line hostage.
+const WRITE_WAIT: Duration = Duration::from_secs(60);
 
 /// Why a wait on a command ended. A command the wait killed is not the same
 /// news as one that ended, and the model reads a different sentence for each.
@@ -55,6 +62,10 @@ pub struct ToolRegistry {
     /// The longest a command may run, from the human's settings. `None` is a
     /// launch that asked for no bound.
     limit: Option<Duration>,
+    /// This line's own scratch, for commands that do not hold the write lane.
+    scratch: Option<PathBuf>,
+    /// The launch's one write lane, shared by every forked registry.
+    lane: Option<WriteLane>,
 }
 
 impl ToolRegistry {
@@ -75,7 +86,42 @@ impl ToolRegistry {
             own: Own::new(),
             row: None,
             limit: None,
+            scratch: None,
+            lane: None,
         }
+    }
+
+    /// Give this line its own scratch root. A line that does not hold the
+    /// write lane may build and test there, and two lines cannot read each
+    /// other's captures or intermediate files.
+    pub fn with_scratch(mut self, root: impl AsRef<std::path::Path>) -> Self {
+        let root = root.as_ref().to_path_buf();
+        let _ = std::fs::create_dir_all(&root);
+        self.scratch = Some(root);
+        self
+    }
+
+    pub fn scratch(&self) -> Option<&std::path::Path> {
+        self.scratch.as_deref()
+    }
+
+    /// Share the launch's write lane. With one, an `edit`, a `write` or a
+    /// command that may write waits its turn instead of racing the trunk.
+    pub fn with_lane(mut self, lane: WriteLane) -> Self {
+        self.lane = Some(lane);
+        self
+    }
+
+    /// A second registry for another line, sharing the workspace, the ledger
+    /// and the write lane. Its task, row and activity are its own.
+    pub fn fork(&self) -> Self {
+        let mut forked = Self::new(self.workspace.root(), self.policy)
+            .with_net(self.net)
+            .with_scope(self.scope())
+            .with_limit(self.limit);
+        forked.own = self.own.clone();
+        forked.lane = self.lane.clone();
+        forked
     }
 
     /// Say where this launch's shell may reach. A launch nobody told keeps
@@ -119,6 +165,44 @@ impl ToolRegistry {
         }
     }
 
+    /// The name a wait puts in the row's report: the row's title when there
+    /// is one, the task id otherwise. A reader should know who holds the lane.
+    fn who(&self) -> String {
+        match &self.row {
+            Some((queue, id)) => queue
+                .get(*id)
+                .map(|n| n.title.clone())
+                .unwrap_or_else(|| id.to_string()),
+            None => self.task.clone(),
+        }
+    }
+
+    /// Permission to write the trunk. A launch on its own keeps its original
+    /// policy; a line in a shared launch starts scratch-only and is handed
+    /// `WorkspaceWrite` for the one call that holds the lane.
+    async fn write_access(&self) -> Result<(Option<WriteGuard>, Policy), String> {
+        let base = self.policy;
+        if base != Policy::ScratchOnly {
+            return Ok((None, base));
+        }
+        let Some(lane) = self.lane.as_ref() else {
+            return Ok((None, base));
+        };
+        let (queue, id) = self.row.clone().unwrap_or_else(|| {
+            let row = Queue::new();
+            let (id, _) = row.append(self.who());
+            let _ = row.start(id);
+            (row, id)
+        });
+        match lane.acquire(&queue, id, self.who(), WRITE_WAIT).await {
+            Ok(guard) => Ok((Some(guard), Policy::WorkspaceWrite)),
+            Err(LaneWait::Cancelled) => Err(String::from("stopped: this row is no longer running")),
+            Err(LaneWait::TimedOut(at)) => Err(format!(
+                "stopped: waited {at:?} for the write lane; another line is still writing the trunk"
+            )),
+        }
+    }
+
     /// The workspace the file tools act on, for revert and snapshots.
     pub fn workspace(&self) -> &Workspace {
         &self.workspace
@@ -127,15 +211,26 @@ impl ToolRegistry {
     /// An edit or a write, with the file's two sides recorded so `z` reaches
     /// it. A file tool that failed changed nothing, and recording it would
     /// leave an undo that does nothing.
-    async fn file_tool(&mut self, name: &str, args: Value) -> ToolOutput {
+    async fn file_tool(&mut self, name: &str, args: Value, policy: Policy) -> ToolOutput {
         // The shell is confined by the OS; a file tool writes inside this
         // process, so the same policy has to be kept here by the tool itself.
         // Without this a read-only launch could still write, which makes the
         // policy a promise the screen prints and the code does not keep.
-        if self.policy == Policy::ReadOnly {
-            let notice = self.refusal_notice("the policy is read-only");
+        if policy == Policy::ReadOnly || policy == Policy::ScratchOnly {
+            let (said, content) = if policy == Policy::ScratchOnly {
+                (
+                    "this line may write only in its own scratch",
+                    "scratch-only: this line may write only in its own scratch; the shared tree needs the write lane",
+                )
+            } else {
+                (
+                    "the policy is read-only",
+                    "read-only: this launch does not write files",
+                )
+            };
+            let notice = self.refusal_notice(said);
             return ToolOutput {
-                content: String::from("read-only: this launch does not write files"),
+                content: String::from(content),
                 is_error: true,
                 notice: Some(notice),
             };
@@ -173,10 +268,12 @@ impl ToolRegistry {
             // was told nothing, and the row simply failed to write.
             let said = if output.content.contains("escapes the root") {
                 Some("outside the workspace")
-            } else if self.policy == Policy::ReadOnly {
+            } else if policy == Policy::ReadOnly {
                 Some("the policy is read-only")
+            } else if policy == Policy::ScratchOnly {
+                Some("this line may write only in its own scratch")
             } else {
-                sandbox::refused(self.policy, &output.content)
+                sandbox::refused(policy, &output.content)
             };
             if let Some(said) = said {
                 let notice = self.refusal_notice(said);
@@ -283,7 +380,10 @@ impl ToolRegistry {
             return output;
         }
         match name {
-            "edit" | "write" => self.file_tool(&name, args).await,
+            "edit" | "write" => match self.write_access().await {
+                Ok((_guard, policy)) => self.file_tool(&name, args, policy).await,
+                Err(said) => ToolOutput::err(said),
+            },
             "bash" => self.bash_revertible(args).await,
             "revert" => match self.take_back() {
                 Ok(undone) if undone.paths == 0 => {
@@ -307,6 +407,18 @@ impl ToolRegistry {
         let Some(command) = args.get("command").and_then(|v| v.as_str()) else {
             return ToolOutput::err("bash needs a command");
         };
+        // A command the words say only reads takes the fast path: it stays in
+        // this line's scratch-only sandbox. Anything else waits for the lane
+        // first. The OS is the boundary -- a whitelist that guessed wrong
+        // costs a refused call, not a write to another line's work.
+        let (_guard, policy) = if crate::runner::only_reads(command) {
+            (None, self.policy)
+        } else {
+            match self.write_access().await {
+                Ok(granted) => granted,
+                Err(said) => return ToolOutput::err(said),
+            }
+        };
         let baseline = match self.ops.capture(self.workspace.root(), &self.own) {
             Ok(b) => b,
             Err(e) => return ToolOutput::err(format!("cannot snapshot workspace: {e}")),
@@ -319,8 +431,17 @@ impl ToolRegistry {
         // directory: a relative name needs no quoting on either shell. It is
         // read and removed here; it never reaches the baseline or the model.
         let capture_name = format!(".pearl-out-{op}");
-        let capture = self.workspace.root().join(&capture_name);
-        let mut output = self.run_capturing(command, &capture_name, &capture).await;
+        let capture_root = if policy == Policy::WorkspaceWrite {
+            self.workspace.root()
+        } else {
+            self.scratch
+                .as_deref()
+                .unwrap_or_else(|| self.workspace.root())
+        };
+        let capture = capture_root.join(&capture_name);
+        let mut output = self
+            .run_capturing(command, &capture_name, &capture, policy)
+            .await;
         let text = std::fs::read_to_string(&capture).unwrap_or_default();
         let _ = std::fs::remove_file(&capture);
         let after = match self.ops.capture(self.workspace.root(), &self.own) {
@@ -380,7 +501,7 @@ impl ToolRegistry {
         if output.is_error {
             if let Some(program) = sandbox::denied_program(&output.content) {
                 output.notice = Some(self.startup_notice(&program));
-            } else if let Some(said) = sandbox::refusal(self.policy, &output.content) {
+            } else if let Some(said) = sandbox::refusal(policy, &output.content) {
                 let notice = self.refusal_notice(said);
                 output.notice = Some(notice);
             }
@@ -394,6 +515,7 @@ impl ToolRegistry {
     fn refusal_notice(&self, said: &str) -> String {
         let allows = match self.policy {
             Policy::ReadOnly => String::from("the policy is read-only"),
+            Policy::ScratchOnly => String::from("writes land only in this line's scratch"),
             _ => format!(
                 "writes land under {} and the scratch roots",
                 self.workspace.root().display()
@@ -492,6 +614,7 @@ impl ToolRegistry {
         command: &str,
         _capture: &str,
         path: &std::path::Path,
+        policy: Policy,
     ) -> ToolOutput {
         // Windows has no shell it can rely on being installed: `sh` is a
         // third-party addendum there, and MSYS does not start inside an
@@ -502,7 +625,10 @@ impl ToolRegistry {
         #[cfg(target_os = "windows")]
         {
             let script_name = format!("{_capture}.cmd");
-            let script = self.workspace.root().join(&script_name);
+            let script = path
+                .parent()
+                .unwrap_or_else(|| self.workspace.root())
+                .join(&script_name);
             if let Err(e) = std::fs::write(&script, format!("@echo off\r\n{command}\r\n")) {
                 return ToolOutput::err(format!("cannot write the op script: {e}"));
             }
@@ -515,7 +641,7 @@ impl ToolRegistry {
             // one per op cost every command two security calls it did not
             // need; a read-only workspace is where the grant is the difference
             // between a report and a bare exit code.
-            if self.policy != Policy::WorkspaceWrite {
+            if policy != Policy::WorkspaceWrite {
                 let _ = sandbox::permit_report(
                     &self.workspace.root().to_string_lossy(),
                     &[&script, path],
@@ -527,6 +653,7 @@ impl ToolRegistry {
                 .bash_into(
                     &format!("{script_name} > {_capture} 2>&1"),
                     sandbox::Sink::None,
+                    policy,
                 )
                 .await;
             let _ = std::fs::remove_file(&script);
@@ -539,19 +666,33 @@ impl ToolRegistry {
             // never happens, so its complaint about the command would have
             // been printed on the frame instead of into the capture.
             let wrapped = format!("{{ {command} ; }}");
-            self.bash_into(&wrapped, sandbox::Sink::File(path)).await
+            self.bash_into(&wrapped, sandbox::Sink::File(path), policy)
+                .await
         }
     }
 
     /// The platform's shell, run in the workspace, its words going to `sink`
     /// and never to the terminal the human is reading.
-    async fn bash_into(&self, command: &str, sink: sandbox::Sink<'_>) -> ToolOutput {
+    async fn bash_into(
+        &self,
+        command: &str,
+        sink: sandbox::Sink<'_>,
+        policy: Policy,
+    ) -> ToolOutput {
         let root = self.workspace.root().to_string_lossy().into_owned();
         #[cfg(target_os = "windows")]
         let (program, argv) = ("cmd", vec!["/C".to_string(), command.to_string()]);
         #[cfg(not(target_os = "windows"))]
         let (program, argv) = ("sh", vec!["-c".to_string(), command.to_string()]);
-        let spawned = sandbox::spawn(program, &argv, self.policy, self.net, &root, sink);
+        let spawned = sandbox::spawn_with_scratch(
+            program,
+            &argv,
+            policy,
+            self.net,
+            &root,
+            self.scratch.as_deref(),
+            sink,
+        );
         let mut child = match spawned {
             Ok(c) => c,
             Err(e) => return ToolOutput::err(format!("could not spawn: {e}")),

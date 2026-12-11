@@ -163,6 +163,7 @@ pub fn spawn_confined(
     policy: Policy,
     network: Network,
     root: &str,
+    scratch: Option<&std::path::Path>,
     sink: super::Sink<'_>,
 ) -> io::Result<WinChild> {
     // The capture crosses as an inherited handle: asking the shell to open
@@ -257,6 +258,13 @@ pub fn spawn_confined(
         // so this is an attempt: a machine that refuses costs nothing.
         for null in ["\\\\.\\NUL", "NUL"] {
             let _ = granted_path(sid, null, true, false);
+        }
+        if policy == Policy::ScratchOnly {
+            // This line's own directory, not the shared temp tree: two lines
+            // may write their scratch at once without seeing each other.
+            if let Some(dir) = scratch {
+                let _ = granted_path(sid, &dir.to_string_lossy(), true, true);
+            }
         }
         if policy == Policy::WorkspaceWrite {
             // Inheriting, so a file that was in the workspace before the
