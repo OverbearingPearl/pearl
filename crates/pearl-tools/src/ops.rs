@@ -476,11 +476,29 @@ impl Ops {
             .map(|(id, entry)| (*id, entry))
             .collect();
         ops.sort_by_key(|(id, _)| *id);
+        // A shell's paths are anchored to the canonical tree its baseline
+        // captured (`/private/var/...` on macOS); a file tool's are anchored
+        // to the workspace path the launch was given (`/var/...`, the same
+        // directory through a symlink). Neither spelling is wrong, but a
+        // report must show one name for one file. Try both roots, then a
+        // canonicalised path, and only keep the whole spelling if a path has
+        // been removed and cannot be resolved any other way.
+        let canonical_root = std::fs::canonicalize(root).ok();
         let relative = |path: &PathBuf| -> String {
-            path.strip_prefix(root)
-                .unwrap_or(path)
-                .display()
-                .to_string()
+            if let Ok(name) = path.strip_prefix(root) {
+                return name.display().to_string();
+            }
+            if let Some(canonical) = canonical_root.as_ref() {
+                if let Ok(name) = path.strip_prefix(canonical) {
+                    return name.display().to_string();
+                }
+                if let Ok(resolved) = std::fs::canonicalize(path) {
+                    if let Ok(name) = resolved.strip_prefix(canonical) {
+                        return name.display().to_string();
+                    }
+                }
+            }
+            path.display().to_string()
         };
         let mut paths: Vec<String> = Vec::new();
         let mut push = |path: &PathBuf| {
