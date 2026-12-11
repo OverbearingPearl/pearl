@@ -186,7 +186,7 @@ fn ask_then_answer(command: &str, marker: &'static str) -> (String, std::thread:
     (format!("http://127.0.0.1:{port}"), served)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 gwt! {
     effects(home, env, process);
 
@@ -238,7 +238,7 @@ gwt! {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 gwt! {
     effects(home, env, process);
 

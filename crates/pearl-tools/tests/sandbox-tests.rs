@@ -33,7 +33,7 @@ fn write_cmd(target: &str, text: &str) -> (String, Vec<String>) {
 }
 
 /// Run `command` in the platform's own shell, from `root`, and wait.
-fn run_shell(command: &str, policy: Policy, root: &str) -> Option<i32> {
+fn run_shell(command: &str, policy: Policy, network: Network, root: &str) -> Option<i32> {
     let (program, flag) = if cfg!(windows) {
         ("cmd", "/C")
     } else {
@@ -43,7 +43,7 @@ fn run_shell(command: &str, policy: Policy, root: &str) -> Option<i32> {
         program,
         &[flag.into(), command.into()],
         policy,
-        Network::Loopback,
+        network,
         root,
         Sink::None,
     )
@@ -252,7 +252,7 @@ fn given_a_read_only_policy_when_a_temp_write_is_tried_then_it_is_still_refused(
     let target = std::env::temp_dir().join("pearl-scratch-readonly.txt");
     let _ = std::fs::remove_file(&target);
     let command = format!("echo x > {}", scratch("pearl-scratch-readonly.txt"));
-    let _ = run_shell(&command, Policy::ReadOnly, root);
+    let _ = run_shell(&command, Policy::ReadOnly, Network::Loopback, root);
     assert!(!target.exists(), "read-only allowed a scratch write");
 }
 
@@ -583,7 +583,12 @@ fn given_a_grant_the_machine_lost_when_a_command_runs_then_the_file_is_written_a
     let kept = root.path().join("kept.txt");
     std::fs::write(&kept, "").unwrap();
 
-    run_shell("echo one>> kept.txt", Policy::WorkspaceWrite, root_str);
+    run_shell(
+        "echo one>> kept.txt",
+        Policy::WorkspaceWrite,
+        Network::Loopback,
+        root_str,
+    );
     let first = std::fs::read_to_string(&kept).unwrap();
     assert!(
         first.contains("one"),
@@ -604,7 +609,12 @@ fn given_a_grant_the_machine_lost_when_a_command_runs_then_the_file_is_written_a
         String::from_utf8_lossy(&reset.stderr)
     );
 
-    run_shell("echo two>> kept.txt", Policy::WorkspaceWrite, root_str);
+    run_shell(
+        "echo two>> kept.txt",
+        Policy::WorkspaceWrite,
+        Network::Loopback,
+        root_str,
+    );
     let second = std::fs::read_to_string(&kept).unwrap();
     assert!(
         second.contains("two"),
@@ -626,14 +636,24 @@ fn given_a_workspace_of_ten_thousand_files_when_a_command_runs_then_it_answers_i
     }
     let root_str = root.path().to_str().unwrap();
     let first = std::time::Instant::now();
-    run_shell("echo one", Policy::WorkspaceWrite, root_str);
+    run_shell(
+        "echo one",
+        Policy::WorkspaceWrite,
+        Network::Loopback,
+        root_str,
+    );
     assert!(
         first.elapsed() < std::time::Duration::from_secs(10),
         "the first command in a ten thousand file workspace took {:?}",
         first.elapsed()
     );
     let second = std::time::Instant::now();
-    run_shell("echo two", Policy::WorkspaceWrite, root_str);
+    run_shell(
+        "echo two",
+        Policy::WorkspaceWrite,
+        Network::Loopback,
+        root_str,
+    );
     assert!(
         second.elapsed() < std::time::Duration::from_secs(2),
         "the second command took {:?}, so the tree was walked again",
@@ -650,17 +670,38 @@ fn binds_a_port() -> String {
     )
 }
 
+/// The network a story that binds a port runs under.
+///
+/// Landlock cannot name an address, only a port or nothing at all (ADR 87),
+/// so on Linux a launch nobody opened refuses even the loopback and this
+/// story runs under the flag there. macOS says what ADR 55 promised, so the
+/// default is enough.
+#[cfg(unix)]
+fn port_network() -> Network {
+    if cfg!(target_os = "linux") {
+        Network::Any
+    } else {
+        Network::Loopback
+    }
+}
+
 /// A run is often asked to make the project's own tests pass, and a test that
 /// brings a server up binds a port. The refusal this story used to meet was
 /// `PermissionError: [Errno 1] Operation not permitted`, which names nothing
-/// a person could act on.
+/// a person could act on. On Linux it takes `--allow-network`, which is the
+/// price of a kernel that cannot say "this machine only".
 #[rstest]
 #[cfg(unix)]
 fn given_a_confined_command_when_it_binds_a_loopback_port_then_it_is_answered() {
     let dir = TempDir::new().unwrap();
     let root = dir.path().to_str().unwrap();
 
-    let code = run_shell(&binds_a_port(), Policy::WorkspaceWrite, root);
+    let code = run_shell(
+        &binds_a_port(),
+        Policy::WorkspaceWrite,
+        port_network(),
+        root,
+    );
 
     assert_eq!(
         code,
@@ -753,6 +794,7 @@ fn given_a_tree_whose_repository_lives_outside_it_when_a_command_commits_then_th
         "printf one > a.txt && git -c user.email=a@b -c user.name=a add a.txt \
          && git -c user.email=a@b -c user.name=a commit -qm first",
         Policy::WorkspaceWrite,
+        Network::Loopback,
         root,
     );
 
@@ -809,6 +851,7 @@ fn given_a_submodule_whose_repository_lives_outside_the_tree_when_a_command_comm
         "cd child && printf two >> c.txt && git -c user.email=a@b -c user.name=a add c.txt \
          && git -c user.email=a@b -c user.name=a commit -qm second",
         Policy::WorkspaceWrite,
+        Network::Loopback,
         root,
     );
 
@@ -912,5 +955,52 @@ fn given_the_network_is_shut_when_the_profile_is_written_then_it_names_only_this
     assert!(
         !profile.contains("(allow network-outbound)"),
         "a launch nobody opened may send anywhere: {profile}"
+    );
+}
+
+// What a launch may reach on this platform is decided before any command
+// runs, and the decision is a set of access rights: handling them with no
+// rule beside them is what denies every socket.
+#[cfg(target_os = "linux")]
+#[rstest]
+fn given_the_network_is_shut_when_the_ruleset_is_built_then_it_handles_the_network() {
+    use landlock::{ABI, Access, AccessNet};
+
+    assert_eq!(
+        sandbox::net_access(Network::Loopback),
+        AccessNet::from_all(ABI::V4),
+        "a launch nobody opened left the network to the kernel"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[rstest]
+fn given_the_network_is_open_when_the_ruleset_is_built_then_it_does_not_handle_the_network() {
+    assert!(
+        sandbox::net_access(Network::Any).is_empty(),
+        "an open launch is still confined to whatever the kernel allows"
+    );
+}
+
+/// The price of a kernel that cannot name an address (ADR 87): a launch nobody
+/// opened cannot bind even a port on this machine, so a project's own tests
+/// need the flag here in a way they do not on macOS.
+#[cfg(target_os = "linux")]
+#[rstest]
+fn given_the_network_is_shut_when_a_confined_command_binds_a_loopback_port_then_it_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().to_str().unwrap();
+
+    let code = run_shell(
+        &binds_a_port(),
+        Policy::WorkspaceWrite,
+        Network::Loopback,
+        root,
+    );
+
+    assert_ne!(
+        code,
+        Some(0),
+        "a launch nobody opened bound a port, so nothing is confining the network"
     );
 }

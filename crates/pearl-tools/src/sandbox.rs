@@ -12,6 +12,8 @@ use std::path::Path;
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
 mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::net_access;
 #[cfg(target_os = "windows")]
 #[path = "windows.rs"]
 mod windows;
@@ -212,7 +214,8 @@ pub fn spawn(
     }
     #[cfg(target_os = "linux")]
     {
-        return linux::spawn_confined(program, args, policy, root, sink).map(ConfinedChild::Std);
+        return linux::spawn_confined(program, args, policy, network, root, sink)
+            .map(ConfinedChild::Std);
     }
     #[allow(unreachable_code)]
     {
