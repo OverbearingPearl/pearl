@@ -2267,21 +2267,36 @@ impl<P: Provider + Sync> Runner<P> {
         let round = self.queue.get(child).map_or(0, |n| n.bills.len());
         match ended {
             Ok(Ending::Answered(text)) => {
-                match self.land(spawn, row) {
-                    Ok(Some(said)) => {
-                        let _ = self.noticed(child, round, said);
+                let landed = match self.land(spawn, row) {
+                    Ok(said) => {
+                        if let Some(said) = said {
+                            let _ = self.noticed(child, round, said);
+                        }
+                        true
                     }
-                    Ok(None) => {}
                     Err(why) => {
-                        let _ = self.noticed(child, round, format!("not landed: {why}"));
+                        // A landing refused on a conflict or a red suite has
+                        // left the child's files only in its copy. Throwing
+                        // that copy away made the report say work had been
+                        // done that nobody could find. Keep it and name it,
+                        // the way a child that failed keeps its copy (ADR 61).
+                        let kept = (!spawn.workspace.as_os_str().is_empty())
+                            .then(|| spawn.workspace.display().to_string());
+                        let said = match kept {
+                            Some(dir) => format!("not landed: {why} (its work is in {dir})"),
+                            None => format!("not landed: {why}"),
+                        };
+                        let _ = self.noticed(child, round, said);
+                        false
                     }
-                }
+                };
                 self.queue.complete(child, text)?;
-                // Its work has landed in the trunk, so the copy is a second
-                // workspace that belongs to nobody. A copy left behind is not
-                // free: it is the whole tree, one per child, for as long as
-                // the machine keeps it.
-                Self::unmake(&spawn.workspace);
+                // Only a landing that reached the trunk leaves a second
+                // workspace that belongs to nobody. A refused one keeps its
+                // copy as the only record of what the child wrote.
+                if landed {
+                    Self::unmake(&spawn.workspace);
+                }
             }
             Err(why) => {
                 // A child that failed has not landed, so what it wrote is

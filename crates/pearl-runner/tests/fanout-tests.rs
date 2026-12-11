@@ -536,6 +536,47 @@ async fn given_a_child_that_changes_a_file_the_parent_changed_when_it_settles_th
 
 #[rstest]
 #[tokio::test]
+async fn given_a_child_whose_landing_is_refused_when_it_settles_then_its_copy_stays_for_recovery() {
+    let outer = TempDir::new().unwrap();
+    let dir = outer.path().join("work");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("painted.txt"), "the child's starting point").unwrap();
+    let store = Store::open(outer.path().join("s.jsonl")).unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        Painter {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(&dir, Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("ask for paint");
+    let spawned = a.spawn(parent, &["paint"]).unwrap();
+    let copy = spawned[0].workspace.clone();
+    // The trunk moves on while the child works, so its landing is refused.
+    std::fs::write(dir.join("painted.txt"), "the parent's rewrite").unwrap();
+    a.run_children(&spawned, parent).await.unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(dir.join("painted.txt")).unwrap(),
+        "the parent's rewrite",
+        "the refused landing changed the trunk"
+    );
+    assert!(
+        copy.exists(),
+        "the child's work vanished with its copy after the landing was refused"
+    );
+    assert_eq!(
+        std::fs::read_to_string(copy.join("painted.txt")).unwrap_or_default(),
+        "child was here",
+        "the copy left behind does not hold what the child wrote"
+    );
+}
+
+#[rstest]
+#[tokio::test]
 async fn given_a_suite_that_refuses_the_change_when_a_child_settles_then_nothing_lands() {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("seed.txt"), "seed").unwrap();
