@@ -323,6 +323,10 @@ pub struct Row<'a> {
     /// how it ended (`None` when it finished), what it promised, and what it
     /// was billed.
     pub ledger: &'a [(String, Option<&'static str>, Plan, Cost)],
+    /// The last few settled rows, priced or not. The ledger can only compare
+    /// rows that wrote a price; the anchor reads every bill, because a row
+    /// that answered in words still cost what it cost.
+    pub settled: &'a [(String, Option<&'static str>, Option<Plan>, Cost)],
     /// Whether the last page this row wrote was refused, and why it has not
     /// been told yet.
     pub refused: bool,
@@ -407,12 +411,12 @@ pub fn row(row: &Row<'_>) -> String {
     }
     if !row.ledger.is_empty() {
         said.push(ledger(row.ledger));
-        // The anchor is a fact for the first round only: that is the round
-        // that writes the price. It is not stored in the stream, so the row
-        // reads it once, at the moment it can still change the number.
-        if row.round == 1 {
-            said.push(price_anchor(row.ledger));
-        }
+    }
+    // The anchor is a fact for the first round only: that is the round
+    // that writes the price. It reads every settled bill, not only the rows
+    // that wrote a price, and is never stored in the stream.
+    if row.round == 1 && !row.settled.is_empty() {
+        said.push(price_anchor(row.settled));
     }
     said.join("\n")
 }
@@ -487,7 +491,7 @@ fn ledger(rows: &[(String, Option<&'static str>, Plan, Cost)]) -> String {
 /// is said as a multiplier too, because a row that names two rounds and runs
 /// six has to learn to move its own first instinct, not just read a bill.
 /// Medians keep one wild row from setting the price for everyone after it.
-pub fn price_anchor(rows: &[(String, Option<&'static str>, Plan, Cost)]) -> String {
+pub fn price_anchor(rows: &[(String, Option<&'static str>, Option<Plan>, Cost)]) -> String {
     if rows.is_empty() {
         return String::new();
     }
@@ -499,13 +503,15 @@ pub fn price_anchor(rows: &[(String, Option<&'static str>, Plan, Cost)]) -> Stri
     let mut whole: Vec<u32> = rows.iter().map(|(_, _, _, c)| c.up).collect();
     let mut priced: Vec<u32> = rows
         .iter()
-        .filter(|(_, _, p, _)| p.rounds > 0)
-        .map(|(_, _, p, _)| p.rounds)
+        .filter_map(|(_, _, p, _)| p.filter(|p| p.rounds > 0))
+        .map(|p| p.rounds)
         .collect();
     let mut missed: Vec<f64> = rows
         .iter()
-        .filter(|(_, _, p, c)| p.rounds > 0 && c.rounds > 0)
-        .map(|(_, _, p, c)| f64::from(c.rounds) / f64::from(p.rounds))
+        .filter_map(|(_, _, p, c)| {
+            p.filter(|p| p.rounds > 0 && c.rounds > 0)
+                .map(|p| f64::from(c.rounds) / f64::from(p.rounds))
+        })
         .collect();
     let correction = if missed.is_empty() {
         String::new()

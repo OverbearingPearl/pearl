@@ -1653,6 +1653,7 @@ impl<P: Provider + Sync> Runner<P> {
                 calls: last_calls,
                 fresh: new_share(&self.queue.bills_since(id, 0)),
                 ledger: &self.queue.priced(5),
+                settled: &self.queue.settled(5),
                 refused: self.page_refused,
                 covered_nothing: self.page_nothing,
             };

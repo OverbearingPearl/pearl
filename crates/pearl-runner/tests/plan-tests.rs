@@ -330,6 +330,44 @@ async fn given_rows_that_ran_three_times_their_price_when_a_third_is_priced_then
     );
 }
 
+// Most rows never write a price. An anchor built only from the rows that did
+// would name the last two priced rows as "the last two rows" when an unpriced
+// row stands between them and the human, and its number would be days old.
+// The bill is there whether or not the row wrote a price, so it counts.
+#[rstest]
+#[tokio::test]
+async fn given_an_unpriced_row_between_two_priced_rows_when_a_fourth_is_priced_then_the_anchor_counts_it()
+ {
+    let dir = TempDir::new().unwrap();
+    let script = Script::new(vec![
+        Step::Say(SMALL),
+        Step::Say("first done"),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Say("second done"),
+        Step::Say(SMALL),
+        Step::Say("third done"),
+    ]);
+    let asked = script.asked.clone();
+    let mut a = setup(&dir, script, None);
+    a.queue.append("the first row");
+    a.queue.append("the second row");
+    a.queue.append("the third row");
+    a.run().await.unwrap();
+
+    let asked = asked.lock().unwrap();
+    let first_of_the_third = said(asked.last().unwrap());
+    assert!(
+        first_of_the_third.contains(
+            "[price anchor: the last 2 rows ran 4 rounds, 6.0k tokens a round and 24.0k tokens the whole row; their prices named 2 rounds and ran 1.0x that. Price the whole row: each round re-sends the conversation.]"
+        ),
+        "the unpriced row's bill was left out of the anchor: {first_of_the_third}"
+    );
+}
+
 // The price is a round, and a round is a line. It was billed as `answer`, the
 // same word as the round that does the work, so the line that spends the most
 // -- the whole request before a single file is read -- said the least, and the

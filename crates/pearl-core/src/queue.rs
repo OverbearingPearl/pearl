@@ -188,6 +188,51 @@ impl Queue {
             .collect()
     }
 
+    /// The last `last` settled rows that spent a round, priced or not.
+    ///
+    /// A row that never wrote a price still has a bill, and the next row has
+    /// to pay for work of that shape too. Leaving it out of the calibration
+    /// made the price anchor name the last few *priced* rows as if they were
+    /// the last rows on the tree, which they are not once a human asks a few
+    /// questions in a row.
+    pub fn settled(
+        &self,
+        last: usize,
+    ) -> Vec<(
+        String,
+        Option<&'static str>,
+        Option<crate::Plan>,
+        crate::Cost,
+    )> {
+        let tree = self.tree();
+        let mut rows: Vec<(
+            u64,
+            String,
+            Option<&'static str>,
+            Option<crate::Plan>,
+            crate::Cost,
+        )> = tree
+            .nodes
+            .values()
+            .filter(|n| n.cost.rounds > 0)
+            .filter_map(|n| {
+                let ending = match n.state {
+                    NodeState::Done => None,
+                    NodeState::Cancelled => Some("stopped"),
+                    NodeState::Failed => Some("failed"),
+                    _ => return None,
+                };
+                Some((n.serial, n.title.clone(), ending, n.plan, n.cost))
+            })
+            .collect();
+        rows.sort_by_key(|(serial, ..)| *serial);
+        let from = rows.len().saturating_sub(last);
+        rows[from..]
+            .iter()
+            .map(|(_, title, ending, plan, cost)| (title.clone(), *ending, *plan, *cost))
+            .collect()
+    }
+
     /// A snapshot of one node. A copy, not a borrow: the surface reads it while
     /// the runner may be about to change it.
     pub fn get(&self, id: NodeId) -> Option<Node> {
