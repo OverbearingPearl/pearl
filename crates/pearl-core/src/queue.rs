@@ -839,6 +839,21 @@ impl Queue {
     pub fn next_queued(&self) -> Option<NodeId> {
         self.tree().next_queued()
     }
+
+    /// The line this row runs on. A topic is a line of its own, and every
+    /// bare row under the root shares the default line, which is what makes
+    /// two loose rows serial without making two topics wait on each other.
+    /// `None` is the default line.
+    pub fn line_of(&self, id: NodeId) -> Option<NodeId> {
+        self.tree().line_of(id)
+    }
+
+    /// The next runnable row whose line is not in `busy`. A runner working a
+    /// line keeps that line busy until the row settles, so another runner can
+    /// take work from a different line while this one is still going.
+    pub fn next_queued_except(&self, busy: &[Option<NodeId>]) -> Option<NodeId> {
+        self.tree().next_queued_except(busy)
+    }
 }
 
 /// The queue as data: a snapshot through the lock, taken at serialization.
@@ -2408,6 +2423,24 @@ impl Tree {
 
     fn next_queued(&self) -> Option<NodeId> {
         self.roots.iter().find_map(|id| self.ready(*id))
+    }
+
+    /// The topic a row belongs to, or `None` for the default line. A topic
+    /// root is its own line rather than the line of the topic it sits under:
+    /// a line is one serial conversation, and a nested topic starts a new one.
+    fn line_of(&self, id: NodeId) -> Option<NodeId> {
+        let node = self.nodes.get(&id)?;
+        if node.form == Form::Topic {
+            return Some(id);
+        }
+        self.topic_of_node(id)
+    }
+
+    fn next_queued_except(&self, busy: &[Option<NodeId>]) -> Option<NodeId> {
+        self.roots.iter().find_map(|root| {
+            let ready = self.ready(*root)?;
+            (!busy.contains(&self.line_of(ready))).then_some(ready)
+        })
     }
 
     /// The first runnable node in this subtree, or the node itself when every
