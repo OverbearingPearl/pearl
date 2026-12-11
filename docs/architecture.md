@@ -874,22 +874,24 @@ window's edge and which the terminal still does better.
 ### Taking a write back is the human's move
 
 The ledger of takeable writes (`pearl_tools::Ops`) is a handle like the queue
-and the settings: the runner records what each op touched, and `z` at the
-keyboard takes the newest one back without waiting for the loop or asking the
-model. A shell op records its whole-tree before-image, whose bytes wait on disk
-under content-derived names; `edit` and `write` record
-the one file as before and after bytes, so taking an edit back writes one file
-and leaves every other path alone. `Ops` owns the id counter, so two tasks on
-one ledger never share an op id.
+and the settings: the runner records which row each op served, and `z` at the
+keyboard takes the focused row's writes back without waiting for the loop or
+asking the model. A shell op records its whole-tree before-image, whose bytes
+wait on disk under content-derived names; `edit` and `write` record
+the one file as before and after bytes, so taking a row back writes each of its
+paths as it stood when the row began; a child's landing records every path it
+left in the trunk as one op, so one undo takes them all back. `Ops` owns the id
+counter, so two tasks on one ledger never share an op id.
 
-A row is the unit of undo, not an op: `u` takes back every write the row made,
+A row is the unit of undo, not an op: `z` takes back every write the row made,
 in reverse order, so the earliest before-image lands last and the tree is how
-the row found it (ADR 65). The ledger keeps one before-image per path per row,
-which is also what bounds its memory. A row is undone only while every path it
+the row found it (ADR 66). Repeated writes share their bytes in the
+content-addressed store, so twenty rewrites of a two-megabyte file do not cost
+forty megabytes of before-images. A row is undone only while every path it
 touched still holds the bytes the row left: the newest write's fingerprint is
 checked first, and a file written afterwards by the human or another row refuses
 the whole undo, naming the path and leaving every file as it is -- an undo may
-not take back work that came after it (ADR 28). The sentence that answers `u`
+not take back work that came after it (ADR 28). The sentence that answers `z`
 says how many paths came back and how many commits landed since, so the human
 can tell a file undo from the commit it does not touch (ADR 13).
 
@@ -1757,12 +1759,14 @@ run of four edits to one file that took four rounds.
 ### Shell ops are revertible by baseline
 
 Every `bash` op captures a `Baseline` of the workspace before it runs and
-reports its op id -- the id is a handle in the log, not something a human has to
-name; the `revert` tool takes the row back instead (ADR 65). The bytes wait in a content-addressed store in the
-system's temporary directory, shared by the whole ledger, so an unchanged file
-is written once for the run and each op keeps a name and a length per path
-(ADR 32). A file that has not changed since it was last read is recognised by
-its modification time and length rather than read again, and a mark stamped
+reports its op id -- the id is a handle in the log and in `[op N]` on the tool's
+answer, not something a human has to name; `z` and the model's no-argument
+`revert` take the row back instead (ADR 66). The bytes wait in a
+content-addressed store in the system's temporary directory, shared by the whole
+ledger, so an unchanged file is written once for the run and each op keeps a name
+and a length per path (ADR 32). A file that has not changed since it was last
+read is recognised by its modification time and length rather than read again,
+and a mark stamped
 inside the current second is never trusted: 90 ms cold, 1.9 ms warm for the 275
 files of this repository (ADR 35). Pearl's own state -- the log, its claim, a child's log, the
 per-op scratch -- is named where it is opened and left out of every capture and
@@ -1776,15 +1780,15 @@ budget affords, never inside one.
 
 ### Work lands, and the landing is one op
 
-Every op lands as it happens and is taken back by its own before-image, so no
-step waits for a confirmation. A second writer is not opened by isolation
+Every write lands as it happens and a row's writes are taken back together, so
+no step waits for a confirmation. A second writer is not opened by isolation
 alone: a [lane](glossary.md#lane)'s work may land only when the landing is one
-revertible op -- the log records the base commit and the commits the lane
-brought, so one undo puts the [trunk](glossary.md#trunk) back -- and a conflict
-or a red test stops the landing and names the files instead of asking the
-human to judge a diff. Tests are the only automatic gate; the report is what
-the human reads (ADR 48). This is why `Runner::step` still takes one task at a
-time: a revertible landing does not exist yet.
+revertible op -- each changed path is recorded with its before-image, so one
+undo puts the [trunk](glossary.md#trunk) back (ADR 49) -- and a conflict or a red
+test stops the landing and names the files instead of asking the human to judge
+a diff. Tests are the only automatic gate; the report is what the human reads
+(ADR 48). `Runner::step` drains one queued row at a time; a fan-out's children
+run at the same time inside that row, each in its own copy (ADR 15).
 
 ### An aside is not work
 
