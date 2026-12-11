@@ -3,7 +3,9 @@
 //! Landlock lets a process restrict itself and every child it spawns, without
 //! root. We build a ruleset in the parent and apply it in the child just
 //! before exec: reads are allowed broadly, writes only under the workspace
-//! root. No container, no daemon.
+//! root. No container, no daemon. The descriptors a shell opens for itself --
+//! `/dev/fd`, `/dev/stdout`, `/dev/stderr` -- are the exception: they name the
+//! child's descriptors rather than the parent's, so they are granted there.
 //!
 //! The network is the one thing this platform cannot say the way macOS says
 //! it. Landlock's network rights are global and its port rules name a port
@@ -33,6 +35,30 @@ use super::{Network, Policy};
 const NO_NETWORK_CONFINEMENT: &str =
     "this kernel cannot confine the network (Landlock ABI 4 is required)";
 
+/// The paths that name the descriptors of whoever opens them.
+///
+/// `/dev/fd`, `/dev/stdout` and `/dev/stderr` are the shell's own, and they
+/// mean the child's rather than the parent's: a rule built here would name the
+/// parent's pipe, which the kernel refuses, and would say nothing about the
+/// descriptors the command actually runs with. So they are added in the child,
+/// after its descriptors are in place.
+const OWN_DESCRIPTORS: [&str; 3] = ["/dev/fd", "/dev/stdout", "/dev/stderr"];
+
+/// The devices every policy may write: `2>/dev/null` writes nothing, so
+/// refusing it fails a command that could not have changed anything.
+const DEVICES: [&str; 2] = ["/dev/null", "/dev/zero"];
+
+/// The ABI this launch's ruleset is built for.
+///
+/// A launch that shuts the network needs the ABI that learned about sockets;
+/// one that leaves the network alone asks for nothing the kernel may lack.
+fn abi_for(network: Network) -> ABI {
+    match network {
+        Network::Loopback => ABI::V4,
+        Network::Any => ABI::V3,
+    }
+}
+
 /// The network access rights this launch's ruleset handles.
 ///
 /// Handling them and adding no rule is the whole of the decision on this
@@ -55,10 +81,7 @@ pub fn net_access(network: Network) -> BitFlags<AccessNet> {
 fn confined(policy: Policy, network: Network, root: &str) -> io::Result<RulesetCreated> {
     // The filesystem half asks for what it has always asked for; the network
     // half asks for ABI 4, which is where Landlock learned about sockets.
-    let abi = match network {
-        Network::Loopback => ABI::V4,
-        Network::Any => ABI::V3,
-    };
+    let abi = abi_for(network);
     let ruleset = Ruleset::default();
     // Hard requirement, and only for a launch that shuts the network: the
     // ruleset is then either the one this launch promised or an error, never a
@@ -93,15 +116,10 @@ fn confined(policy: Policy, network: Network, root: &str) -> io::Result<RulesetC
         .map_err(to_io)?;
     // The null device, for every policy: `2>/dev/null` writes nothing, so
     // refusing it fails a command that could not have changed anything. The
-    // same goes for the descriptors a shell opens for process substitution.
+    // descriptors a shell opens for itself are the child's to grant, and are
+    // granted there.
     let mut ruleset = ruleset;
-    for device in [
-        "/dev/null",
-        "/dev/zero",
-        "/dev/fd",
-        "/dev/stdout",
-        "/dev/stderr",
-    ] {
+    for device in DEVICES {
         if let Ok(fd) = PathFd::new(device) {
             ruleset = ruleset
                 .add_rule(PathBeneath::new(fd, rights_for(device, abi)))
@@ -154,6 +172,29 @@ unsafe impl Send for ChildRuleset {}
 // SAFETY: as above; nothing behind it is shared between threads.
 unsafe impl Sync for ChildRuleset {}
 
+/// Whether a rule can name `path` at all.
+///
+/// A rule the kernel refuses takes the ruleset down with it -- `add_rule`
+/// consumes the ruleset it fails on -- so the question is asked of a ruleset
+/// built only to answer it. The kernel refuses a path on an internal
+/// filesystem with `EBADFD`: a pipe, a socket, the shell's own stdout while it
+/// is being streamed. Such a descriptor needs no rule anyway: it is already
+/// open, and Landlock judges a file by the path it was opened with.
+fn nameable(path: &str, abi: ABI) -> bool {
+    let Ok(fd) = PathFd::new(path) else {
+        return false;
+    };
+    let Ok(probe) = Ruleset::default().handle_access(AccessFs::from_all(abi)) else {
+        return false;
+    };
+    let Ok(probe) = probe.create() else {
+        return false;
+    };
+    probe
+        .add_rule(PathBeneath::new(fd, rights_for(path, abi)))
+        .is_ok()
+}
+
 /// Spawn `program` under a Landlock ruleset applied in the child before exec.
 pub fn spawn_confined(
     program: &str,
@@ -166,16 +207,30 @@ pub fn spawn_confined(
     let root = root.to_string();
     // Built here so that a refusal is a sentence: see `confined`.
     let ruleset = confined(policy, network, &root)?;
+    let abi = abi_for(network);
     let mut command = std::process::Command::new(program);
     command.args(args).current_dir(&root);
     super::stdio(&mut command, sink)?;
     let mut ruleset = ChildRuleset(Some(ruleset));
     unsafe {
         command.pre_exec(move || {
-            let ruleset = ruleset
+            let mut ruleset = ruleset
                 .0
                 .take()
                 .expect("a ruleset restricts the one process it was made for");
+            // The descriptors this process runs with, granted here because
+            // they are this process's: see `OWN_DESCRIPTORS`.
+            for path in OWN_DESCRIPTORS {
+                if !nameable(path, abi) {
+                    continue;
+                }
+                let Ok(fd) = PathFd::new(path) else {
+                    continue;
+                };
+                ruleset = ruleset
+                    .add_rule(PathBeneath::new(fd, rights_for(path, abi)))
+                    .map_err(to_io)?;
+            }
             ruleset.restrict_self().map_err(to_io)?;
             Ok(())
         });
