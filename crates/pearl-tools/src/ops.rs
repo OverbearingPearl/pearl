@@ -404,7 +404,9 @@ impl Ops {
     /// the one the row is left in -- the tree as the row found it. A path the
     /// human (or another writer) touched after this row wrote it stops the
     /// whole undo before anything is restored: undoing a row must not take
-    /// work that came after it.
+    /// work that came after it. A refusal leaves the row on the ledger, so
+    /// once that path holds what the row wrote again, the undo can be asked
+    /// for a second time.
     pub fn take_back(&self, task: &str) -> std::io::Result<Undone> {
         let (mine, images) = {
             let mut ledger = self.ledger();
@@ -440,42 +442,55 @@ impl Ops {
                 Entry::Shell { .. } => {}
             }
         }
-        for (path, after) in &left {
-            let now = std::fs::read(path).ok();
-            let same = match (after, &now) {
-                (Some(after), Some(bytes)) => after.matches(bytes),
-                (None, None) => true,
-                _ => false,
-            };
-            if !same {
-                return Err(std::io::Error::other(format!(
-                    "{} changed after this row wrote it, so nothing was taken back",
-                    path.display()
-                )));
+        let attempt = (|| {
+            for (path, after) in &left {
+                let now = std::fs::read(path).ok();
+                let same = match (after, &now) {
+                    (Some(after), Some(bytes)) => after.matches(bytes),
+                    (None, None) => true,
+                    _ => false,
+                };
+                if !same {
+                    return Err(std::io::Error::other(format!(
+                        "{} changed after this row wrote it, so nothing was taken back",
+                        path.display()
+                    )));
+                }
             }
-        }
-        let mut paths = 0;
-        let mut commits = None;
-        for (_, entry) in &mine {
-            match entry {
-                Entry::Shell { baseline, .. } => {
-                    paths += baseline.restore()?;
-                    // The oldest baseline is the one the row began in, so its
-                    // `HEAD` is the one the commit count is read against.
-                    commits = commits_since(baseline.root(), baseline.head());
-                }
-                Entry::File { path, before, .. } => {
-                    before.restore(path, images.as_deref())?;
-                    paths += 1;
-                }
-                Entry::Landing { files, .. } => {
-                    for file in files {
-                        file.before.restore(&file.path, images.as_deref())?;
+            let mut paths = 0;
+            let mut commits = None;
+            for (_, entry) in &mine {
+                match entry {
+                    Entry::Shell { baseline, .. } => {
+                        paths += baseline.restore()?;
+                        // The oldest baseline is the one the row began in, so
+                        // its `HEAD` is the one the commit count is read from.
+                        commits = commits_since(baseline.root(), baseline.head());
+                    }
+                    Entry::File { path, before, .. } => {
+                        before.restore(path, images.as_deref())?;
                         paths += 1;
+                    }
+                    Entry::Landing { files, .. } => {
+                        for file in files {
+                            file.before.restore(&file.path, images.as_deref())?;
+                            paths += 1;
+                        }
                     }
                 }
             }
+            Ok(Undone { paths, commits })
+        })();
+
+        // Nothing is removed from the ledger until the row is really back.
+        // The human may write the path back themselves and ask again, and a
+        // restore that fails halfway must not leave the rest unclaimable.
+        if attempt.is_err() {
+            let mut ledger = self.ledger();
+            for (id, entry) in mine {
+                ledger.entries.insert(id, entry);
+            }
         }
-        Ok(Undone { paths, commits })
+        attempt
     }
 }

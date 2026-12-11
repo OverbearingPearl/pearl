@@ -61,6 +61,76 @@ fn runner(dir: &TempDir, command: &'static str) -> Runner<Writer> {
     .with_tools(dir.path(), Policy::Full)
 }
 
+/// A provider that writes one file with the file tool, so the row has a path
+/// the conflict check can see. A shell op has no path to check.
+struct FileWriter {
+    calls: AtomicUsize,
+}
+
+impl Provider for FileWriter {
+    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "write".into(),
+                        arguments: r#"{"path":"a.txt","content":"the row wrote this"}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            });
+        }
+        Ok(Completion::text("done", "mock"))
+    }
+}
+
+fn file_runner(dir: &TempDir) -> Runner<FileWriter> {
+    let store = Store::open(dir.path().join("pearl-log.jsonl")).unwrap();
+    Runner::new(
+        Queue::new(),
+        FileWriter {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::Full)
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_a_refused_undo_when_the_row_is_taken_back_again_then_the_notice_names_one_path() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("a.txt");
+    std::fs::write(&path, "older").unwrap();
+    let mut a = file_runner(&dir);
+    let (row, _) = a.queue.append("write a.txt");
+    a.run().await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "the row wrote this"
+    );
+
+    // A later writer owns the path, so the first undo refuses it.
+    std::fs::write(&path, "someone else was here").unwrap();
+    assert!(a.take_back(row).is_err(), "the later write was overwritten");
+
+    // Once that path holds what the row left, the row is still takeable back.
+    std::fs::write(&path, "the row wrote this").unwrap();
+    let said = a.take_back(row).unwrap().expect("the row offered no undo");
+    assert!(
+        said.contains("taken back: 1 path(s) restored"),
+        "the retry did not say what it restored: {said}"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "older");
+}
+
 #[rstest]
 #[tokio::test]
 async fn given_a_log_in_the_workspace_when_the_last_shell_op_is_undone_then_the_conversation_is_whole()

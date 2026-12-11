@@ -81,6 +81,36 @@ fn given_a_file_changed_after_the_write_when_it_is_taken_back_then_it_is_left_al
 }
 
 #[rstest]
+fn given_a_refused_undo_when_the_path_is_put_back_then_the_row_can_still_be_taken_back() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("a.txt");
+    std::fs::write(&path, "op wrote this").unwrap();
+    let ops = Ops::new();
+    let op = ops.next_op();
+    ops.record_file(
+        op,
+        "task-a",
+        "write a.txt",
+        path.clone(),
+        Some(b"older".to_vec()),
+        b"op wrote this".to_vec(),
+    );
+    std::fs::write(&path, "the human wrote this").unwrap();
+    assert!(
+        ops.take_back("task-a").is_err(),
+        "a later write did not refuse the undo"
+    );
+
+    // The human puts the row's bytes back, so the later write no longer blocks
+    // it. The row is still on the ledger and has not been taken back yet.
+    std::fs::write(&path, "op wrote this").unwrap();
+
+    let undone = ops.take_back("task-a").unwrap();
+    assert_eq!(undone.paths, 1, "the refused undo ate the row's entry");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "older");
+}
+
+#[rstest]
 fn given_two_writers_on_one_ledger_when_each_takes_an_id_then_the_ids_differ() {
     let ops = Ops::new();
     let one = ops.clone();
