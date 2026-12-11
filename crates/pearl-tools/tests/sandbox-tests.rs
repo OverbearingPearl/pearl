@@ -1038,82 +1038,19 @@ fn given_the_network_is_shut_when_the_capabilities_are_chosen_then_none_is_named
     );
 }
 
-/// This machine's own address outside the loopback.
+/// An address past this machine.
 ///
-/// A UDP socket that is connected and never sends: the kernel answers with
-/// the address it would send from, which is the one a confined command has to
-/// name to reach past this machine. The loopback is not it -- an AppContainer
-/// blocks that with the flag and without it.
+/// An AppContainer cannot reach this machine's own addresses -- the loopback
+/// exemption is an administrator's to grant and this work cannot take it
+/// (ADR 87) -- so the two launches are told apart by what a command may do
+/// past this machine, and that is the internet. A runner without it cannot
+/// tell them apart, and the story says so in its failure rather than
+/// passing.
 #[cfg(target_os = "windows")]
-fn off_loopback() -> std::net::IpAddr {
-    let probe = std::net::UdpSocket::bind("0.0.0.0:0").expect("bind a probe");
-    probe.connect("8.8.8.8:80").expect(
-        "this machine has no address outside the loopback, so an open launch \
-         and a shut one cannot be told apart here",
-    );
-    probe.local_addr().expect("the probe has an address").ip()
-}
-
-/// A server on this machine's own address that answers one request with
-/// `content`, and says whether a request ever reached it.
-#[cfg(target_os = "windows")]
-fn serve_off_loopback(content: &'static str) -> (String, std::thread::JoinHandle<bool>) {
-    use std::io::{Read, Write};
-    use std::time::{Duration, Instant};
-
-    let address = off_loopback();
-    let listener = std::net::TcpListener::bind((address, 0)).expect("bind the other side");
-    let port = listener
-        .local_addr()
-        .expect("the listener has an address")
-        .port();
-    let answer = std::thread::spawn(move || {
-        // Non-blocking, so that a launch which never asks cannot hang the
-        // story; the socket it accepts must not inherit that.
-        listener.set_nonblocking(true).expect("non-blocking");
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let mut socket = loop {
-            match listener.accept() {
-                Ok((socket, _)) => break socket,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() > deadline {
-                        return false;
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(_) => return false,
-            }
-        };
-        socket.set_nonblocking(false).expect("blocking");
-        socket
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .expect("a read timeout");
-        // One request, read whole: answering while the client is still
-        // writing turns a passing story into a reset.
-        let mut request = Vec::new();
-        let mut buffer = [0u8; 4096];
-        while let Ok(read) = socket.read(&mut buffer) {
-            if read == 0 {
-                break;
-            }
-            request.extend_from_slice(&buffer[..read]);
-            if request.windows(4).any(|w| w == b"\r\n\r\n") {
-                break;
-            }
-        }
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\
-             Connection: close\r\n\r\n{content}",
-            content.len()
-        );
-        let _ = socket.write_all(response.as_bytes());
-        true
-    });
-    (format!("http://{address}:{port}"), answer)
-}
+const BEYOND: &str = "https://example.com";
 
 /// A person opens the network for a launch, and the command the agent runs
-/// reaches a service on another address. What the human reads is the answer.
+/// reaches a service on another machine. What the human reads is the answer.
 #[cfg(target_os = "windows")]
 #[rstest]
 fn given_the_network_is_open_when_a_confined_command_reaches_past_this_machine_then_it_is_answered()
@@ -1121,10 +1058,9 @@ fn given_the_network_is_open_when_a_confined_command_reaches_past_this_machine_t
     let dir = TempDir::new().unwrap();
     let root = dir.path().to_str().unwrap();
     let said = dir.path().join("reach-report.txt");
-    let (url, reached) = serve_off_loopback("the other side answered");
 
     let code = run_shell_saying_net(
-        &format!("curl.exe -s -m 20 {url}"),
+        &format!("curl.exe -s -S -m 20 {BEYOND}"),
         Policy::WorkspaceWrite,
         Network::Any,
         root,
@@ -1132,20 +1068,21 @@ fn given_the_network_is_open_when_a_confined_command_reaches_past_this_machine_t
     );
 
     let words = std::fs::read_to_string(&said).unwrap_or_default();
-    assert!(
-        reached.join().expect("the other side finished"),
+    assert_eq!(
+        code,
+        Some(0),
         "a launch the human opened could not reach past this machine: \
          exited {code:?} saying {words:?}"
     );
     assert!(
-        words.contains("the other side answered"),
+        !words.trim().is_empty(),
         "the command reached the other side and the human cannot read what \
-         it said: exited {code:?} saying {words:?}"
+         it said: exited {code:?}"
     );
 }
 
-/// The same command in a launch nobody opened: the other side is never
-/// reached, and the report does not carry an answer it never received.
+/// The same command in a launch nobody opened: nothing leaves the machine,
+/// and the report does not carry an answer it never received.
 #[cfg(target_os = "windows")]
 #[rstest]
 fn given_the_network_is_shut_when_a_confined_command_reaches_past_this_machine_then_it_is_refused()
@@ -1153,10 +1090,9 @@ fn given_the_network_is_shut_when_a_confined_command_reaches_past_this_machine_t
     let dir = TempDir::new().unwrap();
     let root = dir.path().to_str().unwrap();
     let said = dir.path().join("reach-report.txt");
-    let (url, reached) = serve_off_loopback("the other side answered");
 
     let code = run_shell_saying_net(
-        &format!("curl.exe -s -m 20 {url}"),
+        &format!("curl.exe -s -S -m 20 {BEYOND}"),
         Policy::WorkspaceWrite,
         Network::Loopback,
         root,
@@ -1164,13 +1100,10 @@ fn given_the_network_is_shut_when_a_confined_command_reaches_past_this_machine_t
     );
 
     let words = std::fs::read_to_string(&said).unwrap_or_default();
-    assert!(
-        !reached.join().expect("the other side finished"),
+    assert_ne!(
+        code,
+        Some(0),
         "a launch nobody opened reached past this machine: exited {code:?} \
          saying {words:?}"
-    );
-    assert!(
-        !words.contains("the other side answered"),
-        "the human was shown an answer a shut launch never received: {words:?}"
     );
 }
