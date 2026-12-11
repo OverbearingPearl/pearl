@@ -11,8 +11,9 @@ use pearl_provider::{
     Completion, CompletionRequest, Function, Provider, ProviderError, Role, ToolCall, Usage,
 };
 use pearl_runner::Runner;
-use pearl_tools::sandbox::Policy;
+use pearl_tools::sandbox::{Network, Policy};
 use rstest::rstest;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use tempfile::TempDir;
@@ -86,6 +87,27 @@ fn given_the_tool_list_when_it_is_read_then_fanning_out_is_offered() {
     assert!(
         names.iter().any(|n| n == "subagent"),
         "fan-out was not offered: {names:?}"
+    );
+}
+
+#[rstest]
+fn given_a_wide_search_when_the_ground_is_read_then_fan_out_is_offered_for_the_scene() {
+    let ground = pearl_runner::ground::words(
+        Path::new("/work"),
+        Policy::WorkspaceWrite,
+        Network::Loopback,
+    );
+    assert!(
+        ground.contains("wide search"),
+        "the ground never names the scene the tool is for"
+    );
+    assert!(
+        ground.contains("even when there is only one"),
+        "the ground keeps the one-part case out of reach: {ground}"
+    );
+    assert!(
+        !ground.contains("fill this window"),
+        "the ground still makes a full window the price of entry: {ground}"
     );
 }
 

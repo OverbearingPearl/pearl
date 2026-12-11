@@ -138,13 +138,17 @@ fn moves() -> &'static str {
      their own."
 }
 
-/// The move a task may make when its own window would fill: hand the reading
-/// to a child. A child has no `subagent` tool, so it is not offered one.
+/// The move a task may make when the reading is wide: hand it to a child.
+/// Said as the scene, not as a window threshold -- a model cannot feel its
+/// window filling, and a conditional it cannot check becomes a gate it never
+/// opens. A child has no `subagent` tool, so it is not offered one.
 fn hand_off() -> String {
     String::from(
-        "\n\nWhen reading would fill this window, hand the search to a child task with the \
-         subagent tool: its reading stays out of this conversation and only what it \
-         found comes back. What it changes lands in this tree as one undo when it \
-         settles; a file you changed meanwhile is refused rather than overwritten.",
+        "\n\nUse the subagent tool when a question asks for a wide search or a lot of \
+         reading across files that do not depend on each other -- even when there is \
+         only one part. Each child's reading stays out of this conversation and only \
+         what it found comes back. What it changes lands in this tree as one undo \
+         when it settles; a file you changed meanwhile is refused rather than \
+         overwritten.",
     )
 }
