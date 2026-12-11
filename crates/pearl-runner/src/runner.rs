@@ -2628,7 +2628,9 @@ async fn run_child<P: Provider>(
                 .map_err(|e| e.to_string())?;
         }
         gauge.charge(cost);
-        gauge.spent_with_cache(
+        // The child's token count joins the log's total, not the window on
+        // screen: the human is still watching the parent's row.
+        gauge.spent_in_child(
             completion.usage.prompt_tokens,
             completion.usage.cached_tokens,
         );

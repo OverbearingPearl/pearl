@@ -54,6 +54,16 @@ impl Gauge {
         r.cache_hit += u64::from(cached);
     }
 
+    /// A child's spend, counted in the log but not shown as the window.
+    /// Children share their parent's gauge and would otherwise leave the
+    /// screen at whichever child happened to answer last, while the human is
+    /// still watching the parent's row.
+    pub fn spent_in_child(&self, prompt_tokens: u32, cached: u32) {
+        let mut r = self.reading();
+        r.prompt_total += u64::from(prompt_tokens);
+        r.cache_hit += u64::from(cached);
+    }
+
     /// The share of this log's prompt tokens served from cache, or `None`
     /// before anything has been sent -- an unknown rate is not a zero rate.
     pub fn cache_rate(&self) -> Option<u32> {
