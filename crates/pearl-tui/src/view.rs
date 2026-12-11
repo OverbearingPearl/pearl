@@ -896,16 +896,20 @@ fn row_text(
     if node.form == pearl_core::Form::Topic {
         first.insert_str(0, "✚ ");
     }
-    let title = if node.title.lines().count() > 1 {
+    let shortened = node.title.lines().count() > 1;
+    let title = if shortened {
         format!("{first}…")
     } else {
         first
     };
     // A cut row says where the rest of the sentence went. The mark
     // alone admits the loss without offering the remedy, and a key
-    // nobody is told about is a key nobody presses.
+    // nobody is told about is a key nobody presses. A line break cuts
+    // a title as surely as a narrow window does: its first line may
+    // fit whole while the rest wait behind `v`.
     let mut hint = "";
-    if crate::fit::width_of(&title) > room.saturating_sub(crate::fit::width_of(&tail)) {
+    if shortened || crate::fit::width_of(&title) > room.saturating_sub(crate::fit::width_of(&tail))
+    {
         const SAID: &str = "  (v shows it all)";
         // Only where a few columns of title survive it: a row that
         // spends its whole width explaining itself has not helped.
