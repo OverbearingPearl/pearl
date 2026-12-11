@@ -46,7 +46,7 @@
 | 0044 | [Why an example underlines the part the human types](0044-why-an-example-underlines-the-part-the-human-types.md) | Amended by [ADR 63](0063-why-the-cursor-holds-column-0-and-a-topic-wears-a-cross.md) |
 | 0046 | [Why a torn tail is put right at open](0046-why-a-torn-tail-is-put-right-at-open.md) | Accepted |
 | 0047 | [Why a Windows grant names a program and not a tree](0047-why-a-windows-grant-names-a-program-and-not-a-tree.md) | Accepted |
-| 0048 | [Why accepting work is an undo, not a review](0048-why-accepting-work-is-an-undo-not-a-review.md) | Accepted |
+| 0048 | [Why accepting work is an undo, not a review](0048-why-accepting-work-is-an-undo-not-a-review.md) | Accepted. Amended by [89](0089-why-a-topic-is-a-work-line.md): a lane's |
 | 0049 | [Why a landing is computed against the copy the child was given](0049-why-a-landing-is-computed-against-the-copy-the-child-was-given.md) | Accepted |
 | 0050 | [Why the suite is a command the human names](0050-why-the-suite-is-a-command-the-human-names.md) | Accepted |
 | 0052 | [Why the usage report asks the terminal nothing](0052-why-the-usage-report-asks-the-terminal-nothing.md) | Accepted |
@@ -85,4 +85,6 @@
 | 0086 | [Why an unanswered call is dropped from a request](0086-why-an-unanswered-call-is-dropped-from-a-request.md) | Accepted |
 | 0087 | [Why a launch may reach the network](0087-why-a-launch-may-reach-the-network.md) | Accepted. Amends [55](0055-why-a-run-may-bind-a-loopback-port.md). |
 | 0088 | [Why a shell undo restores only the paths the command changed](0088-why-a-shell-undo-restores-only-the-paths-the-command-changed.md) | Accepted. Amends [13](0013-why-shell-revert-is-a-workspace-baseline.md), |
+| 0089 | [Why a topic is a work line](0089-why-a-topic-is-a-work-line.md) | Accepted |
+| 0090 | [Why a line may write only its own scratch](0090-why-a-line-may-write-only-its-own-scratch.md) | Accepted |
 

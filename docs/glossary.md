@@ -408,6 +408,22 @@ branch. A lane's files reach the [trunk](#trunk) only by landing, and only
 when the landing is one revertible op, so a lane's work never arrives as a
 pile of edits nobody can undo together (ADR 48).
 
+### Work line
+
+A serial conversation the runner hands out one row at a time. A topic is a
+work line of its own; all bare rows under the root share the default line.
+A launch runs several work lines at once, and `space` on a second still-queued
+line is how the human asks for it. A [lane](#lane) is a different thing: that
+is a fan-out child's copy, not one of these lines (ADR 89).
+
+### Write lane
+
+The one permission to write the [trunk](#trunk) in a launch. A tool call takes
+it inside its round, holds it for that write, and hands it on when the write
+is done. A line that waits stays `Running` and says so on its row; it does not
+pause and re-run the round (ADR 89). A line without the lane works in its own
+scratch, where its writes cannot reach another line (ADR 90).
+
 ### Trunk
 
 The tree the human's own directory is, and the only place a [lane](#lane)'s

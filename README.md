@@ -27,6 +27,10 @@ and take back; the queue is yours to edit.
   away that the log does not still hold.
 - A side question (`b`, the `/btw` move) answered beside the work, entering
   neither the queue nor the log.
+- Work lines run in parallel: a topic is a line of its own, and the bare rows
+  under the root share one more. Rows inside a line stay in order. One line
+  writes the tree at a time; a line that needs to write says it is waiting for
+  the write lane and goes on with the same round when it gets it (ADR 89).
 
 ## Every write can be taken back
 
@@ -51,6 +55,12 @@ systems, with nothing for you to install:
   instead of one per command, and pearl's own log is never part of an undo.
 - **Fan-out**: the model splits a task with `subagent`; the children run at the
   same time in their own copies and their answers come back in the same round.
+- **One writer of the tree**: a line that is not writing works in its own
+  scratch, where the operating system lets it build and test but not touch the
+  tree. A call that needs the tree takes the write lane inside its round; the
+  row says it is waiting, then carries on without being re-asked (ADR 90).
+  Fan-out children are outside this lane: they write copies and land by
+  fingerprint.
 - **Visibility**: the status row shows the window's fill and its fold count
   while work runs, so a fold is never a silent forgetting.
 - **Reach**: `z` takes the focused row's writes back from the keyboard and says

@@ -4,7 +4,9 @@ Date: 2026-11-29
 
 ## Status
 
-Accepted
+Accepted. Amended by [89](0089-why-a-topic-is-a-work-line.md): a lane's
+landing is now one revertible op, so a second writer is allowed, and the
+runner no longer steps one task at a time.
 
 ## Context
 

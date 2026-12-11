@@ -1619,14 +1619,29 @@ change of words.
 - An agent confirmation is a state (`AwaitingInput`), not a new task, so it never
   swallows queued work.
 
-### One queue, two holders
+### One queue, several holders
 
-The surface and the runner are the same log. `Queue` is a handle over one
-tree behind a mutex, so the surface edits what the runner drains and neither
-holds a copy (ADR 17). `Runner::serve(stop)` runs what is placed and waits on a
-`watch` channel when nothing is, so an empty queue is a state and not the end of
-the process. A provider that refuses fails the node, not the log: the queue's
-other work still runs, and the failed badge is what the human retries.
+The surface and the runners are the same log. `Queue` is a handle over one
+tree behind a mutex, so the surface edits what the runners drain and neither
+holds a copy (ADR 17). A launch forks one runner per work line: a topic is a
+line, and the bare rows under the root share the default line. Each runner
+claims a row whose line nobody holds, then keeps that line until the row
+settles, so two topics progress together while a topic's own parts and two
+loose root rows stay in their old order (ADR 89). The runners share the queue,
+log, ledger, gauge and an `Arc` of the provider; each has its own conversation
+state and scratch root. `serve_lanes` waits on a `watch` channel when no line
+has work, so an empty queue is a state and not the end of the process. A
+provider that refuses fails the node, not the log: the queue's other lines
+still run, and the failed badge is what the human retries.
+
+The tree has one writer at a time. An `edit`, a `write`, or a shell command
+whose words may write takes the write lane inside the tool call; a line that
+cannot have it yet shows `waiting for the write lane: <row> is writing` on its
+row, with a bound on the wait, and continues the same round when the writer
+lets go. A pause between rounds is not used for this: a pause makes the runner
+dispatch again and pay twice for the work already in the round. Fan-out is a
+separate mechanism and never takes this lane -- its children write copies and
+land by fingerprint against the trunk.
 
 ### Subagents are derived runs
 
@@ -1802,7 +1817,13 @@ outside the tree until dismissed (ADR 14).
 
 ### The sandbox is the OS's own primitive
 
-`Policy` is `ReadOnly`, `WorkspaceWrite`, or `Full`. macOS uses Seatbelt
+`Policy` is `ReadOnly`, `ScratchOnly`, `WorkspaceWrite`, or `Full`. A line in
+a shared launch starts scratch-only: it reads anything and writes only in its
+own scratch directory, where its capture, its scripts and its build output go.
+Only a call that has taken the write lane is handed `WorkspaceWrite` for that
+one call (ADR 90). The shell command whitelist is an optimistic fast path for
+skipping that wait, not a boundary: a command guessed to read that writes is
+refused by the OS, and the model reads why. macOS uses Seatbelt
 (`sandbox-exec`); Linux uses Landlock; Windows uses an AppContainer profile inside
 a Job Object with kill-on-close (ADR 5). The boundary is a copy, not a cage.
 Where a command may connect is a second axis beside the policy, `Network`, and
