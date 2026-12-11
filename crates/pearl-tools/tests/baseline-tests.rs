@@ -74,6 +74,22 @@ fn given_git_and_target_when_capture_then_they_are_skipped() {
 }
 
 #[rstest]
+fn given_desktop_metadata_beside_work_when_the_tree_is_captured_then_only_the_work_is_counted() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join(".DS_Store"), "folder view state").unwrap();
+    fs::create_dir_all(dir.path().join("nested")).unwrap();
+    fs::write(dir.path().join("nested/.DS_Store"), "folder view state").unwrap();
+    fs::write(dir.path().join("desktop.ini"), "folder view state").unwrap();
+    fs::write(dir.path().join("work.txt"), "real work").unwrap();
+    let baseline = Baseline::capture(dir.path()).unwrap();
+    assert_eq!(
+        baseline.len(),
+        1,
+        "the baseline counted operating system metadata as work"
+    );
+}
+
+#[rstest]
 fn given_a_command_that_changed_one_file_when_two_snapshots_are_diffed_then_only_that_path_is_named()
  {
     let dir = TempDir::new().unwrap();

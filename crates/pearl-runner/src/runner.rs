@@ -2730,6 +2730,16 @@ impl<P: Provider + Sync> Runner<P> {
             if after.is_none() && before.is_none() {
                 continue;
             }
+            // Both sides already hold these bytes. Writing them again would
+            // change nothing, and refusing asked the human to choose between
+            // two identical versions of the path.
+            if after
+                .as_ref()
+                .zip(before.as_ref())
+                .is_some_and(|(child, trunk)| child == trunk)
+            {
+                continue;
+            }
             let expected: Option<&Image> = spawned
                 .base
                 .iter()
@@ -2959,12 +2969,31 @@ async fn run_child<P: Provider>(
         let added = read.map(|was| completion.usage.prompt_tokens.saturating_sub(was));
         read = Some(completion.usage.prompt_tokens);
         let root = tools.as_ref().map(|tools| tools.root().to_path_buf());
-        let note = work(&completion, root.as_deref());
+        // A child is told to price its work in its first message, just as a
+        // row in the trunk is. Reading that price here is the difference
+        // between a report that shows what the child promised and one that
+        // settles the estimate as the answer and never does the work.
+        let priced = match queue.plan(id) {
+            Some(_) => None,
+            None => pearl_core::Plan::parse(&completion.content),
+        };
+        let mut note = work(&completion, root.as_deref());
+        if let Some(plan) = priced
+            && !completion.wants_tools()
+        {
+            note = format!("plan {}", plan.compact());
+        }
         let bill = match added {
             Some(added) => pearl_core::Bill::reading(cost, added, note),
             None => pearl_core::Bill::doing(cost, note),
         };
         queue.charge(id, bill.clone());
+        // The promise is recorded as soon as it is read, whether the round
+        // went on to call tools or not. A price left until the answer is
+        // settled is a report written after the spend, not an estimate.
+        if let Some(plan) = priced {
+            queue.plan_the_row(id, plan).map_err(|e| e.to_string())?;
+        }
         // The round's bill, written where the round happened. A child asks
         // for no tools of its own here, so the wait is the whole round.
         if let Ok(text) = serde_json::to_string(&bill) {
@@ -3004,12 +3033,28 @@ async fn run_child<P: Provider>(
                         format!("{}\n[round {rounds}]", output.content),
                     ));
                 }
+                // A price written beside tool calls has no place to be said
+                // after the results unless the loop says it here. The child
+                // gets the same correction as a row in the trunk.
+                if let Some(plan) = priced {
+                    messages.push(ChatMessage::new(Role::User, facts::plan_taken(Some(plan))));
+                }
                 continue;
             }
         }
         store
             .append(EntryRole::Assistant, completion.content.clone())
             .map_err(|e| e.to_string())?;
+        if let Some(plan) = priced {
+            // The price is not the work. The child owes the round after it;
+            // settling here put the estimate on the page as the answer.
+            messages.push(ChatMessage::new(
+                Role::Assistant,
+                completion.content.clone(),
+            ));
+            messages.push(ChatMessage::new(Role::User, facts::plan_taken(Some(plan))));
+            continue;
+        }
         return Ok(Ending::Answered(completion.content));
     }
 }

@@ -15,12 +15,18 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// Directories never discovered, whatever git's rules say. Version control
 /// and build output are machinery, not work, and pearl's own scratch is the
 /// record of the conversation rather than part of it.
-const SKIP: &[&str] = &[".git", "target", "node_modules", "dist", ".cache"];
+const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", "dist", ".cache"];
 
-/// Whether a directory name is machinery rather than work. Kept here so the
-/// walkers share one answer instead of each carrying a copy of the list.
+/// Files an operating system writes to hold folder view state. They are not
+/// work, and they turn up even where git's ignore rules do not reach -- a
+/// child's copy of a tree, or a directory that is not a checkout at all.
+const OS_STATE: &[&str] = &[".DS_Store", "Thumbs.db", "ehthumbs.db", "desktop.ini"];
+
+/// Whether a name is machinery rather than work. Kept here so discovery,
+/// baselines, copies and landings share one answer instead of each carrying
+/// a copy of the lists.
 pub fn skip_name(name: &str) -> bool {
-    SKIP.contains(&name)
+    SKIP_DIRS.contains(&name) || OS_STATE.contains(&name)
 }
 
 #[derive(Debug, Default)]
@@ -169,8 +175,10 @@ impl Scope {
         if guard.exceptions.iter().any(|e| related(e, &rel)) {
             return false;
         }
-        let first = rel.components().next().and_then(|c| c.as_os_str().to_str());
-        if first.is_some_and(skip_name) {
+        if rel
+            .components()
+            .any(|c| c.as_os_str().to_str().is_some_and(skip_name))
+        {
             return true;
         }
         self.refresh(&mut guard);
