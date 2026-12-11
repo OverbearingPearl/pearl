@@ -101,6 +101,10 @@ struct Knobs {
     /// Pearl does not guess a suite from the files it finds: a guess that runs
     /// the wrong command is worse than none, and the answer is one config line.
     tests: Option<String>,
+    /// How many children one `subagent` call may start. Each child is a copy
+    /// of the workspace and a stream of requests: without a bound the model
+    /// can spend more on one decision than the whole rest of the row.
+    subagents: usize,
 }
 
 /// How the human moves. A style owns motion; the product's actions keep their
@@ -162,6 +166,7 @@ impl Settings {
                 launch_house: String::from("deepseek"),
                 refused: BTreeMap::new(),
                 tests: None,
+                subagents: 8,
             })),
         }
     }
@@ -234,6 +239,11 @@ impl Settings {
         self.knobs().tests.clone()
     }
 
+    /// How many children one fan-out may start.
+    pub fn subagents(&self) -> usize {
+        self.knobs().subagents
+    }
+
     pub fn window(&self) -> u32 {
         self.knobs().window
     }
@@ -271,6 +281,18 @@ impl Settings {
             }
             k.tests = Some(command.to_string());
             return Ok(format!("tests {command}"));
+        }
+        if key == "subagents" {
+            let n: usize = words
+                .get(1)
+                .ok_or("subagents takes a number")?
+                .parse()
+                .map_err(|_| "subagents takes a number")?;
+            if n < 1 {
+                return Err(String::from("subagents is at least 1"));
+            }
+            self.knobs().subagents = n;
+            return Ok(format!("subagents {n}"));
         }
         // A candidate is two fields by nature, so these lines are read whole
         // before anything moves: a typo must not leave half a row behind.
@@ -382,7 +404,7 @@ impl Settings {
                 Ok(format!("trigger {f}, folds at {}", Self::fold_point_of(&k)))
             }
             other => Err(format!(
-                "no setting called {other}: models, add, remove, edit, choose, model, effort, refused, window, trigger, keys, dialect, tests"
+                "no setting called {other}: models, add, remove, edit, choose, model, effort, refused, window, trigger, keys, dialect, tests, subagents"
             )),
         }
     }

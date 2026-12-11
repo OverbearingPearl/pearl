@@ -311,3 +311,19 @@ async fn given_a_refusal_about_something_else_when_it_arrives_then_the_task_fail
         "the status did not reach the human: {said}"
     );
 }
+
+#[rstest]
+fn given_a_fan_out_limit_when_the_human_sets_it_then_the_next_request_uses_it() {
+    let settings = Settings::new("mock");
+    assert_eq!(settings.subagents(), 8, "the default is not a modest bound");
+    assert_eq!(
+        settings.apply("subagents 3").unwrap(),
+        "subagents 3",
+        "the knob did not say what it set"
+    );
+    assert_eq!(settings.subagents(), 3, "the knob did not reach the runner");
+    assert!(
+        settings.apply("subagents 0").is_err(),
+        "a fan-out with no children was accepted"
+    );
+}

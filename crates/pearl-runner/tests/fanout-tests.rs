@@ -154,6 +154,66 @@ fn given_a_wide_search_when_the_ground_is_read_then_fan_out_is_offered_for_the_s
 
 #[rstest]
 #[tokio::test]
+async fn given_a_fan_out_past_the_limit_when_it_runs_then_no_children_start_and_the_cap_is_named() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let settings = Settings::new("mock");
+    settings.apply("subagents 1").unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    struct Wide {
+        calls: Arc<AtomicUsize>,
+    }
+    impl Provider for Wide {
+        async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Ok(Completion {
+                    content: String::new(),
+                    reasoning: None,
+                    model: "mock".into(),
+                    tool_calls: vec![ToolCall {
+                        id: "f1".into(),
+                        kind: "function".into(),
+                        function: Function {
+                            name: "subagent".into(),
+                            arguments: r#"{"titles":["look at a","look at b"]}"#.into(),
+                        },
+                    }],
+                    usage: Default::default(),
+                });
+            }
+            Ok(Completion::text("done", "mock"))
+        }
+    }
+    let mut a = Runner::new(
+        Queue::new(),
+        Wide {
+            calls: calls.clone(),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(settings)
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("split the work");
+    a.run().await.unwrap();
+
+    let node = a.queue.get(parent).unwrap();
+    assert_eq!(node.children.len(), 0, "children started past the limit");
+    let said = Store::read_view_at(&dir.path().join("s.jsonl"), None, &Default::default())
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.role == pearl_log::Role::Tool)
+        .map(|e| e.content)
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        said.contains("limit is 1") && said.contains("2 children"),
+        "the tool result did not name the cap: {said}"
+    );
+}
+
+#[rstest]
+#[tokio::test]
 async fn given_a_task_that_asks_for_children_when_it_runs_then_the_children_settle() {
     let dir = TempDir::new().unwrap();
     let store = Store::open(dir.path().join("s.jsonl")).unwrap();

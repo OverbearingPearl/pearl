@@ -662,6 +662,14 @@ impl<P: Provider + Sync> Runner<P> {
         if titles.is_empty() {
             return String::from("subagent: no titles given");
         }
+        let cap = self.settings.subagents();
+        if titles.len() > cap {
+            return format!(
+                "subagent: {} children asked for, but the limit is {cap}; split the work into smaller fan-outs or ask the human to raise `subagents {}`",
+                titles.len(),
+                titles.len()
+            );
+        }
         let spawned = match self.spawn(parent, &titles) {
             Ok(s) => s,
             Err(e) => return format!("subagent: {e}"),
