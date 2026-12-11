@@ -2737,11 +2737,26 @@ fn work(completion: &Completion, root: Option<&Path>) -> String {
     if rest > 0 {
         said.push(format!("+{rest}"));
     }
+    // Several readings in one round are asked at once, not one after the
+    // other. The output is the same either way, so without this mark the bill
+    // is the only place a person could tell -- and it said nothing. The test
+    // is the same one the tool dispatch uses, so the note cannot claim a
+    // parallel wait the round did not make (runner.rs, readings).
+    let together = completion.tool_calls.len() > 1
+        && completion
+            .tool_calls
+            .iter()
+            .all(|call| matches!(call.function.name.as_str(), "read" | "search"));
+    let line = if together {
+        format!("{} (together)", said.join(", "))
+    } else {
+        said.join(", ")
+    };
     // The row this note is drawn on is laid out as one line, and the arguments
     // are whatever the model wrote: a heredoc's body, a script, the text of a
     // file being saved. A note carrying breaks was drawn as a row shorter than
     // its neighbours, so the bill at the end stood in a column of its own.
-    pearl_core::one_line(&said.join(", "))
+    pearl_core::one_line(&line)
 }
 
 fn act(tool: &str, args: &Value, root: Option<&Path>) -> String {

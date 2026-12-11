@@ -85,6 +85,50 @@ async fn given_two_tasks_when_run_then_both_complete_in_order() {
 use pearl_provider::{Function, ToolCall};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// A provider that asks for two reads in one round, then answers finally.
+struct TwoReadsThenFinal {
+    calls: AtomicUsize,
+}
+
+impl Provider for TwoReadsThenFinal {
+    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        let tool_calls = if n == 0 {
+            vec![
+                ToolCall {
+                    id: "call_1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "read".into(),
+                        arguments: r#"{"path":"a.txt"}"#.into(),
+                    },
+                },
+                ToolCall {
+                    id: "call_2".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "read".into(),
+                        arguments: r#"{"path":"b.txt"}"#.into(),
+                    },
+                },
+            ]
+        } else {
+            vec![]
+        };
+        Ok(Completion {
+            content: if n == 0 {
+                String::new()
+            } else {
+                "finished".into()
+            },
+            reasoning: None,
+            model: "mock".into(),
+            tool_calls,
+            usage: Default::default(),
+        })
+    }
+}
+
 /// A provider that asks for one tool call, then answers finally. It records
 /// how many times it was asked, so the story can prove the loop ran twice.
 struct ToolThenFinal {
@@ -1010,4 +1054,29 @@ async fn given_a_row_whose_endpoint_was_gone_when_the_next_row_asks_then_the_lin
     assert!(line.starts_with("handed on: say something"), "{line}");
     assert!(line.contains("stopped: provider:"), "{line}");
     assert!(line.contains("connection refused"), "{line}");
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_two_reads_in_one_round_when_it_is_billed_then_the_note_says_they_ran_together() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "a").unwrap();
+    std::fs::write(dir.path().join("b.txt"), "b").unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let provider = TwoReadsThenFinal {
+        calls: AtomicUsize::new(0),
+    };
+    let mut a = Runner::new(Queue::new(), provider, store, "mock")
+        .with_tools(dir.path(), pearl_tools::sandbox::Policy::WorkspaceWrite);
+    let (id, _) = a.queue.append("read both");
+    a.run().await.unwrap();
+    let note = a.queue.get(id).unwrap().bills[0].note.clone();
+    assert!(
+        note.contains("(together)"),
+        "the bill did not say the reads ran together: {note}"
+    );
+    assert!(
+        note.contains("read a.txt") && note.contains("read b.txt"),
+        "the note lost a path: {note}"
+    );
 }
