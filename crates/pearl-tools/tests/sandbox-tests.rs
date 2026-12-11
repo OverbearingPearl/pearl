@@ -873,3 +873,44 @@ fn given_a_tree_with_a_submodule_when_its_repositories_are_listed_then_only_its_
         "a sibling checkout was granted: {listed:?}"
     );
 }
+
+// The profile is the decision this platform makes about the network, and it is
+// a string a story can read: what a launch may reach is written in the rules
+// the sandbox is handed, before any command runs.
+#[cfg(target_os = "macos")]
+#[rstest]
+fn given_the_network_is_open_when_the_profile_is_written_then_it_names_any_address() {
+    let root = TempDir::new().unwrap();
+
+    let profile = sandbox::seatbelt_profile(Policy::WorkspaceWrite, Network::Any, root.path());
+
+    assert!(
+        profile.contains("(allow network-outbound)"),
+        "an open launch still cannot send: {profile}"
+    );
+    assert!(
+        !profile.contains("localhost"),
+        "an open launch is still held to this machine: {profile}"
+    );
+    assert!(
+        profile.contains("(deny default)"),
+        "the profile stopped denying by default: {profile}"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[rstest]
+fn given_the_network_is_shut_when_the_profile_is_written_then_it_names_only_this_machine() {
+    let root = TempDir::new().unwrap();
+
+    let profile = sandbox::seatbelt_profile(Policy::WorkspaceWrite, Network::Loopback, root.path());
+
+    assert!(
+        profile.contains("localhost:*"),
+        "a launch nobody opened lost the loopback it always had: {profile}"
+    );
+    assert!(
+        !profile.contains("(allow network-outbound)"),
+        "a launch nobody opened may send anywhere: {profile}"
+    );
+}

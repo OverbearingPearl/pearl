@@ -1,0 +1,293 @@
+//! Stories for a launch that was given the network.
+//!
+//! The promise is about a launch rather than about a crate: a person starts
+//! pearl, and the shell it runs either reaches past this machine or does not.
+//! So these stories start the binary, hand it a model that asks for one shell
+//! command, and read what came back -- the refusal in one, the answer in the
+//! other.
+//!
+//! The address the command reaches for is this machine's own address rather
+//! than the loopback, because the loopback is what every launch may reach
+//! (ADR 55) and a story that used it would pass with the network shut. It is
+//! not the internet either: a story that needs the world to answer proves
+//! nothing on a runner that has none, and proves it slowly.
+
+use pearl_gwt::gwt;
+use std::io::{Read, Write};
+use std::net::{IpAddr, TcpListener, UdpSocket};
+use std::time::{Duration, Instant};
+
+/// This machine's own address outside the loopback.
+///
+/// A UDP socket that is connected and never sends: the kernel answers with
+/// the address it would send from, which is the one a command in this
+/// machine's sandbox would reach for.
+fn off_loopback() -> IpAddr {
+    let probe = UdpSocket::bind("0.0.0.0:0").expect("bind a probe");
+    probe.connect("8.8.8.8:80").expect(
+        "this machine has no address outside the loopback, so an open launch \
+         and a shut one cannot be told apart here",
+    );
+    probe.local_addr().expect("the probe has an address").ip()
+}
+
+/// A server on this machine's own address that answers one request with
+/// `content`, and says whether a request ever reached it.
+fn serve_off_loopback(content: &'static str) -> (String, std::thread::JoinHandle<bool>) {
+    let address = off_loopback();
+    let listener = TcpListener::bind((address, 0)).expect("bind the other side");
+    let port = listener
+        .local_addr()
+        .expect("the listener has an address")
+        .port();
+    let answer = std::thread::spawn(move || {
+        listener.set_nonblocking(true).expect("non-blocking");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut socket = loop {
+            match listener.accept() {
+                Ok((socket, _)) => break socket,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if Instant::now() > deadline {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => return false,
+            }
+        };
+        // The listener is non-blocking so that a launch that never asks
+        // cannot hang the story; the socket it accepted must not inherit that.
+        socket.set_nonblocking(false).expect("blocking");
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("a read timeout");
+        read_request(&mut socket);
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\
+             Connection: close\r\n\r\n{content}",
+            content.len()
+        );
+        let _ = socket.write_all(response.as_bytes());
+        true
+    });
+    (format!("http://{address}:{port}"), answer)
+}
+
+/// Read one request whole: a server that answers while the client is still
+/// writing turns a passing story into a reset.
+fn read_request(socket: &mut std::net::TcpStream) -> Vec<u8> {
+    let mut request = Vec::new();
+    let mut buffer = [0u8; 4096];
+    let mut headers_end = None;
+    let mut length = 0;
+    loop {
+        match socket.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => {
+                request.extend_from_slice(&buffer[..n]);
+                if headers_end.is_none() {
+                    if let Some(at) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                        headers_end = Some(at + 4);
+                        let head = String::from_utf8_lossy(&request[..at]).to_lowercase();
+                        for line in head.lines() {
+                            if let Some(value) = line.strip_prefix("content-length:") {
+                                length = value.trim().parse().unwrap_or(0);
+                            }
+                        }
+                    }
+                }
+                if let Some(at) = headers_end {
+                    if request.len() >= at + length {
+                        break;
+                    }
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    request
+}
+
+/// A model that asks for one shell command and then answers, over two
+/// requests: the first asks for the tool, the second is the round after it
+/// ran. The answer is read out of what the tool said, the way a model's is --
+/// `answered` when the command came back with `marker` in it, `refused`
+/// otherwise -- so what the shell prints is what the command actually did.
+fn ask_then_answer(command: &str, marker: &'static str) -> (String, std::thread::JoinHandle<bool>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind the endpoint");
+    let port = listener
+        .local_addr()
+        .expect("the endpoint has an address")
+        .port();
+    let call = serde_json::json!({
+        "model": "deepseek-chat",
+        "choices": [{"message": {
+            "content": "",
+            "tool_calls": [{
+                "id": "1",
+                "type": "function",
+                "function": {
+                    "name": "bash",
+                    "arguments": serde_json::json!({ "command": command }).to_string()
+                }
+            }]
+        }}]
+    });
+    let served = std::thread::spawn(move || {
+        // Non-blocking with a deadline: a run that never asks twice must fail
+        // the story rather than hold it open until the harness gives up.
+        listener.set_nonblocking(true).expect("non-blocking");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut asked = 0;
+        loop {
+            if Instant::now() > deadline {
+                return false;
+            }
+            let mut socket = match listener.accept() {
+                Ok((socket, _)) => socket,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                Err(_) => return false,
+            };
+            socket.set_nonblocking(false).expect("blocking");
+            socket
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .expect("a read timeout");
+            let request = read_request(&mut socket);
+            let body = if asked == 0 {
+                call.to_string()
+            } else {
+                let read = String::from_utf8_lossy(&request);
+                let said = if read.contains(marker) {
+                    "the other side answered"
+                } else {
+                    "the command was refused"
+                };
+                serde_json::json!({
+                    "model": "deepseek-chat",
+                    "choices": [{"message": {"content": said}}]
+                })
+                .to_string()
+            };
+            asked += 1;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes());
+            if asked == 2 {
+                return true;
+            }
+        }
+    });
+    (format!("http://127.0.0.1:{port}"), served)
+}
+
+#[cfg(target_os = "macos")]
+gwt! {
+    effects(home, env, process);
+
+    given "a task whose command has to reach past this machine"
+    when "the human starts a run without the flag"
+    then "the command is refused, and what the shell prints says so" {
+        const MARKER: &str = "the other side answered";
+        let (url, reached) = serve_off_loopback(MARKER);
+        let (endpoint, served) =
+            ask_then_answer(&format!("curl -s -m 5 {url}"), MARKER);
+
+        let root = story.dir().to_path_buf();
+        let log = story.file("pearl-log.jsonl");
+        story.env("PEARL_CONFIG", root.join("config"));
+        story.env("PEARL_BASE_URL", &endpoint);
+
+        let mut command = story.command(env!("CARGO_BIN_EXE_pearl"));
+        command
+            .arg("run")
+            .arg("reach past this machine")
+            .arg("--root")
+            .arg(&root)
+            .arg("--log")
+            .arg(&log)
+            .arg("--fresh");
+        let output = story.run(command);
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "the run did not finish:\nstdout: {stdout}\nstderr: {stderr}"
+        );
+        assert!(
+            served.join().unwrap(),
+            "the model was never asked the round after the command ran:\n\
+             stdout: {stdout}\nstderr: {stderr}"
+        );
+        assert!(
+            !reached.join().unwrap(),
+            "a launch nobody opened reached past this machine"
+        );
+        assert_eq!(
+            stdout.trim(),
+            "the command was refused",
+            "the shell printed something other than what the command did:\n\
+             stdout: {stdout}\nstderr: {stderr}"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+gwt! {
+    effects(home, env, process);
+
+    given "a task whose command has to reach past this machine"
+    when "the human starts a run with the flag"
+    then "the command comes back with what the other side said" {
+        const MARKER: &str = "the other side answered";
+        let (url, reached) = serve_off_loopback(MARKER);
+        let (endpoint, served) =
+            ask_then_answer(&format!("curl -s -m 5 {url}"), MARKER);
+
+        let root = story.dir().to_path_buf();
+        let log = story.file("pearl-log.jsonl");
+        story.env("PEARL_CONFIG", root.join("config"));
+        story.env("PEARL_BASE_URL", &endpoint);
+
+        let mut command = story.command(env!("CARGO_BIN_EXE_pearl"));
+        command
+            .arg("--allow-network")
+            .arg("run")
+            .arg("reach past this machine")
+            .arg("--root")
+            .arg(&root)
+            .arg("--log")
+            .arg(&log)
+            .arg("--fresh");
+        let output = story.run(command);
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "the run did not finish:\nstdout: {stdout}\nstderr: {stderr}"
+        );
+        assert!(
+            served.join().unwrap(),
+            "the model was never asked the round after the command ran:\n\
+             stdout: {stdout}\nstderr: {stderr}"
+        );
+        assert!(
+            reached.join().unwrap(),
+            "a launch the human opened could not reach past this machine:\n\
+             stdout: {stdout}\nstderr: {stderr}"
+        );
+        assert_eq!(
+            stdout.trim(),
+            "the other side answered",
+            "the shell printed something other than what the command did:\n\
+             stdout: {stdout}\nstderr: {stderr}"
+        );
+    }
+}
