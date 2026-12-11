@@ -1052,20 +1052,23 @@ stop reading notices.
 
 ### A row says what it changed
 
-A row's answer is words and the tree is the fact, so a stretch compares the
-fingerprints it began with against the ones it ends with and the row carries
-the paths that differ. The count is how many there were; the report draws both
+A row's answer is words and the tree is the fact, so a settled row carries the
+paths it wrote and the count is how many there were. The report draws both
 above the answer -- `nothing in the tree changed`, `one path changed: made.txt`,
 `3 paths changed: a.rs, b.rs, c.rs` -- because `Done` is a state and a person
 needs to read what the answer changed, not take its word for it. The names come
-from the tree, and the undo ledger keeps those same paths from its own
-before-and-after capture, so a shell's writes are named by both. A row restored
-from an older log keeps
-its count and has no names; the count still reads true. A row that promised
-more rounds than it spent adds its two numbers to that line -- `nothing in the
-tree changed; promised ~3 rounds, spent 1` -- because a row that announced work
-and a row that answered a question both end this way, and the price is the one
-thing on the screen that tells them apart.
+from the undo ledger, which records the task behind every write: a named write,
+a shell command's before-and-after difference and a child's landing all leave
+paths that row can own. That attribution matters once two work lines share one
+trunk -- a whole-tree comparison taken across a row would add paths another
+line wrote while this one was reading, and the reader would be told it had
+changed files it never touched. The same paths feed `f` and the undo, so the
+screen and the take-back answer one question (ADR 88). A row restored from an
+older log keeps its count and has no names; the count still reads true. A row
+that promised more rounds than it spent adds its two numbers to that line --
+`nothing in the tree changed; promised ~3 rounds, spent 1` -- because a row that
+announced work and a row that answered a question both end this way, and the
+price is the one thing on the screen that tells them apart.
 
 The names are bounded, because a command that builds a tree moves hundreds of
 paths: the report prints five and counts the rest -- `12 paths changed: f01.txt,
