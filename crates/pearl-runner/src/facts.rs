@@ -407,6 +407,12 @@ pub fn row(row: &Row<'_>) -> String {
     }
     if !row.ledger.is_empty() {
         said.push(ledger(row.ledger));
+        // The anchor is a fact for the first round only: that is the round
+        // that writes the price. It is not stored in the stream, so the row
+        // reads it once, at the moment it can still change the number.
+        if row.round == 1 {
+            said.push(price_anchor(row.ledger));
+        }
     }
     said.join("\n")
 }
@@ -468,6 +474,77 @@ fn ledger(rows: &[(String, Option<&'static str>, Plan, Cost)]) -> String {
         format!("the last {} rows on this tree", rows.len())
     };
     format!("[{count}, promised -> spent: {}]", pairs.join(", "))
+}
+
+/// The price the rows before this one actually paid, in the units a promise
+/// is written in.
+///
+/// The ledger says how far each row missed; a quotient does not tell the next
+/// row what number to write. Rows under-price themselves by naming a few
+/// rounds and one request's weight, while the bill is every round re-sent, so
+/// the anchor names three things a model can copy: the rounds the last rows
+/// ran, the weight of one of those rounds, and the whole-row total. The miss
+/// is said as a multiplier too, because a row that names two rounds and runs
+/// six has to learn to move its own first instinct, not just read a bill.
+/// Medians keep one wild row from setting the price for everyone after it.
+pub fn price_anchor(rows: &[(String, Option<&'static str>, Plan, Cost)]) -> String {
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut ran: Vec<u32> = rows.iter().map(|(_, _, _, c)| c.rounds).collect();
+    let mut each: Vec<u32> = rows
+        .iter()
+        .map(|(_, _, _, c)| c.up / c.rounds.max(1))
+        .collect();
+    let mut whole: Vec<u32> = rows.iter().map(|(_, _, _, c)| c.up).collect();
+    let mut priced: Vec<u32> = rows
+        .iter()
+        .filter(|(_, _, p, _)| p.rounds > 0)
+        .map(|(_, _, p, _)| p.rounds)
+        .collect();
+    let mut missed: Vec<f64> = rows
+        .iter()
+        .filter(|(_, _, p, c)| p.rounds > 0 && c.rounds > 0)
+        .map(|(_, _, p, c)| f64::from(c.rounds) / f64::from(p.rounds))
+        .collect();
+    let correction = if missed.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; their prices named {} rounds and ran {:.1}x that",
+            median(&mut priced),
+            median_f(&mut missed)
+        )
+    };
+    format!(
+        "[price anchor: the last {} rows ran {} rounds, {} tokens a round and {} tokens the whole row{}. Price the whole row: each round re-sends the conversation.]",
+        rows.len(),
+        median(&mut ran),
+        tokens(median(&mut each)),
+        tokens(median(&mut whole)),
+        correction
+    )
+}
+
+/// The middle of a sample, with an even count split down the middle.
+fn median(values: &mut [u32]) -> u32 {
+    values.sort_unstable();
+    let mid = values.len() / 2;
+    if values.len() % 2 == 1 {
+        values[mid]
+    } else {
+        values[mid - 1].saturating_add(values[mid]) / 2
+    }
+}
+
+fn median_f(values: &mut [f64]) -> f64 {
+    values.sort_by(f64::total_cmp);
+    let mid = values.len() / 2;
+    if values.len() % 2 == 1 {
+        values[mid]
+    } else {
+        (values[mid - 1] + values[mid]) / 2.0
+    }
 }
 
 /// What a row's first message is for while the gate on it is still written:

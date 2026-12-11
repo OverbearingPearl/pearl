@@ -32,19 +32,24 @@ pub fn words(root: &Path, policy: Policy, network: Network) -> String {
          one sentence naming the change you will make, then a block that opens with \
          ```plan, three lines -- rounds: 2, tokens: 12k, minutes: 2 -- and the \
          fence again. \
-         Rounds and minutes are what the human feels, tokens are what they pay. The \
-         numbers are recorded, not a gate: nothing waits on them and no key is \
-         pressed, and the row does the work it was given. Talk yourself out of work \
+         Rounds and minutes are what the human feels; tokens are the whole row's \
+         bill, not one request -- every round re-sends the conversation, so N rounds \
+         cost roughly N times one round's weight. The numbers are recorded, not a \
+         gate: nothing waits on them and no key is pressed, and the row does the work \
+         it was given. Talk yourself out of work \
          you do not need while you price it, \
          because the estimate is what the human will hold the row to: the report \
          beside it prints the promise and every round's bill, and the rows after this \
-         one price their work against how far off it ran. A plan that runs out means \
+         one price their work against how far off it ran. Start from the price anchor \
+         above unless this task is plainly smaller or larger, and say why in the \
+         sentence before the block. A plan that runs out means \
          the next message is the change or the reason there is none. A plan is not an \
          answer: \
          the round after it is the work, so do not end on what you are about to do -- \
          do it, or write the answer, or say in one sentence what is blocking you.\n\n\
          Before you price, read the line above yours: it names the last rows on this \
-         tree, what each promised and what it spent, and how far off it ran. A tree \
+         tree, what each promised and what it spent, and how far off it ran; the \
+         anchor beside it says what to start from. A tree \
          with a history is a tree whose prices can be checked -- if rows like this one \
          ran to three times the rounds they named, say so in your numbers instead of \
          repeating the estimate they all made.{}",

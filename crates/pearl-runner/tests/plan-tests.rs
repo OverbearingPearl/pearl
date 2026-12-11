@@ -275,6 +275,59 @@ async fn given_two_rows_that_promised_and_spent_when_a_third_is_priced_then_its_
             .contains("\"the first row\" ~2r/20.0k -> 2r/12.0k (rounds 1.0x, tokens 0.6x)"),
         "the line does not say whose bill it is or how far off it ran: {first_of_the_third}"
     );
+    // A quotient is not a starting point: the row about to price itself still
+    // has to turn two rows of history into numbers it can copy. The anchor
+    // names the price those rows actually paid, in the whole-row units the
+    // promise is written in.
+    assert!(
+        first_of_the_third.contains(
+            "[price anchor: the last 2 rows ran 2 rounds, 6.0k tokens a round and 12.0k tokens the whole row; their prices named 2 rounds and ran 1.0x that. Price the whole row: each round re-sends the conversation.]"
+        ),
+        "the third row was not given the price the rows before it paid: {first_of_the_third}"
+    );
+}
+
+// The first rows wrote the price the model keeps writing by instinct: two
+// rounds, twenty thousand tokens. They each ran to six rounds. A ledger that
+// only reports the miss leaves the next row to guess again; the anchor has to
+// carry the correction into the numbers, or the same price is written a third
+// time.
+#[rstest]
+#[tokio::test]
+async fn given_rows_that_ran_three_times_their_price_when_a_third_is_priced_then_the_anchor_names_the_correction()
+ {
+    let dir = TempDir::new().unwrap();
+    let script = Script::new(vec![
+        Step::Say(SMALL),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Say("first done"),
+        Step::Say(SMALL),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Call(vec![("read", r#"{"path":"a.txt"}"#)]),
+        Step::Say("second done"),
+        Step::Say(SMALL),
+        Step::Say("third done"),
+    ]);
+    let asked = script.asked.clone();
+    let mut a = setup(&dir, script, None);
+    a.queue.append("the first row");
+    a.queue.append("the second row");
+    a.queue.append("the third row");
+    a.run().await.unwrap();
+
+    let asked = asked.lock().unwrap();
+    let first_of_the_third = said(asked.last().unwrap());
+    assert!(
+        first_of_the_third.contains(
+            "[price anchor: the last 2 rows ran 6 rounds, 6.0k tokens a round and 36.0k tokens the whole row; their prices named 2 rounds and ran 3.0x that. Price the whole row: each round re-sends the conversation.]"
+        ),
+        "the anchor did not carry the miss into a price the third row can use: {first_of_the_third}"
+    );
 }
 
 // The price is a round, and a round is a line. It was billed as `answer`, the
