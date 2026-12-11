@@ -300,9 +300,9 @@ impl ToolRegistry {
         }
     }
 
-    /// Run a shell command confined by the policy, capturing a baseline first
-    /// so the op is revertible, and its output so the model can read it. The
-    /// op id is reported so the human can revert.
+    /// Run a shell command confined by the policy, capturing the tree on both
+    /// sides so the op records only the paths it changed, and its output so
+    /// the model can read it. The op id is reported so the human can revert.
     async fn bash_revertible(&mut self, args: Value) -> ToolOutput {
         let Some(command) = args.get("command").and_then(|v| v.as_str()) else {
             return ToolOutput::err("bash needs a command");
@@ -323,7 +323,23 @@ impl ToolRegistry {
         let mut output = self.run_capturing(command, &capture_name, &capture).await;
         let text = std::fs::read_to_string(&capture).unwrap_or_default();
         let _ = std::fs::remove_file(&capture);
-        self.ops.record(op, self.task.clone(), command, baseline);
+        let after = match self.ops.capture(self.workspace.root(), &self.own) {
+            Ok(after) => after,
+            // The command already ran. Refuse to promise an undo built from
+            // half a footprint rather than record an op that cannot be taken
+            // back.
+            Err(e) => {
+                return ToolOutput::err(format!(
+                    "cannot snapshot workspace after the command: {e}"
+                ));
+            }
+        };
+        if let Err(e) = self
+            .ops
+            .record_shell(op, self.task.clone(), command, &baseline, &after)
+        {
+            return ToolOutput::err(format!("cannot record what the command changed: {e}"));
+        }
 
         // The output is a budget in bytes, and a byte is not a character:
         // cutting at 8000 landed inside a Chinese character and took the whole

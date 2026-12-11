@@ -258,11 +258,17 @@ fn given_a_file_written_twice_in_one_second_when_the_second_op_is_undone_then_th
     let own = pearl_tools::Own::new();
     fs::write(dir.path().join("a.txt"), "original").unwrap();
     let first = ledger.capture(dir.path(), &own).unwrap();
-    ledger.record(0, "task", "write one", first);
-
     fs::write(dir.path().join("a.txt"), "one").unwrap();
     let second = ledger.capture(dir.path(), &own).unwrap();
-    ledger.record(1, "task", "write two", second);
+    ledger
+        .record_shell(0, "task", "write one", &first, &second)
+        .unwrap();
+
+    fs::write(dir.path().join("a.txt"), "two").unwrap();
+    let third = ledger.capture(dir.path(), &own).unwrap();
+    ledger
+        .record_shell(1, "task", "write two", &second, &third)
+        .unwrap();
     fs::write(dir.path().join("a.txt"), "two").unwrap();
 
     // A row is one undo: the file goes back to how the row found it, not to

@@ -14,16 +14,17 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// What an op left behind: a shell command's whole-tree before-image, or one
-/// file's two sides. A file is kept as its own pair so taking it back needs no
-/// tree at all, and so a second edit of the same file is not silently undone
-/// along with the first (ADR 28).
+/// What an op left behind: the paths a shell command changed, or one file's
+/// two sides. Every entry keeps a path's two sides, so taking an op back needs
+/// no tree at all and a path written afterwards can refuse it (ADR 28).
 #[derive(Debug)]
 enum Entry {
     Shell {
         task: String,
         label: String,
-        baseline: Baseline,
+        files: Vec<Landed>,
+        root: PathBuf,
+        head: Option<String>,
     },
     File {
         task: String,
@@ -190,22 +191,44 @@ impl Ops {
         op
     }
 
-    /// Record a shell op's before-image and the command that produced it.
-    pub fn record(
+    /// Record the paths a shell op actually changed, from snapshots taken on
+    /// either side of the command. The whole tree is captured twice; only the
+    /// difference is kept, so an undo can name each path and refuse one that
+    /// somebody wrote afterwards. `root` and `head` stay for the sentence
+    /// about commits the undo does not reach.
+    pub fn record_shell(
         &self,
         op: u64,
         task: impl Into<String>,
-        command: impl Into<String>,
-        baseline: Baseline,
-    ) {
+        label: impl Into<String>,
+        before: &Baseline,
+        after: &Baseline,
+    ) -> io::Result<()> {
+        let changed = before.diff(after)?;
+        let images = self.images();
+        // A snapshot names paths relative to its root; the rest of the ledger
+        // names them absolutely, because an undo reads them from the process's
+        // working directory, not the workspace the command ran in.
+        let root = before.root();
+        let files = changed
+            .into_iter()
+            .map(|(path, was, is)| Landed {
+                path: root.join(path),
+                before: Kept::save(images.as_deref(), was),
+                after: is.as_deref().map(Image::of),
+            })
+            .collect();
         self.ledger().entries.insert(
             op,
             Entry::Shell {
                 task: task.into(),
-                label: command.into(),
-                baseline,
+                label: label.into(),
+                files,
+                root: before.root().to_path_buf(),
+                head: before.head().map(str::to_string),
             },
         );
+        Ok(())
     }
 
     /// Record one file's two sides, so an edit or a write can be taken back
@@ -291,11 +314,10 @@ impl Ops {
         ops
     }
 
-    /// What one task touched, as words a screen can show: its paths oldest
-    /// first, and how many commands it ran whose writes are only visible as
-    /// a whole-tree image (ADR 28 leaves those unlisted per file).
-    /// The count says what it measures and points at the report's own paths,
-    /// which are the ones that include those writes.
+    /// What one task touched, as words a screen can show: the paths a named
+    /// write or a command actually changed, oldest first, and how many of
+    /// those rounds were commands. A command no longer hides its paths behind
+    /// a whole-tree image; every path here is one the undo can name and check.
     pub fn report(&self, task: &str) -> Option<String> {
         let ledger = self.ledger();
         let mut ops: Vec<(u64, &Entry)> = ledger
@@ -310,39 +332,41 @@ impl Ops {
         }
         let mut out = String::from("what this task touched\n\n");
         let mut commands = 0;
+        let mut files = 0;
         for (_, entry) in &ops {
             match entry {
-                Entry::File { path, .. } => out.push_str(&format!("{}\n", path.display())),
-                Entry::Shell { label, .. } => {
-                    commands += 1;
-                    out.push_str(&format!("{label}\n"));
+                Entry::File { path, .. } => {
+                    files += 1;
+                    out.push_str(&format!("{}\n", path.display()));
                 }
-                Entry::Landing { label, files, .. } => {
-                    out.push_str(&format!("{label} ({} file(s))\n", files.len()));
+                Entry::Shell {
+                    label,
+                    files: touched,
+                    ..
+                } => {
+                    commands += 1;
+                    out.push_str(&format!("{label} ({} file(s))\n", touched.len()));
+                    for file in touched {
+                        files += 1;
+                        out.push_str(&format!("{}\n", file.path.display()));
+                    }
+                }
+                Entry::Landing {
+                    label,
+                    files: landed,
+                    ..
+                } => {
+                    out.push_str(&format!("{label} ({} file(s))\n", landed.len()));
+                    for file in landed {
+                        files += 1;
+                        out.push_str(&format!("{}\n", file.path.display()));
+                    }
                 }
             }
         }
-        if commands > 0 {
-            out.push_str(&format!(
-                "\n{commands} command(s) ran; a command may have written anywhere, and its op is undone as a whole tree\n",
-            ));
-        }
-        let files: usize = ops
-            .iter()
-            .map(|(_, e)| match e {
-                Entry::File { .. } => 1,
-                Entry::Landing { files, .. } => files.len(),
-                Entry::Shell { .. } => 0,
-            })
-            .sum();
-        let commands_said = match commands {
-            0 => String::from("no commands"),
-            _ => format!("{commands} command(s) that may have written anywhere"),
-        };
         out.push_str(&format!(
-            "\n{files} file(s) written by name, {commands_said}\n"
+            "\n{files} file(s) touched, {commands} command(s)\n"
         ));
-        out.push_str("the report names the paths the tree actually changed\n");
         Some(out)
     }
 
@@ -379,7 +403,13 @@ impl Ops {
                         }
                     }
                 }
-                Entry::Shell { .. } => {}
+                Entry::Shell { files, .. } => {
+                    for file in files {
+                        if !paths.contains(&&file.path) {
+                            paths.push(&file.path);
+                        }
+                    }
+                }
             }
         }
         if paths.is_empty() {
@@ -439,7 +469,11 @@ impl Ops {
                         left.insert(file.path.clone(), file.after);
                     }
                 }
-                Entry::Shell { .. } => {}
+                Entry::Shell { files, .. } => {
+                    for file in files {
+                        left.insert(file.path.clone(), file.after);
+                    }
+                }
             }
         }
         let attempt = (|| {
@@ -461,11 +495,17 @@ impl Ops {
             let mut commits = None;
             for (_, entry) in &mine {
                 match entry {
-                    Entry::Shell { baseline, .. } => {
-                        paths += baseline.restore()?;
-                        // The oldest baseline is the one the row began in, so
-                        // its `HEAD` is the one the commit count is read from.
-                        commits = commits_since(baseline.root(), baseline.head());
+                    Entry::Shell {
+                        files, root, head, ..
+                    } => {
+                        for file in files {
+                            file.before.restore(&file.path, images.as_deref())?;
+                            paths += 1;
+                        }
+                        // The command's first snapshot names the `HEAD` the
+                        // commit count is read from; the files undo does not
+                        // reach git either way.
+                        commits = commits_since(root, head.as_deref());
                     }
                     Entry::File { path, before, .. } => {
                         before.restore(path, images.as_deref())?;

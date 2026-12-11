@@ -171,7 +171,9 @@ impl Kept {
         }
     }
 
-    /// Put it back, or say why it cannot be.
+    /// Put it back, or say why it cannot be. The directory is made again when
+    /// the op removed it whole; a file's before-image is no good if its parent
+    /// is still missing.
     pub(crate) fn restore(&self, path: &Path, store: Option<&Images>) -> io::Result<()> {
         match self {
             Kept::Nothing => {
@@ -180,13 +182,27 @@ impl Kept {
                 }
                 Ok(())
             }
-            Kept::Held(bytes) => fs::write(path, bytes),
+            Kept::Held(bytes) => {
+                Self::make_parent(path)?;
+                fs::write(path, bytes)
+            }
             Kept::At(image) => match store {
-                Some(store) => fs::write(path, store.get(*image)?),
+                Some(store) => {
+                    let bytes = store.get(*image)?;
+                    Self::make_parent(path)?;
+                    fs::write(path, bytes)
+                }
                 None => Err(io::Error::other(
                     "the before-image for this change is no longer on disk",
                 )),
             },
+        }
+    }
+
+    fn make_parent(path: &Path) -> io::Result<()> {
+        match path.parent() {
+            Some(parent) => fs::create_dir_all(parent),
+            None => Ok(()),
         }
     }
 }
