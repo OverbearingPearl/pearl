@@ -105,7 +105,8 @@ things, and this is stated rather than smoothed over:
   launch with a sentence naming the requirement instead of degrading into a
   command that can reach everything.
 - **Windows**: `Loopback` grants no capability, which is what an AppContainer
-  already does. `Any` adds the `internetClient` capability (`S-1-15-3-1`).
+  already does. `Any` adds the `internetClient` capability (`S-1-15-3-1`),
+  which opens the internet and not this machine.
 
 ## Consequences
 
@@ -126,6 +127,36 @@ Because macOS's default already reaches this machine, the flag's effect there
 is only visible past it: the stories that prove it ask a public address for an
 answer, and a runner with no way out cannot tell the two launches apart. That
 is the price of a profile language that has one token for a host.
+
+What the flag gives is not one promise across the three platforms, and a person
+who reads "the network is open" as one will be surprised once:
+
+- **macOS**: the default already reaches this machine, loopback included, so
+  the flag changes only what is past it. A project's own tests bind a port
+  without it.
+- **Linux**: the default denies every TCP bind and connect, so anything that
+  needs a socket needs the flag -- a local test server as much as the
+  internet.
+- **Windows**: the flag opens the internet and nothing else. An AppContainer
+  cannot reach this machine's own addresses with `internetClient` either: the
+  first CI run of this work had a confined `curl.exe` sit for its whole
+  timeout and exit 28 against a service on this machine's own address. The
+  loopback exemption that would change that takes administrator rights, which
+  this work does not take. A task that needs a dev server on localhost is not
+  served by this flag on Windows.
+
+Three things this record promises or implies have never been watched:
+
+- The refusal on a kernel without Landlock ABI 4. The ruleset is built with
+  `HardRequirement` and the runner this work was proved on is 6.8, so that
+  sentence has never been read by anyone. It also survives only while the
+  failure is in building the ruleset: `restrict_self` still runs in the child
+  before exec, and std sends only the errno back from there, so a failure at
+  that last step arrives as a bare `EINVAL`.
+- Linux and Windows by hand. Both were proved by CI alone.
+- Anything but TCP on Linux. Landlock ABI 4 governs `BindTcp` and `ConnectTcp`
+  and nothing else, so what a shut launch is denied is TCP; whether a datagram
+  leaves is not this record's to say, and nothing here has tested it.
 
 Cost: the flag is a privilege a human has to remember exists, and the three
 platforms no longer mean the same thing by "the default" -- macOS reaches this
