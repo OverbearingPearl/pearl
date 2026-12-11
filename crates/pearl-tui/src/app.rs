@@ -909,7 +909,7 @@ pub struct App {
     key_probe: Option<KeyProbe>,
     suggested: Vec<String>,
     /// The row whose writes the human asked to take back. A row and not an
-    /// op: one row's ops write over each other (ADR 65).
+    /// op: one row's ops write over each other (ADR 66).
     pub undo_requested: Option<NodeId>,
     /// The human asked to keep the knobs. One key saves all of them: a save
     /// per knob is a chore nobody performs, and the defaults then drift from

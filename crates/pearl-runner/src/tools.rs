@@ -450,7 +450,7 @@ impl ToolRegistry {
     }
 
     /// Take this row's writes back, restoring the workspace to how it was
-    /// before the row began. The row is the unit (ADR 65): the ops of one row
+    /// before the row began. The row is the unit (ADR 66): the ops of one row
     /// write over each other, so undoing one at a time leaves the file holding
     /// the write before it.
     pub fn take_back(&mut self) -> std::io::Result<pearl_tools::ops::Undone> {

@@ -275,7 +275,7 @@ fn surface(
     .0;
     let undo_ops = ops.clone();
     // The row is the unit: a surface has a row in hand, not an op id, and the
-    // ops of one row write over each other (ADR 65).
+    // ops of one row write over each other (ADR 66).
     let undo = move |row: pearl_core::NodeId| {
         undo_ops
             .take_back(&row.to_string())

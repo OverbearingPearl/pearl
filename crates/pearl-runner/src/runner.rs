@@ -476,7 +476,7 @@ impl<P: Provider + Sync> Runner<P> {
     }
 
     /// Take a row's writes back, restoring the workspace to how it was before
-    /// the row began. The row is the unit (ADR 65); `None` when this runner
+    /// the row began. The row is the unit (ADR 66); `None` when this runner
     /// works without tools and has nothing to take back.
     pub fn take_back(&mut self, id: NodeId) -> Result<Option<String>, RunnerError> {
         let Some(tools) = &mut self.tools else {
