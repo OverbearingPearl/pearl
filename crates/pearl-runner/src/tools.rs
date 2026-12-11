@@ -7,7 +7,7 @@
 
 use pearl_core::{NodeId, NodeState, Queue};
 use pearl_provider::ToolSpec;
-use pearl_tools::sandbox::{self, ConfinedChild, Policy};
+use pearl_tools::sandbox::{self, ConfinedChild, Network, Policy};
 use pearl_tools::{
     EditTool, Ops, Own, ReadTool, Scope, SearchTool, Tool, ToolOutput, Workspace, WriteTool,
 };
@@ -34,6 +34,9 @@ enum Ending {
 pub struct ToolRegistry {
     workspace: Workspace,
     policy: Policy,
+    /// Where the shell may reach. The human's flag for this launch, never a
+    /// setting and never the model's to ask for.
+    net: Network,
     /// The writes that can be taken back. Shared with the surface, so the
     /// human's undo does not wait on the loop or ask the model.
     ops: Ops,
@@ -66,12 +69,20 @@ impl ToolRegistry {
         Self {
             workspace,
             policy,
+            net: Network::Loopback,
             ops,
             task: String::new(),
             own: Own::new(),
             row: None,
             limit: None,
         }
+    }
+
+    /// Say where this launch's shell may reach. A launch nobody told keeps
+    /// the loopback.
+    pub fn with_net(mut self, net: Network) -> Self {
+        self.net = net;
+        self
     }
 
     /// Share one discovery scope with the surface. Every tool that walks
@@ -209,6 +220,11 @@ impl ToolRegistry {
     /// The sandbox policy its bash calls run under.
     pub fn policy(&self) -> Policy {
         self.policy
+    }
+
+    /// The network its bash calls run under.
+    pub fn net(&self) -> Network {
+        self.net
     }
 
     /// Say which task the next calls belong to, so the ledger can report what
@@ -519,7 +535,7 @@ impl ToolRegistry {
         let (program, argv) = ("cmd", vec!["/C".to_string(), command.to_string()]);
         #[cfg(not(target_os = "windows"))]
         let (program, argv) = ("sh", vec!["-c".to_string(), command.to_string()]);
-        let spawned = sandbox::spawn(program, &argv, self.policy, &root, sink);
+        let spawned = sandbox::spawn(program, &argv, self.policy, self.net, &root, sink);
         let mut child = match spawned {
             Ok(c) => c,
             Err(e) => return ToolOutput::err(format!("could not spawn: {e}")),

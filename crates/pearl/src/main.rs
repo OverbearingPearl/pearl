@@ -16,6 +16,7 @@ use pearl_core::{Position, Queue, Request};
 use pearl_provider::Houses;
 use pearl_runner::{Policy, Runner};
 use pearl_tools::Scope;
+use pearl_tools::sandbox::Network;
 use pearl_tui::App;
 
 #[tokio::main]
@@ -32,13 +33,15 @@ async fn main() -> Result<()> {
             root,
             resumed,
             named,
-        } => run(task, model, log, root, resumed, named).await,
+            network,
+        } => run(task, model, log, root, resumed, named, network).await,
         pearl::Plan::Surface {
             log,
             root,
             resumed,
             named,
-        } => surface(log, root, resumed, named),
+            network,
+        } => surface(log, root, resumed, named, network),
         pearl::Plan::Usage { log } => usage(&log),
     }
 }
@@ -159,7 +162,13 @@ fn usage(path: &std::path::Path) -> Result<()> {
 /// terminal and the same queue. The aside answerer is a second handle on the
 /// log -- a reader, never a writer -- because a side question must not
 /// wait behind the task in flight.
-fn surface(path: PathBuf, root: PathBuf, resumed: bool, named: bool) -> Result<()> {
+fn surface(
+    path: PathBuf,
+    root: PathBuf,
+    resumed: bool,
+    named: bool,
+    network: Network,
+) -> Result<()> {
     let queue = Queue::new();
     // One set of knobs for the surface, the runner and the aside: a change at
     // the keyboard is in force for the next request, not the next process.
@@ -173,7 +182,8 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool, named: bool) -> Result<(
         .with_settings(settings.clone())
         .with_launch(base_url())
         .with_gauge(gauge.clone())
-        .with_place(root.clone(), pearl::RUNNER_POLICY);
+        .with_place(root.clone(), pearl::RUNNER_POLICY)
+        .with_net(network);
     if let Some(c) = &cred {
         app = app.with_provider(c.provider.clone());
     }
@@ -197,13 +207,13 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool, named: bool) -> Result<(
     } else {
         pearl::keep_before_fresh(&path).context("keeping the log before a fresh start")?
     };
-    let (store, resumed) = match pearl::log(&path, resumed) {
+    let (store, resumed) = match pearl::log(&path, resumed, network) {
         Ok(store) => (store, resumed),
         Err(pearl_log::StoreError::Nothing { .. }) if resumed && named => {
             return Err(no_log(&path));
         }
         Err(pearl_log::StoreError::Nothing { .. }) if resumed => (
-            pearl::log(&path, false).context("opening a fresh log")?,
+            pearl::log(&path, false, network).context("opening a fresh log")?,
             false,
         ),
         Err(e) => return Err(e).context("opening the log"),
@@ -211,7 +221,7 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool, named: bool) -> Result<(
     // The ground, said once: what the model may touch is a promise the header
     // prints and the OS enforces, and a model that has to probe for it pays
     // for the answer with rounds.
-    match pearl::ground(&store, &root, pearl::RUNNER_POLICY) {
+    match pearl::ground(&store, &root, pearl::RUNNER_POLICY, network) {
         Ok(_) => {}
         Err(e) => app.notice = Some(format!("the ground could not be written: {e}")),
     }
@@ -260,6 +270,7 @@ fn surface(path: PathBuf, root: PathBuf, resumed: bool, named: bool) -> Result<(
         ops.clone(),
         gauge.clone(),
         scope,
+        network,
     )
     .0;
     let undo_ops = ops.clone();
@@ -391,6 +402,7 @@ fn no_log(path: &std::path::Path) -> anyhow::Error {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run(
     task: String,
     model: String,
@@ -398,6 +410,7 @@ async fn run(
     root: PathBuf,
     resumed: bool,
     named: bool,
+    network: Network,
 ) -> Result<()> {
     let house = pearl_provider::auth::provider_name(&pearl_provider::auth::host_of(&base_url()));
     let settings = pearl::knobs(&model, &house);
@@ -407,17 +420,17 @@ async fn run(
     } else {
         pearl::keep_before_fresh(&log).context("keeping the log before a fresh start")?
     };
-    let store = match pearl::log(&log, resumed) {
+    let store = match pearl::log(&log, resumed, network) {
         Ok(store) => store,
         Err(pearl_log::StoreError::Nothing { .. }) if resumed && named => {
             return Err(no_log(&log));
         }
         Err(pearl_log::StoreError::Nothing { .. }) if resumed => {
-            pearl::log(&log, false).context("opening a fresh log")?
+            pearl::log(&log, false, network).context("opening a fresh log")?
         }
         Err(e) => return Err(e).context("opening the log"),
     };
-    pearl::ground(&store, &root, Policy::WorkspaceWrite).ok();
+    pearl::ground(&store, &root, Policy::WorkspaceWrite, network).ok();
     if let Some(kept) = kept {
         eprintln!(
             "fresh: the run before this mark is kept at {}; `--log` it to go back",
@@ -430,7 +443,8 @@ async fn run(
     let (id, _) = queue.place(Request::task(task), Position::Last)?;
     let mut runner = Runner::new(queue.clone(), provider, store, model)
         .with_settings(settings.clone())
-        .with_tools(root, Policy::WorkspaceWrite);
+        .with_tools(root, Policy::WorkspaceWrite)
+        .with_net(network);
     runner.run().await.context("running the queue")?;
     // The row's words, not the newest entry: a settled row's newest entry is
     // its bill, and a command that prints a price has not answered anything.

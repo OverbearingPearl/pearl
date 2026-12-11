@@ -1798,6 +1798,9 @@ outside the tree until dismissed (ADR 14).
 `Policy` is `ReadOnly`, `WorkspaceWrite`, or `Full`. macOS uses Seatbelt
 (`sandbox-exec`); Linux uses Landlock; Windows uses an AppContainer profile inside
 a Job Object with kill-on-close (ADR 5). The boundary is a copy, not a cage.
+Where a command may connect is a second axis beside the policy, `Network`, and
+the two are not folded together: a policy answers where a command may write,
+and a launch that opens the network still writes only in the tree (ADR 87).
 
 **A child is given no terminal.** The surface owns every cell it draws, and its
 model of the screen is what it last put there, so anything else that writes to
@@ -1819,7 +1822,8 @@ its libraries. So one policy means one thing everywhere (ADR 18) and the price i
 paid per command: what a Windows container cannot read is a file the user can
 read but no program the command named lives beside. Writes outside the root fail
 with a permission error and nothing is created; `rm` outside fails and the file
-survives; outbound network is denied (a `curl` fails to resolve). So the agent can
+survives; outbound network is denied unless the launch was opened (a `curl`
+fails to resolve). So the agent can
 read a file outside the workspace and quote it into the workspace or into the
 model's context -- the boundary stops it changing your machine, not it seeing your
 machine. The workspace's write grant is an ACE on its security descriptor: it
@@ -1827,6 +1831,26 @@ outlives the process and pearl, and a revert does not take it back. A grant is
 priced by the objects a directory already holds, so a tree is never granted as a
 whole: one inheriting descriptor on a program tree cost 59 seconds of a first
 command, and the drive roots are not touched at all.
+
+**The network is a second axis, and the platforms do not agree on the default.**
+`Network` is `Loopback` or `Any`. Only `--allow-network`, typed at the launch,
+chooses `Any`; it is not a setting, nothing remembers it, no row can ask for it,
+and `pearl usage` refuses it because a report opens no process. A launch that
+carries it says so in the three places a person reads: `net:on` in the header
+beside the write boundary, a sentence in the ground the model is born with, and
+the launch mark in the log, so a week later the record still says which run
+could send something. What the default means is stated rather than smoothed
+over: macOS keeps ADR 55's `localhost:*`, which is this machine's own
+addresses -- Seatbelt's network filter takes `*` or `localhost` and nothing
+else, so the loopback alone cannot be named; Linux denies every TCP bind and
+connect, loopback included, because Landlock's network rights are global and
+its port rules name a port rather than an address, and the ruleset that
+confines them is built with `HardRequirement` so a kernel without ABI 4 refuses
+the launch instead of running it with every socket open; Windows grants no
+capability, which is what an AppContainer already did, and the flag adds
+`internetClient`. So a project's own tests need the flag to bind a port on two
+of the three platforms, and the price of the flag is that a launch can send
+what it read (ADR 87).
 
 **Writes are the workspace plus the scratch roots.** `$TMPDIR` and `/tmp`, in both
 spellings where `/var` is a symlink into `/private`. An agent that cannot write a

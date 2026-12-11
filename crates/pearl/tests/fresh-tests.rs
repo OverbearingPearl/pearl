@@ -9,6 +9,7 @@
 use pearl_core::{NodeState, Position, Queue, Request};
 use pearl_gwt::gwt;
 use pearl_log::Store;
+use pearl_tools::sandbox::Network;
 
 gwt! {
     given "a log that holds one row"
@@ -20,7 +21,7 @@ gwt! {
             .place(Request::task("the row before the mark"), Position::Last)
             .unwrap();
         {
-            let mut store = pearl::log(&path, false).unwrap();
+            let mut store = pearl::log(&path, false, Network::Loopback).unwrap();
             store.append_queue(queue.snapshot()).unwrap();
         }
 
@@ -30,7 +31,7 @@ gwt! {
 
         // The fresh mark is where every reader starts: the row is gone from
         // the log it was written to.
-        let fresh = pearl::log(&path, false).unwrap();
+        let fresh = pearl::log(&path, false, Network::Loopback).unwrap();
         let after = Queue::new();
         pearl::restore_queue(&fresh, &after).unwrap();
         assert!(
@@ -64,7 +65,7 @@ gwt! {
             .place(Request::task("the row before the mark"), Position::Last)
             .unwrap();
         {
-            let mut store = pearl::log(&path, false).unwrap();
+            let mut store = pearl::log(&path, false, Network::Loopback).unwrap();
             store.append_queue(queue.snapshot()).unwrap();
         }
 

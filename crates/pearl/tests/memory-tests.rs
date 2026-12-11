@@ -5,6 +5,7 @@
 //! and the oldest op is still revertible to the exact bytes it started from.
 
 use pearl_runner::{Policy, ToolRegistry};
+use pearl_tools::sandbox::Network;
 use rstest::rstest;
 use serde_json::json;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -187,7 +188,7 @@ async fn given_a_night_of_list_snapshots_when_the_next_question_is_asked_then_th
 
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("night.jsonl");
-    let mut store = pearl::log(&path, false).unwrap();
+    let mut store = pearl::log(&path, false, Network::Loopback).unwrap();
 
     // A night of work as an OLDER window wrote it: two dozen tasks, each with
     // an answer worth reading, and every snapshot carrying those answers
@@ -377,7 +378,7 @@ async fn given_a_night_of_tool_results_when_the_window_comes_back_then_the_list_
 
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("night.jsonl");
-    let mut store = pearl::log(&path, false).unwrap();
+    let mut store = pearl::log(&path, false, Network::Loopback).unwrap();
 
     // A night as it is really written: a list that finished nine tasks, each
     // answer in the log where it happened, a bill for each round, and then
@@ -443,7 +444,7 @@ async fn given_a_night_of_tool_results_when_the_window_opens_then_the_ground_is_
 
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("night.jsonl");
-    let mut store = pearl::log(&path, false).unwrap();
+    let mut store = pearl::log(&path, false, Network::Loopback).unwrap();
     let body = "z".repeat(8192);
     for i in 0..3_000 {
         store.append(Role::Tool, format!("{i} {body}")).unwrap();
@@ -455,7 +456,13 @@ async fn given_a_night_of_tool_results_when_the_window_opens_then_the_ground_is_
     );
 
     let before = held();
-    let said = pearl::ground(&store, dir.path(), Policy::WorkspaceWrite).unwrap();
+    let said = pearl::ground(
+        &store,
+        dir.path(),
+        Policy::WorkspaceWrite,
+        Network::Loopback,
+    )
+    .unwrap();
     let after = grew(before);
     assert!(said, "the ground was not said on a log that never said it");
     assert!(

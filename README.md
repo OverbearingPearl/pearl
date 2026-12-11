@@ -153,6 +153,16 @@ and writes the mark that puts the older runs out of the request's view. The file
 before the mark is kept beside it, named after it, and the launch says where, by
 its absolute path: a `--log` on that file is the run the fresh start left behind.
 
+`--allow-network` opens the network for one launch: the shell the agent runs
+may reach past this machine, and nothing else about the boundary moves -- writes
+still land only under the workspace and the scratch roots. It is not a setting,
+nothing remembers it, and no task can ask for it; the flag is forgotten when
+the process ends, and a launch that carries it says so where you read: `net:on`
+in the header beside the write boundary, a sentence in the ground the model is
+born with, and the launch mark in the log. Without it the sandbox keeps what it
+always kept: on macOS the loopback, on Linux and Windows nothing at all, which
+is the price of primitives that cannot name an address (ADR 87).
+
 A task placed on the surface waits for `␠`: composing a list is the one moment
 you are not ready to pay for it, so a row you write stands where you put it,
 wearing `◇`, and starts when you let it go. The process runs one runner over the

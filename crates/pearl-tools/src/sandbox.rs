@@ -12,9 +12,13 @@ use std::path::Path;
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
 mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::net_access;
 #[cfg(target_os = "windows")]
 #[path = "windows.rs"]
 mod windows;
+#[cfg(target_os = "windows")]
+pub use windows::capabilities;
 
 /// What a command is allowed to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +29,23 @@ pub enum Policy {
     WorkspaceWrite,
     /// No confinement; the command runs as the user.
     Full,
+}
+
+/// Where a command may reach on the network.
+///
+/// `Policy` answers where a command may write; this answers where it may
+/// connect. They are two axes on purpose: a launch that opens the network
+/// still writes only inside the tree, and a policy that is about files says
+/// nothing about a socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Network {
+    /// This machine only: what a project's own tests need to bind a port.
+    /// Every launch nobody told otherwise.
+    #[default]
+    Loopback,
+    /// Anywhere this machine can reach. Only a human's `--allow-network`
+    /// chooses it, and only for the launch that carried the flag.
+    Any,
 }
 
 /// Whether this platform confines a command natively.
@@ -149,11 +170,13 @@ pub fn permit_report(root: &str, paths: &[&std::path::Path]) -> io::Result<()> {
 }
 
 /// Spawn `program` under `policy`, confined to writes under `root` where the
-/// policy allows them. Returns the running child the caller can wait on.
+/// policy allows them and to `network` for anything it opens. Returns the
+/// running child the caller can wait on.
 pub fn spawn(
     program: &str,
     args: &[String],
     policy: Policy,
+    network: Network,
     root: &str,
     sink: Sink<'_>,
 ) -> io::Result<ConfinedChild> {
@@ -168,7 +191,7 @@ pub fn spawn(
         // Seatbelt matches resolved paths (/var -> /private/var); the profile
         // must name the canonical root or the subpath will not match.
         let resolved = std::fs::canonicalize(root).unwrap_or_else(|_| root.into());
-        let profile = seatbelt_profile(policy, &resolved);
+        let profile = seatbelt_profile(policy, network, &resolved);
         let mut cmd = std::process::Command::new("sandbox-exec");
         cmd.arg("-p")
             .arg(profile)
@@ -189,11 +212,13 @@ pub fn spawn(
             let _ = std::fs::File::create(path);
             let _ = windows::permit_report(root, &[path]);
         }
-        return windows::spawn_confined(program, args, policy, root, sink).map(ConfinedChild::Win);
+        return windows::spawn_confined(program, args, policy, network, root, sink)
+            .map(ConfinedChild::Win);
     }
     #[cfg(target_os = "linux")]
     {
-        return linux::spawn_confined(program, args, policy, root, sink).map(ConfinedChild::Std);
+        return linux::spawn_confined(program, args, policy, network, root, sink)
+            .map(ConfinedChild::Std);
     }
     #[allow(unreachable_code)]
     {
@@ -498,10 +523,15 @@ fn gitlinks_of(tree: &std::path::Path) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
-/// A Seatbelt profile for the policy. Deny by default; allow reads broadly and
-/// writes only under the root for `WorkspaceWrite`.
+/// A Seatbelt profile for the policy and the network this launch may reach.
+/// Deny by default; allow reads broadly and writes only under the root for
+/// `WorkspaceWrite`.
+///
+/// The profile is public because what a launch may reach is a decision a story
+/// reads: the rules are written before any command runs, so the string is the
+/// whole of what this platform was asked to do.
 #[cfg(target_os = "macos")]
-fn seatbelt_profile(policy: Policy, root: &std::path::Path) -> String {
+pub fn seatbelt_profile(policy: Policy, network: Network, root: &std::path::Path) -> String {
     let mut profile = String::from("(version 1)(deny default)(allow process*)(allow file-read*)");
     if policy == Policy::WorkspaceWrite {
         profile.push_str(&format!(
@@ -538,12 +568,20 @@ fn seatbelt_profile(policy: Policy, root: &std::path::Path) -> String {
     // A run is often asked to make the project's own tests pass, and a test
     // that brings a server up binds a port. The sandbox was never about the
     // network: it bounds what a command writes. Loopback only -- the machine's
-    // own ears, not the world's.
-    profile.push_str(
-        "(allow network-bind (local ip \"localhost:*\"))\
-         (allow network-inbound (local ip \"localhost:*\"))\
-         (allow network-outbound (remote ip \"localhost:*\"))",
-    );
+    // own ears, not the world's -- until a human opens the launch, and then
+    // the same three operations with no address on them. The write rules
+    // above are not touched by either: this flag is the network axis and
+    // nothing else.
+    match network {
+        Network::Loopback => profile.push_str(
+            "(allow network-bind (local ip \"localhost:*\"))\
+             (allow network-inbound (local ip \"localhost:*\"))\
+             (allow network-outbound (remote ip \"localhost:*\"))",
+        ),
+        Network::Any => {
+            profile.push_str("(allow network-bind)(allow network-inbound)(allow network-outbound)")
+        }
+    }
     profile.push_str("(allow sysctl-read)(allow mach-lookup)");
     profile
 }

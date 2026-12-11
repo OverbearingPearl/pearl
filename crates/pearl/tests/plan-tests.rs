@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use pearl::Plan;
+use pearl_tools::sandbox::Network;
 use rstest::rstest;
 
 fn plan(args: &[&str]) -> Result<Plan, clap::Error> {
@@ -20,7 +21,8 @@ fn given_no_subcommand_when_planned_then_the_surface_opens() {
             log: "pearl-log.jsonl".into(),
             root: ".".into(),
             resumed: true,
-            named: false
+            named: false,
+            network: Network::Loopback
         }
     );
 }
@@ -39,7 +41,8 @@ fn given_a_named_log_when_the_surface_is_planned_then_it_is_the_file_it_writes()
             log: "/tmp/other.jsonl".into(),
             root: ".".into(),
             resumed: true,
-            named: true
+            named: true,
+            network: Network::Loopback
         }
     );
 }
@@ -52,7 +55,8 @@ fn given_the_queue_subcommand_when_planned_then_it_opens_the_default_log() {
             log: "pearl-log.jsonl".into(),
             root: ".".into(),
             resumed: true,
-            named: false
+            named: false,
+            network: Network::Loopback
         }
     );
 }
@@ -87,7 +91,8 @@ fn given_the_run_subcommand_with_flags_when_planned_then_the_flags_win() {
             log: "s.jsonl".into(),
             root: ".".into(),
             resumed: true,
-            named: true
+            named: true,
+            network: Network::Loopback
         }
     );
 }
@@ -112,7 +117,8 @@ fn given_the_surface_and_a_named_log_when_planned_then_it_writes_that_file() {
             log: "/tmp/new.jsonl".into(),
             root: ".".into(),
             resumed: true,
-            named: true
+            named: true,
+            network: Network::Loopback
         }
     );
 }
@@ -129,7 +135,8 @@ fn given_a_fresh_flag_when_the_surface_is_planned_then_the_launch_begins_again()
             log: "pearl-log.jsonl".into(),
             root: ".".into(),
             resumed: false,
-            named: false
+            named: false,
+            network: Network::Loopback
         }
     );
 }
@@ -157,7 +164,8 @@ fn given_a_root_when_the_surface_is_planned_then_the_log_lands_in_that_tree() {
             log: PathBuf::from("/work/other/pearl-log.jsonl"),
             root: "/work/other".into(),
             resumed: true,
-            named: false
+            named: false,
+            network: Network::Loopback
         }
     );
 }
@@ -182,7 +190,8 @@ fn given_a_root_and_an_absolute_log_when_a_run_is_planned_then_the_log_is_the_on
             log: "/tmp/x.jsonl".into(),
             root: "/work/other".into(),
             resumed: true,
-            named: true
+            named: true,
+            network: Network::Loopback
         }
     );
 }
@@ -241,7 +250,8 @@ fn given_a_fresh_flag_after_the_queue_subcommand_when_planned_then_the_launch_be
             log: "pearl-log.jsonl".into(),
             root: ".".into(),
             resumed: false,
-            named: false
+            named: false,
+            network: Network::Loopback
         }
     );
 }
@@ -257,4 +267,76 @@ fn given_a_fresh_flag_on_the_report_when_planned_then_it_is_an_error() {
 #[rstest]
 fn given_a_fresh_flag_before_the_report_when_planned_then_it_is_an_error() {
     assert!(plan(&["pearl", "--fresh", "usage"]).is_err());
+}
+
+// The network is a fact about a launch, not about a tree and not about a
+// setting: a shell that can reach the world can send what it read, push a
+// branch and spend money, so the human says so on the command line and the
+// launch forgets it when it ends.
+#[rstest]
+fn given_no_flag_when_a_run_is_planned_then_the_network_stays_on_the_loopback() {
+    let drawn = plan(&["pearl", "run", "fix the tests"]).unwrap();
+    let Plan::Run { network, .. } = drawn else {
+        panic!("a run was not planned");
+    };
+    assert_eq!(
+        network,
+        Network::Loopback,
+        "a launch nobody told otherwise reached the world"
+    );
+}
+
+#[rstest]
+fn given_the_flag_when_a_run_is_planned_then_the_network_is_open() {
+    let drawn = plan(&["pearl", "--allow-network", "run", "fetch the changelog"]).unwrap();
+    let Plan::Run { network, .. } = drawn else {
+        panic!("a run was not planned");
+    };
+    assert_eq!(
+        network,
+        Network::Any,
+        "the flag did not open the network for this launch"
+    );
+}
+
+#[rstest]
+fn given_the_flag_when_the_surface_is_planned_then_the_network_is_open() {
+    let drawn = plan(&["pearl", "--allow-network"]).unwrap();
+    let Plan::Surface { network, .. } = drawn else {
+        panic!("a surface was not planned");
+    };
+    assert_eq!(
+        network,
+        Network::Any,
+        "the flag did not open the network for this launch"
+    );
+}
+
+// A report opens no process, so a flag that opens one is not one of its
+// modifiers: accepting it would be a word that promises a difference the mode
+// cannot make. The flag is global, so it parses on either side of the
+// subcommand, and both spellings are refused here rather than by the parser
+// happening to stop at one of them.
+#[rstest]
+fn given_the_flag_before_the_report_when_planned_then_it_is_refused() {
+    let said = plan(&["pearl", "--allow-network", "usage"])
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    assert!(
+        said.contains("--allow-network"),
+        "the refusal does not name the flag it refused: {said}"
+    );
+}
+
+#[rstest]
+fn given_the_flag_on_the_report_when_planned_then_it_is_refused() {
+    let said = plan(&["pearl", "usage", "--allow-network"])
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    assert!(
+        said.contains("--allow-network"),
+        "the refusal does not name the flag it refused: {said}"
+    );
 }

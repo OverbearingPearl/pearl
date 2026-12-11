@@ -1051,7 +1051,7 @@ fn event_loop(
             // Read only when the answer is kept: the branch is a file read and
             // the dirty count is a subprocess, and a frame that throws both
             // away is ten reads a second nobody asked for.
-            let place = pearl_tools::place::Place::read(&app.workspace, app.policy, true);
+            let place = pearl_tools::place::Place::read(&app.workspace, app.policy, app.net, true);
             app.place = Some(place.describe());
         }
         // A task the runner finished has to hand the cursor on before the

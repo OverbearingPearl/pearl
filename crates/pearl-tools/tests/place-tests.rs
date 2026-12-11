@@ -4,7 +4,7 @@
 //! absence is only noticed after the files have already changed.
 
 use pearl_tools::place::{Place, policy_name};
-use pearl_tools::sandbox::Policy;
+use pearl_tools::sandbox::{Network, Policy};
 use rstest::rstest;
 use std::path::Path;
 use std::process::Command;
@@ -38,7 +38,7 @@ fn repo() -> TempDir {
 #[rstest]
 fn given_a_plain_directory_when_the_place_is_read_then_no_branch_is_claimed() {
     let dir = TempDir::new().unwrap();
-    let place = Place::read(dir.path(), Policy::WorkspaceWrite, true);
+    let place = Place::read(dir.path(), Policy::WorkspaceWrite, Network::Loopback, true);
     assert_eq!(place.branch, None);
     assert!(
         place.describe().starts_with("write:"),
@@ -50,7 +50,7 @@ fn given_a_plain_directory_when_the_place_is_read_then_no_branch_is_claimed() {
 #[rstest]
 fn given_a_repository_when_the_place_is_read_then_the_branch_is_named() {
     let dir = repo();
-    let place = Place::read(dir.path(), Policy::WorkspaceWrite, true);
+    let place = Place::read(dir.path(), Policy::WorkspaceWrite, Network::Loopback, true);
     assert_eq!(place.branch.as_deref(), Some("trunk"));
     assert_eq!(place.dirty, Some(0));
     assert!(
@@ -65,7 +65,7 @@ fn given_a_changed_tree_when_the_place_is_read_then_the_count_is_shown() {
     let dir = repo();
     std::fs::write(dir.path().join("a.txt"), "changed").unwrap();
     std::fs::write(dir.path().join("new.txt"), "new").unwrap();
-    let place = Place::read(dir.path(), Policy::WorkspaceWrite, true);
+    let place = Place::read(dir.path(), Policy::WorkspaceWrite, Network::Loopback, true);
     assert_eq!(place.dirty, Some(2), "an untracked file is a change too");
     assert!(
         place.describe().contains("git:trunk*2"),
@@ -78,7 +78,7 @@ fn given_a_changed_tree_when_the_place_is_read_then_the_count_is_shown() {
 fn given_git_was_not_asked_when_the_place_is_read_then_the_count_is_unknown_not_clean() {
     let dir = repo();
     std::fs::write(dir.path().join("a.txt"), "changed").unwrap();
-    let place = Place::read(dir.path(), Policy::WorkspaceWrite, false);
+    let place = Place::read(dir.path(), Policy::WorkspaceWrite, Network::Loopback, false);
     assert_eq!(place.dirty, None);
     assert!(
         place.describe().contains("*?"),
@@ -96,7 +96,7 @@ fn given_a_worktree_when_the_place_is_read_then_the_branch_is_still_found() {
         format!("gitdir: {}\n", gitdir.display()),
     )
     .unwrap();
-    let place = Place::read(dir.path(), Policy::WorkspaceWrite, false);
+    let place = Place::read(dir.path(), Policy::WorkspaceWrite, Network::Loopback, false);
     assert_eq!(
         place.branch.as_deref(),
         Some("trunk"),
@@ -118,7 +118,7 @@ fn given_a_detached_head_when_the_place_is_read_then_the_commit_is_named() {
     )
     .unwrap();
     std::fs::write(dir.path().join(".git").join("HEAD"), sha.trim()).unwrap();
-    let place = Place::read(dir.path(), Policy::WorkspaceWrite, false);
+    let place = Place::read(dir.path(), Policy::WorkspaceWrite, Network::Loopback, false);
     assert_eq!(place.branch.as_deref(), Some(&sha.trim()[..7]));
 }
 
@@ -132,14 +132,14 @@ fn given_each_policy_when_it_is_named_then_the_promise_is_in_the_word() {
 #[rstest]
 fn given_a_path_under_home_when_it_is_written_then_home_is_a_tilde() {
     let home = std::env::var("HOME").unwrap();
-    let place = Place::read(Path::new(&home), Policy::ReadOnly, false);
+    let place = Place::read(Path::new(&home), Policy::ReadOnly, Network::Loopback, false);
     assert!(place.describe().starts_with('~'), "{}", place.describe());
 }
 
 #[rstest]
 fn given_workspace_write_when_the_boundary_is_named_then_scratch_is_named_too() {
     let dir = TempDir::new().unwrap();
-    let place = Place::read(dir.path(), Policy::WorkspaceWrite, false);
+    let place = Place::read(dir.path(), Policy::WorkspaceWrite, Network::Loopback, false);
     let said = place.describe();
     assert!(
         said.contains("+tmp"),
@@ -163,7 +163,12 @@ fn given_a_root_named_from_above_when_the_place_is_read_then_the_line_names_the_
     // in, with the parent steps still in it.
     let from_above = dir.path().join("rust/pearl/../../elisp");
 
-    let place = Place::read(&from_above, Policy::WorkspaceWrite, false);
+    let place = Place::read(
+        &from_above,
+        Policy::WorkspaceWrite,
+        Network::Loopback,
+        false,
+    );
     let said = place.describe();
     // What the line promises is a place, not a spelling: `~` may stand for
     // home, and Windows may name the same tree with a verbatim prefix or a
@@ -187,5 +192,35 @@ fn given_a_root_named_from_above_when_the_place_is_read_then_the_line_names_the_
     assert!(
         !said.contains(".."),
         "a parent step reached the glass: {said}"
+    );
+}
+
+// A launch that may reach the world is a different promise from one that may
+// not, and the header is where a person reads what this launch was given. The
+// line says nothing when the network is shut: the silence is the default, and
+// a word on every launch would be a word nobody reads.
+#[rstest]
+fn given_a_launch_that_may_reach_the_network_when_the_place_is_read_then_it_says_net_on() {
+    let dir = TempDir::new().unwrap();
+    let place = Place::read(dir.path(), Policy::WorkspaceWrite, Network::Any, false);
+    let said = place.describe();
+    assert!(
+        said.contains("net:on"),
+        "the open network is not named: {said}"
+    );
+    assert!(
+        said.contains("write:"),
+        "the write boundary went missing beside it: {said}"
+    );
+}
+
+#[rstest]
+fn given_a_launch_that_may_not_when_the_place_is_read_then_it_says_nothing_about_the_network() {
+    let dir = TempDir::new().unwrap();
+    let place = Place::read(dir.path(), Policy::WorkspaceWrite, Network::Loopback, false);
+    let said = place.describe();
+    assert!(
+        !said.contains("net:"),
+        "a launch nobody opened says it may reach the network: {said}"
     );
 }

@@ -15,7 +15,7 @@ use pearl_provider::wire::{Width, refusal_width};
 use pearl_provider::{
     ChatMessage, Completion, CompletionRequest, Provider, ProviderError, Role, ToolCall,
 };
-use pearl_tools::sandbox::Policy;
+use pearl_tools::sandbox::{Network, Policy};
 use pearl_tools::{Baseline, Image, Scope};
 use serde_json::Value;
 use std::path::Path;
@@ -353,6 +353,9 @@ pub struct Runner<P: Provider> {
     settings: Settings,
     gauge: Gauge,
     tools: Option<ToolRegistry>,
+    /// Where this launch's shell may reach. Read when the hands are given,
+    /// so a `with_net` after `with_tools` still reaches them.
+    net: Network,
     meter: Meter,
     /// The topic whose conversation is being written: the task in flight
     /// belongs to it, and every round it asks for is stamped with it.
@@ -445,6 +448,7 @@ impl<P: Provider + Sync> Runner<P> {
             settings: Settings::new(model),
             gauge: Gauge::new(),
             tools: None,
+            net: Network::Loopback,
             topic: None,
             task: None,
             request: None,
@@ -499,6 +503,17 @@ impl<P: Provider + Sync> Runner<P> {
         self.meter
     }
 
+    /// Say where this launch's shell may reach. A launch nobody told keeps
+    /// the loopback, and the hands already given are told too, so the order
+    /// the caller says it in does not matter.
+    pub fn with_net(mut self, net: Network) -> Self {
+        self.net = net;
+        if let Some(tools) = self.tools.take() {
+            self.tools = Some(tools.with_net(net));
+        }
+        self
+    }
+
     /// Give the model hands: a workspace and a sandbox policy for its tools.
     pub fn with_tools(self, root: impl AsRef<std::path::Path>, policy: Policy) -> Self {
         let scope = Scope::new(root.as_ref());
@@ -513,6 +528,7 @@ impl<P: Provider + Sync> Runner<P> {
         scope: Scope,
     ) -> Self {
         let tools = ToolRegistry::new(root, policy)
+            .with_net(self.net)
             .with_scope(scope)
             .with_limit(Some(std::time::Duration::from_secs(COMMAND_LIMIT)));
         // The log is a file in the workspace more often than not, and it grows
@@ -2475,7 +2491,7 @@ async fn run_child<P: Provider>(
             store
                 .append(
                     EntryRole::System,
-                    crate::ground::child_words(hands.root(), hands.policy()),
+                    crate::ground::child_words(hands.root(), hands.policy(), hands.net()),
                 )
                 .map_err(|e| e.to_string())?;
         }
@@ -2667,7 +2683,9 @@ fn child_tools(
         return None;
     }
     let policy = parent.map(|t| t.policy()).unwrap_or(Policy::ReadOnly);
+    let net = parent.map(|t| t.net()).unwrap_or_default();
     let mut tools = ToolRegistry::new(workspace, policy)
+        .with_net(net)
         .with_limit(Some(std::time::Duration::from_secs(COMMAND_LIMIT)));
     tools.for_row(queue.clone(), child);
     tools.own().add(log);

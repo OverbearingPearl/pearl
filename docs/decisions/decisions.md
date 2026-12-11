@@ -83,4 +83,5 @@
 | 0084 | [Why a fold is counted on the row](0084-why-a-fold-is-counted-on-the-row.md) | Accepted. |
 | 0085 | [Why a full window folds before it drops a round](0085-why-a-full-window-folds-before-it-drops-a-round.md) | Accepted |
 | 0086 | [Why an unanswered call is dropped from a request](0086-why-an-unanswered-call-is-dropped-from-a-request.md) | Accepted |
+| 0087 | [Why a launch may reach the network](0087-why-a-launch-may-reach-the-network.md) | Accepted |
 

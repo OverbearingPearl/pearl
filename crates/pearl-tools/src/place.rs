@@ -8,13 +8,16 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::sandbox::Policy;
+use crate::sandbox::{Network, Policy};
 
 /// Where the work is, what it is allowed to do, and what it is standing on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
     pub path: PathBuf,
     pub policy: Policy,
+    /// Where a confined command may reach. Only a launch a human opened says
+    /// anything but the default, so the line stays quiet until it matters.
+    pub net: Network,
     pub branch: Option<String>,
     /// Files git reports as changed. `None` when git was not asked or did not
     /// answer -- an unknown count is not a clean tree.
@@ -24,7 +27,7 @@ pub struct Place {
 impl Place {
     /// Read the place. `dirty` asks git, so a caller that refreshes often
     /// should pass `false` and ask for it only now and then.
-    pub fn read(root: &Path, policy: Policy, ask_git: bool) -> Self {
+    pub fn read(root: &Path, policy: Policy, net: Network, ask_git: bool) -> Self {
         // The line names a boundary, and a boundary that moves with the
         // shell's idea of where it stands is not one: `../elisp` says nothing
         // to a person reading the status line two hours later, and it says a
@@ -44,6 +47,7 @@ impl Place {
         Self {
             path: root.to_path_buf(),
             policy,
+            net,
             branch,
             dirty,
         }
@@ -66,6 +70,11 @@ impl Place {
             Policy::ReadOnly => vec![here.clone(), String::from("read-only")],
             Policy::Full => vec![here.clone(), String::from("full-access")],
         };
+        // Beside the write boundary, because the two are read together: what
+        // this launch may change here, and what it may send from here.
+        if self.net == Network::Any {
+            out.push(String::from("net:on"));
+        }
         if let Some(b) = &self.branch {
             let mark = match self.dirty {
                 Some(0) => String::new(),

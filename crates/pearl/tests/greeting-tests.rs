@@ -12,6 +12,7 @@ use pearl_core::{Queue, Settings};
 use pearl_log::Store;
 use pearl_provider::{Completion, CompletionRequest, Provider, ProviderError};
 use pearl_runner::{Policy, Runner};
+use pearl_tools::sandbox::Network;
 use rstest::rstest;
 use tempfile::TempDir;
 
@@ -34,7 +35,13 @@ async fn given_a_greeting_placed_on_the_surface_when_the_model_is_asked_then_the
  {
     let dir = TempDir::new().unwrap();
     let store = Store::open(dir.path().join("log.jsonl")).unwrap();
-    pearl::ground(&store, dir.path(), Policy::WorkspaceWrite).unwrap();
+    pearl::ground(
+        &store,
+        dir.path(),
+        Policy::WorkspaceWrite,
+        Network::Loopback,
+    )
+    .unwrap();
     let mut runner = Runner::new(Queue::new(), Listener::default(), store, "mock")
         .with_settings(Settings::new("mock"))
         .with_tools(dir.path(), Policy::WorkspaceWrite);

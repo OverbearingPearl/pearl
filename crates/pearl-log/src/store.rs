@@ -415,9 +415,13 @@ impl Store {
     /// A launch writes one before its first request, so the view a model is
     /// shown starts at this run and not at the oldest thing the file holds.
     /// `--resume` is the one launch that writes none.
-    pub fn append_launch(&mut self) -> Result<u64> {
+    ///
+    /// `note` is what this launch was given and the log should remember: an
+    /// empty string for a launch with nothing to say, which is what every
+    /// log written before this parameter existed holds.
+    pub fn append_launch(&mut self, note: impl Into<String>) -> Result<u64> {
         let seq = self.take_seq();
-        self.write(Entry::new(seq, crate::entry::Role::Launch, ""))
+        self.write(Entry::new(seq, crate::entry::Role::Launch, note.into()))
     }
 
     /// Write one record and advance the sequence.

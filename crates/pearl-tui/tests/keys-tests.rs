@@ -555,6 +555,55 @@ fn given_a_place_when_the_surface_is_read_then_the_ground_is_named() {
     );
 }
 
+// A launch that may reach the world says so on the header, beside the write
+// boundary: a shell with a network can send what it read, and the one line a
+// person reads before walking away is the one that has to carry the fact.
+#[rstest]
+fn given_a_launch_that_may_reach_the_network_when_the_header_is_read_then_it_says_net_on() {
+    let mut app = app_with(2, Keys::Plain);
+    app.place = Some(
+        pearl_tools::place::Place::read(
+            std::path::Path::new("."),
+            pearl_tools::sandbox::Policy::WorkspaceWrite,
+            pearl_tools::sandbox::Network::Any,
+            false,
+        )
+        .describe(),
+    );
+
+    let screen = screen(&app, 150, 22);
+
+    assert!(
+        screen.contains("net:on"),
+        "the header does not say this launch may reach the network:\n{screen}"
+    );
+    assert!(
+        screen.contains("write:"),
+        "the write boundary left the header with it:\n{screen}"
+    );
+}
+
+#[rstest]
+fn given_a_launch_that_may_not_when_the_header_is_read_then_it_says_nothing_about_the_network() {
+    let mut app = app_with(2, Keys::Plain);
+    app.place = Some(
+        pearl_tools::place::Place::read(
+            std::path::Path::new("."),
+            pearl_tools::sandbox::Policy::WorkspaceWrite,
+            pearl_tools::sandbox::Network::Loopback,
+            false,
+        )
+        .describe(),
+    );
+
+    let screen = screen(&app, 150, 22);
+
+    assert!(
+        !screen.contains("net:"),
+        "a launch nobody opened says it may reach the network:\n{screen}"
+    );
+}
+
 #[rstest]
 fn given_a_place_and_a_bill_when_the_header_is_read_then_both_are_on_the_first_line() {
     let queue = Queue::new();
