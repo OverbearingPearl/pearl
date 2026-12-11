@@ -6,10 +6,12 @@
 
 pub mod facts;
 pub mod ground;
+pub mod lane;
 pub mod runner;
 pub mod spawn;
 pub mod tools;
 
+pub use lane::{LaneWait, WriteGuard, WriteLane};
 pub use pearl_tools::sandbox::{Network, Policy};
 pub use runner::{Runner, RunnerError, replay};
 pub use spawn::{Spawned, SubagentPool};
