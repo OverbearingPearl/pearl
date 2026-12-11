@@ -2628,7 +2628,12 @@ impl App {
             Keys::Plain => None,
         };
         if let Some(query) = query {
-            return Some(format!("{}{}", query.prompt(), query.text()));
+            return Some(match query.replacement() {
+                Some(replacement) => {
+                    format!("{}{}/{}", query.prompt(), query.text(), replacement)
+                }
+                None => format!("{}{}", query.prompt(), query.text()),
+            });
         }
         // A held task is a move half made: the ways to finish or undo it sit
         // on the line, because the row is behind the draft while it is open.
