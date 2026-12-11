@@ -16,6 +16,7 @@ use rstest::rstest;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 use tempfile::TempDir;
 
 /// First round: ask for two children. Later: answer, naming what came back.
@@ -67,6 +68,46 @@ impl Provider for Fan {
             },
             "mock",
         ))
+    }
+}
+
+/// Children whose answer takes long enough to be visible on a bill. Their
+/// waits overlap; the parent's own completion is immediate.
+struct SlowFan {
+    calls: AtomicUsize,
+}
+
+impl Provider for SlowFan {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        let is_child = request
+            .messages
+            .iter()
+            .any(|m| m.role == pearl_provider::Role::User && m.content.starts_with("look at"))
+            && !request
+                .messages
+                .iter()
+                .any(|m| m.role == pearl_provider::Role::Tool);
+        if is_child {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            return Ok(Completion::text("CHILD-DONE", "mock"));
+        }
+        if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(Completion {
+                content: String::new(),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![ToolCall {
+                    id: "f1".into(),
+                    kind: "function".into(),
+                    function: Function {
+                        name: "subagent".into(),
+                        arguments: r#"{"titles":["look at a","look at b"]}"#.into(),
+                    },
+                }],
+                usage: Default::default(),
+            });
+        }
+        Ok(Completion::text("done", "mock"))
     }
 }
 
@@ -164,6 +205,58 @@ async fn given_a_round_that_fans_out_into_two_children_when_it_is_billed_then_th
     assert_eq!(
         node.bills[0].note, "subagent +2",
         "the bill names the tool but not how many tasks it sent out"
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_children_that_take_time_when_the_parent_is_billed_then_the_wait_is_on_its_line() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        SlowFan {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("split the work");
+    a.run().await.unwrap();
+
+    let node = a.queue.get(parent).unwrap();
+    assert!(
+        node.bills[0].cost.ms >= 100,
+        "the fan-out round billed {}ms, less than the children's wait",
+        node.bills[0].cost.ms
+    );
+}
+
+#[rstest]
+#[tokio::test]
+async fn given_children_that_take_time_when_the_parent_is_billed_then_the_wait_is_on_its_line() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
+    let mut a = Runner::new(
+        Queue::new(),
+        SlowFan {
+            calls: AtomicUsize::new(0),
+        },
+        store,
+        "mock",
+    )
+    .with_settings(Settings::new("mock"))
+    .with_tools(dir.path(), Policy::WorkspaceWrite);
+    let (parent, _) = a.queue.append("split the work");
+    a.run().await.unwrap();
+
+    let node = a.queue.get(parent).unwrap();
+    assert!(
+        node.bills[0].cost.ms >= 100,
+        "the fan-out round billed {}ms, less than the children's wait",
+        node.bills[0].cost.ms
     );
 }
 

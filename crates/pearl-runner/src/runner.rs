@@ -1894,8 +1894,14 @@ impl<P: Provider + Sync> Runner<P> {
                     if call.function.name != FANOUT {
                         continue;
                     }
+                    let fanout_began = std::time::Instant::now();
                     let _ = self.queue.note(id, "fanning out");
                     let text = self.fanout(id, &call.function.arguments).await;
+                    // The round is what the human waited for. Children pay
+                    // their own rows, but this row's bill was the one holding
+                    // the conversation while they ran.
+                    self.queue
+                        .add_time(id, fanout_began.elapsed().as_millis() as u64);
                     self.store.append_answered(call.id.clone(), text.clone())?;
                     messages.push(ChatMessage::tool_result(
                         call.id.clone(),
