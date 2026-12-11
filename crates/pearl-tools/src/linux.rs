@@ -1,8 +1,9 @@
 //! linux --- Landlock, the kernel's own unprivileged sandbox.
 //!
 //! Landlock lets a process restrict itself and every child it spawns, without
-//! root. We build a ruleset in the child just before exec: reads are allowed
-//! broadly, writes only under the workspace root. No container, no daemon.
+//! root. We build a ruleset in the parent and apply it in the child just
+//! before exec: reads are allowed broadly, writes only under the workspace
+//! root. No container, no daemon.
 //!
 //! The network is the one thing this platform cannot say the way macOS says
 //! it. Landlock's network rights are global and its port rules name a port
@@ -18,7 +19,7 @@ use std::process::Child;
 
 use landlock::{
     ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, PathBeneath, PathFd,
-    Ruleset, RulesetAttr, RulesetCreatedAttr,
+    Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr,
 };
 
 use super::{Network, Policy};
@@ -44,6 +45,111 @@ pub fn net_access(network: Network) -> BitFlags<AccessNet> {
     }
 }
 
+/// The ruleset a command under `policy` and `network` is confined by.
+///
+/// Everything but the restriction itself is built here, in the parent, and
+/// that is not a style choice: a `pre_exec` closure's error reaches the
+/// parent as a bare `EINVAL`, because std sends the errno and drops the
+/// words. A ruleset built in the child could refuse a launch and never say
+/// what it refused, which is the one thing a refusal has to do.
+fn confined(policy: Policy, network: Network, root: &str) -> io::Result<RulesetCreated> {
+    // The filesystem half asks for what it has always asked for; the network
+    // half asks for ABI 4, which is where Landlock learned about sockets.
+    let abi = match network {
+        Network::Loopback => ABI::V4,
+        Network::Any => ABI::V3,
+    };
+    let ruleset = Ruleset::default();
+    // Hard requirement, and only for a launch that shuts the network: the
+    // ruleset is then either the one this launch promised or an error, never a
+    // quieter one that lets a command reach the world. An open launch asks
+    // for nothing the kernel may lack, so it keeps the best effort it always
+    // had.
+    let ruleset = match network {
+        Network::Loopback => ruleset.set_compatibility(CompatLevel::HardRequirement),
+        Network::Any => ruleset,
+    };
+    let ruleset = ruleset
+        .handle_access(AccessFs::from_all(abi))
+        .map_err(|e| refused(network, e))?;
+    let ruleset = if net_access(network).is_empty() {
+        ruleset
+    } else {
+        ruleset
+            .handle_access(net_access(network))
+            .map_err(|e| refused(network, e))?
+    };
+    let ruleset = ruleset.create().map_err(|e| refused(network, e))?;
+    // Reads everywhere.
+    let ruleset = ruleset
+        .add_rule(PathBeneath::new(
+            PathFd::new("/").map_err(to_io)?,
+            AccessFs::from_read(abi),
+        ))
+        .map_err(|e| refused(network, e))?;
+    // The null device, for every policy: `2>/dev/null` writes nothing, so
+    // refusing it fails a command that could not have changed anything. The
+    // same goes for the descriptors a shell opens for process substitution.
+    let mut ruleset = ruleset;
+    for device in [
+        "/dev/null",
+        "/dev/zero",
+        "/dev/fd",
+        "/dev/stdout",
+        "/dev/stderr",
+    ] {
+        if let Ok(fd) = PathFd::new(device) {
+            ruleset = ruleset
+                .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
+                .map_err(|e| refused(network, e))?;
+        }
+    }
+    // Writes only under the workspace root, when the policy allows.
+    let ruleset = if policy == Policy::WorkspaceWrite {
+        let mut ruleset = ruleset
+            .add_rule(PathBeneath::new(
+                PathFd::new(root).map_err(to_io)?,
+                AccessFs::from_all(abi),
+            ))
+            .map_err(|e| refused(network, e))?;
+        // A repository that lives outside the tree -- a submodule or a linked
+        // worktree -- is where a commit writes.
+        for dir in crate::sandbox::repository_dirs(std::path::Path::new(root)) {
+            if let Ok(fd) = PathFd::new(&dir) {
+                ruleset = ruleset
+                    .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
+                    .map_err(|e| refused(network, e))?;
+            }
+        }
+        // Scratch space: a script, a log, a compiler's intermediate.
+        for dir in crate::sandbox::scratch_dirs() {
+            if let Ok(fd) = PathFd::new(&dir) {
+                ruleset = ruleset
+                    .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
+                    .map_err(|e| refused(network, e))?;
+            }
+        }
+        ruleset
+    } else {
+        ruleset
+    };
+    Ok(ruleset)
+}
+
+/// The ruleset the child restricts itself with, moved into `pre_exec`.
+///
+/// `pre_exec` asks for a closure that is `Send + Sync`, and the builder's
+/// marker types do not say so about themselves. What it holds is a ruleset
+/// descriptor and plain masks: it is moved into the child, used once, and
+/// never shared, so the two markers say what is true of it.
+struct ChildRuleset(Option<RulesetCreated>);
+
+// SAFETY: the value owns a file descriptor and plain data, is moved into the
+// child by `pre_exec`, and is consumed by the one call that uses it.
+unsafe impl Send for ChildRuleset {}
+// SAFETY: as above; nothing behind it is shared between threads.
+unsafe impl Sync for ChildRuleset {}
+
 /// Spawn `program` under a Landlock ruleset applied in the child before exec.
 pub fn spawn_confined(
     program: &str,
@@ -53,94 +159,20 @@ pub fn spawn_confined(
     root: &str,
     sink: super::Sink<'_>,
 ) -> io::Result<Child> {
-    // The filesystem half asks for what it has always asked for; the network
-    // half asks for ABI 4, which is where Landlock learned about sockets.
-    let abi = match network {
-        Network::Loopback => ABI::V4,
-        Network::Any => ABI::V3,
-    };
     let root = root.to_string();
+    // Built here so that a refusal is a sentence: see `confined`.
+    let ruleset = confined(policy, network, &root)?;
     let mut command = std::process::Command::new(program);
     command.args(args).current_dir(&root);
     super::stdio(&mut command, sink)?;
+    let mut ruleset = ChildRuleset(Some(ruleset));
     unsafe {
         command.pre_exec(move || {
-            let ruleset = Ruleset::default();
-            // Hard requirement, and only for a launch that shuts the network:
-            // the ruleset is then either the one this launch promised or an
-            // error, never a quieter one that lets a command reach the world.
-            // An open launch asks for nothing the kernel may lack, so it keeps
-            // the best effort it has always had.
-            let ruleset = match network {
-                Network::Loopback => ruleset.set_compatibility(CompatLevel::HardRequirement),
-                Network::Any => ruleset,
-            };
             let ruleset = ruleset
-                .handle_access(AccessFs::from_all(abi))
-                .map_err(|e| refused(network, e))?;
-            let ruleset = if net_access(network).is_empty() {
-                ruleset
-            } else {
-                ruleset
-                    .handle_access(net_access(network))
-                    .map_err(|e| refused(network, e))?
-            };
-            let ruleset = ruleset.create().map_err(|e| refused(network, e))?;
-            // Reads everywhere.
-            let ruleset = ruleset
-                .add_rule(PathBeneath::new(
-                    PathFd::new("/").map_err(to_io)?,
-                    AccessFs::from_read(abi),
-                ))
-                .map_err(|e| refused(network, e))?;
-            // The null device, for every policy: `2>/dev/null` writes nothing,
-            // so refusing it fails a command that could not have changed
-            // anything. The same goes for the descriptors a shell opens for
-            // process substitution.
-            let mut ruleset = ruleset;
-            for device in [
-                "/dev/null",
-                "/dev/zero",
-                "/dev/fd",
-                "/dev/stdout",
-                "/dev/stderr",
-            ] {
-                if let Ok(fd) = PathFd::new(device) {
-                    ruleset = ruleset
-                        .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
-                        .map_err(|e| refused(network, e))?;
-                }
-            }
-            // Writes only under the workspace root, when the policy allows.
-            let ruleset = if policy == Policy::WorkspaceWrite {
-                let mut r = ruleset
-                    .add_rule(PathBeneath::new(
-                        PathFd::new(&root).map_err(to_io)?,
-                        AccessFs::from_all(abi),
-                    ))
-                    .map_err(|e| refused(network, e))?;
-                // A repository that lives outside the tree -- a submodule or a
-                // linked worktree -- is where a commit writes.
-                for dir in crate::sandbox::repository_dirs(std::path::Path::new(&root)) {
-                    if let Ok(fd) = PathFd::new(&dir) {
-                        r = r
-                            .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
-                            .map_err(|e| refused(network, e))?;
-                    }
-                }
-                // Scratch space: a script, a log, a compiler's intermediate.
-                for dir in crate::sandbox::scratch_dirs() {
-                    if let Ok(fd) = PathFd::new(&dir) {
-                        r = r
-                            .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
-                            .map_err(|e| refused(network, e))?;
-                    }
-                }
-                r
-            } else {
-                ruleset
-            };
-            ruleset.restrict_self().map_err(|e| refused(network, e))?;
+                .0
+                .take()
+                .expect("a ruleset restricts the one process it was made for");
+            ruleset.restrict_self().map_err(to_io)?;
             Ok(())
         });
     }
