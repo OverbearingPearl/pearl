@@ -230,6 +230,20 @@ pub fn page_needed() -> String {
     )
 }
 
+/// The correction a row gets when its first answer did not price the work.
+///
+/// This is not a gate on the estimate: a row that misses its number still
+/// runs. It is a retry on the missing promise, because a price written after
+/// the tools have run is a report, not an estimate.
+pub fn plan_needed() -> String {
+    String::from(
+        "[the row has not priced itself: the first answer had no plan block and no tool has \
+         run because of this correction. Answer once more with one sentence and a plan block \
+         naming rounds, tokens and minutes, then do the work. Tokens are the whole row's bill, \
+         not one request: every round re-sends the conversation]",
+    )
+}
+
 /// The line a request carries when the window refused it and rounds were left
 /// out to make it fit.
 pub fn left_out(rounds: usize) -> String {
@@ -327,6 +341,10 @@ pub struct Row<'a> {
     /// rows that wrote a price; the anchor reads every bill, because a row
     /// that answered in words still cost what it cost.
     pub settled: &'a [(String, Option<&'static str>, Option<Plan>, Cost)],
+    /// Whether this round is the one retry after an unpriced first answer.
+    /// The anchor belongs to the round that writes the price, and a retry is
+    /// still that round even though its counter says two.
+    pub price_owed: bool,
     /// Whether the last page this row wrote was refused, and why it has not
     /// been told yet.
     pub refused: bool,
@@ -412,10 +430,10 @@ pub fn row(row: &Row<'_>) -> String {
     if !row.ledger.is_empty() {
         said.push(ledger(row.ledger));
     }
-    // The anchor is a fact for the first round only: that is the round
-    // that writes the price. It reads every settled bill, not only the rows
-    // that wrote a price, and is never stored in the stream.
-    if row.round == 1 && !row.settled.is_empty() {
+    // The anchor is a fact for the round that writes the price. A retry is
+    // still that round even though the counter moved: the first answer had
+    // no plan, so the second one has to price from the same starting point.
+    if (row.round == 1 || row.price_owed) && !row.settled.is_empty() {
         said.push(price_anchor(row.settled));
     }
     said.join("\n")

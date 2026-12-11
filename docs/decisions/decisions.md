@@ -89,3 +89,4 @@
 | 0090 | [Why a line may write only its own scratch](0090-why-a-line-may-write-only-its-own-scratch.md) | Accepted |
 | 0091 | [Why the next row gets a price anchor](0091-why-the-next-row-gets-a-price-anchor.md) | Accepted |
 
+

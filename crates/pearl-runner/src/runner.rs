@@ -1580,6 +1580,12 @@ impl<P: Provider + Sync> Runner<P> {
         // refusing something else, and looping would spend the human's money
         // finding that out.
         let mut taught = false;
+        // One retry for the missing price. A first answer without a plan has
+        // not promised anything, and tools must not run on that answer. A
+        // second answer without one is a fault to read in the report, not a
+        // loop to pay for.
+        let mut price_retried = false;
+        let mut price_retry_pending = false;
         // The rounds in a row that answered in call markup, this stretch.
         let mut mute = 0usize;
         // One recovery per task. An endpoint that refuses the folded request
@@ -1644,6 +1650,8 @@ impl<P: Provider + Sync> Runner<P> {
             // cannot arrive in a tool result on one branch and not at all on
             // another -- and a fact rebuilt from the row cannot be folded
             // away, because it is never stored in the stream.
+            let price_owed = price_retry_pending;
+            price_retry_pending = false;
             let told = facts::Row {
                 round: rounds,
                 carried: self.read_view,
@@ -1654,6 +1662,7 @@ impl<P: Provider + Sync> Runner<P> {
                 fresh: new_share(&self.queue.bills_since(id, 0)),
                 ledger: &self.queue.priced(5),
                 settled: &self.queue.settled(5),
+                price_owed,
                 refused: self.page_refused,
                 covered_nothing: self.page_nothing,
             };
@@ -1802,7 +1811,6 @@ impl<P: Provider + Sync> Runner<P> {
                 }
             };
             let root = self.tools.as_ref().map(|tools| tools.root().to_path_buf());
-            let mut note = work(&completion, root.as_deref());
             // The row's first answer is its price, and the price is not the
             // answer: a round that said `answer` while doing nothing but
             // counting the work spent the human's money on the one line they
@@ -1810,10 +1818,47 @@ impl<P: Provider + Sync> Runner<P> {
             // round that priced the work and started reading in the same
             // message did the read, so its line says the read and the promise
             // waits for the line above the rounds.
-            let priced = match self.queue.plan(id) {
-                None => pearl_core::Plan::parse(&completion.content),
-                Some(_) => None,
+            let unpriced = self.queue.plan(id).is_none();
+            let written = if unpriced {
+                pearl_core::Plan::parse(&completion.content)
+            } else {
+                None
             };
+            // A price written after the tool ran is a report, not an estimate.
+            // The first answer without a plan is kept in the log and billed,
+            // then the row asks once for the price before anything runs. The
+            // second answer is allowed through even without one: a fault that
+            // survives a correction belongs in the report, not in a loop.
+            if unpriced && written.is_none() && !price_retried {
+                price_retried = true;
+                price_retry_pending = true;
+                if !completion.content.trim().is_empty() {
+                    self.store
+                        .append(EntryRole::Assistant, completion.content.clone())?;
+                }
+                self.learn(
+                    id,
+                    &messages,
+                    completion.usage,
+                    began.elapsed().as_millis() as u64,
+                    String::from("no plan"),
+                    rounds,
+                );
+                let _ = self.queue.note(id, "no plan: asking for the price again");
+                let correction = facts::plan_needed();
+                self.store.append(EntryRole::User, correction.clone())?;
+                // Keep the messages already shaped for this request. Rebuilding
+                // from the log would drop the room line in front of the task
+                // and move the history the cached prompt depends on (ADR 60).
+                messages.push(ChatMessage::new(
+                    Role::Assistant,
+                    completion.content.clone(),
+                ));
+                messages.push(ChatMessage::new(Role::User, correction));
+                continue;
+            }
+            let priced = written;
+            let mut note = work(&completion, root.as_deref());
             if let Some(plan) = priced
                 && note == "answer"
             {
@@ -2678,6 +2723,13 @@ impl<P: Provider + Sync> Runner<P> {
         for (rel, after) in &changed {
             let path = root.join(rel);
             let before = std::fs::read(&path).ok();
+            // Both sides have let this path go. There is no version to choose
+            // between and no write to make: refusing here opened a resolve row
+            // for a path nobody held, which is what Finder metadata did when a
+            // child's copy dropped it and the trunk had none either.
+            if after.is_none() && before.is_none() {
+                continue;
+            }
             let expected: Option<&Image> = spawned
                 .base
                 .iter()
