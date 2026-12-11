@@ -236,32 +236,6 @@ async fn given_children_that_take_time_when_the_parent_is_billed_then_the_wait_i
 
 #[rstest]
 #[tokio::test]
-async fn given_children_that_take_time_when_the_parent_is_billed_then_the_wait_is_on_its_line() {
-    let dir = TempDir::new().unwrap();
-    let store = Store::open(dir.path().join("s.jsonl")).unwrap();
-    let mut a = Runner::new(
-        Queue::new(),
-        SlowFan {
-            calls: AtomicUsize::new(0),
-        },
-        store,
-        "mock",
-    )
-    .with_settings(Settings::new("mock"))
-    .with_tools(dir.path(), Policy::WorkspaceWrite);
-    let (parent, _) = a.queue.append("split the work");
-    a.run().await.unwrap();
-
-    let node = a.queue.get(parent).unwrap();
-    assert!(
-        node.bills[0].cost.ms >= 100,
-        "the fan-out round billed {}ms, less than the children's wait",
-        node.bills[0].cost.ms
-    );
-}
-
-#[rstest]
-#[tokio::test]
 async fn given_children_that_answered_when_the_parent_continues_then_it_sees_their_answers() {
     let dir = TempDir::new().unwrap();
     let store = Store::open(dir.path().join("s.jsonl")).unwrap();
