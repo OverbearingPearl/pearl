@@ -69,24 +69,28 @@ fn confined(policy: Policy, network: Network, root: &str) -> io::Result<RulesetC
         Network::Loopback => ruleset.set_compatibility(CompatLevel::HardRequirement),
         Network::Any => ruleset,
     };
-    let ruleset = ruleset
-        .handle_access(AccessFs::from_all(abi))
-        .map_err(|e| refused(network, e))?;
+    // The network half first: on a kernel that has never heard of sockets it
+    // is the half that cannot be kept, and the launch should say so rather
+    // than whichever of the two halves the builder happened to reach first.
     let ruleset = if net_access(network).is_empty() {
         ruleset
     } else {
         ruleset
             .handle_access(net_access(network))
-            .map_err(|e| refused(network, e))?
+            .map_err(network_refused)?
     };
-    let ruleset = ruleset.create().map_err(|e| refused(network, e))?;
+    // The filesystem half asks for what it has always asked for.
+    let ruleset = ruleset
+        .handle_access(AccessFs::from_all(abi))
+        .map_err(to_io)?;
+    let ruleset = ruleset.create().map_err(to_io)?;
     // Reads everywhere.
     let ruleset = ruleset
         .add_rule(PathBeneath::new(
             PathFd::new("/").map_err(to_io)?,
             AccessFs::from_read(abi),
         ))
-        .map_err(|e| refused(network, e))?;
+        .map_err(to_io)?;
     // The null device, for every policy: `2>/dev/null` writes nothing, so
     // refusing it fails a command that could not have changed anything. The
     // same goes for the descriptors a shell opens for process substitution.
@@ -100,8 +104,8 @@ fn confined(policy: Policy, network: Network, root: &str) -> io::Result<RulesetC
     ] {
         if let Ok(fd) = PathFd::new(device) {
             ruleset = ruleset
-                .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
-                .map_err(|e| refused(network, e))?;
+                .add_rule(PathBeneath::new(fd, rights_for(device, abi)))
+                .map_err(to_io)?;
         }
     }
     // Writes only under the workspace root, when the policy allows.
@@ -109,24 +113,24 @@ fn confined(policy: Policy, network: Network, root: &str) -> io::Result<RulesetC
         let mut ruleset = ruleset
             .add_rule(PathBeneath::new(
                 PathFd::new(root).map_err(to_io)?,
-                AccessFs::from_all(abi),
+                rights_for(root, abi),
             ))
-            .map_err(|e| refused(network, e))?;
+            .map_err(to_io)?;
         // A repository that lives outside the tree -- a submodule or a linked
         // worktree -- is where a commit writes.
         for dir in crate::sandbox::repository_dirs(std::path::Path::new(root)) {
             if let Ok(fd) = PathFd::new(&dir) {
                 ruleset = ruleset
-                    .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
-                    .map_err(|e| refused(network, e))?;
+                    .add_rule(PathBeneath::new(fd, rights_for(&dir, abi)))
+                    .map_err(to_io)?;
             }
         }
         // Scratch space: a script, a log, a compiler's intermediate.
         for dir in crate::sandbox::scratch_dirs() {
             if let Ok(fd) = PathFd::new(&dir) {
                 ruleset = ruleset
-                    .add_rule(PathBeneath::new(fd, AccessFs::from_all(abi)))
-                    .map_err(|e| refused(network, e))?;
+                    .add_rule(PathBeneath::new(fd, rights_for(&dir, abi)))
+                    .map_err(to_io)?;
             }
         }
         ruleset
@@ -179,16 +183,35 @@ pub fn spawn_confined(
     command.spawn()
 }
 
-/// The error a launch ends with when its ruleset could not be built.
+/// The rights a path may be granted.
 ///
-/// Under a shut network every failure here is the same failure -- the kernel
-/// cannot keep the promise -- so the words name the requirement instead of
-/// the syscall that refused it.
-fn refused(network: Network, e: impl std::fmt::Display) -> io::Error {
-    match network {
-        Network::Loopback => io::Error::other(format!("{NO_NETWORK_CONFINEMENT}: {e}")),
-        Network::Any => io::Error::other(e.to_string()),
+/// A directory takes all of them; anything else takes the ones that mean
+/// something for a file. Landlock refuses directory-only rights on a path
+/// that is not a directory, and under a hard requirement that refusal is an
+/// error rather than a quiet narrowing: `/dev/null` is a character device, and
+/// asking it for `MakeReg` is asking for something that cannot be. The
+/// best-effort half of this ruleset used to drop those rights without a word,
+/// which is how the mistake survived until a launch that shuts the network
+/// made the whole ruleset strict.
+fn rights_for(path: impl AsRef<std::path::Path>, abi: ABI) -> BitFlags<AccessFs> {
+    if path.as_ref().is_dir() {
+        AccessFs::from_all(abi)
+    } else {
+        AccessFs::from_file(abi)
     }
+}
+
+/// The error a launch ends with when this kernel cannot shut the network.
+///
+/// A ruleset that cannot handle the network rights is a promise that cannot
+/// be kept, and the one promise that must not degrade is the one that says
+/// the world is out: a command that quietly runs with every socket open is
+/// worse than a command that never starts. Only the network's own refusal
+/// gets these words; a rule that could not be added says what it could not
+/// add, because calling that a kernel problem would send the reader after the
+/// wrong thing.
+fn network_refused(e: impl std::fmt::Display) -> io::Error {
+    io::Error::other(format!("{NO_NETWORK_CONFINEMENT}: {e}"))
 }
 
 fn to_io(e: impl std::fmt::Display) -> io::Error {
