@@ -1,10 +1,12 @@
 //! runner --- the loop that drains the queue through a provider and tools.
 //!
-//! One runner, not many. The loop dispatches the next queued node, asks the
-//! model, and either finishes the node or executes the tool calls the model
-//! requests and asks again. Tool calls run under the node; the log records
-//! every result, so a file edit is revertible from the log. The model is
-//! chosen per request; the queue is the subject the loop serves.
+//! The loop dispatches the next queued node on its line, asks the model, and
+//! either finishes the node or executes the tool calls the model requests and
+//! asks again. A launch may fork one runner per work line; each keeps its own
+//! conversation state while sharing the queue, log, ledger and write lane.
+//! Tool calls run under the node; the log records every result, so a file edit
+//! is revertible from the log. The model is chosen per request; the queue is
+//! the subject the loop serves.
 
 use crate::facts;
 use crate::lane::{LineClaims, WriteLane};

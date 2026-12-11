@@ -1,9 +1,10 @@
 //! tools --- the agent's hands: read, edit, write, bash, under one policy.
 //!
-//! M7 is one runner calling tools, not many. The registry binds a
-//! workspace (so file edits are revertible from the log) and a sandbox
-//! policy (so bash is confined). The loop calls `call` with a tool name
-//! and JSON arguments; the result is text the model reads on the next round.
+//! A registry binds a workspace (so file edits are revertible from the log),
+//! a sandbox policy (so bash is confined), and possibly the launch's write
+//! lane (so a line that is not writing the trunk works in its own scratch).
+//! The loop calls `call` with a tool name and JSON arguments; the result is
+//! text the model reads on the next round.
 
 use crate::lane::{LaneWait, WriteGuard, WriteLane};
 use pearl_core::{NodeId, NodeState, Queue};
@@ -433,11 +434,11 @@ impl ToolRegistry {
         };
         let op = self.ops.next_op();
 
-        // Redirect the command's output to a per-op file inside the root, so
-        // the capture works under every sandbox and on every OS. The file is
-        // named relative to the root, which is the sandbox's working
-        // directory: a relative name needs no quoting on either shell. It is
-        // read and removed here; it never reaches the baseline or the model.
+        // Redirect the command's output to a per-op file the sandbox can
+        // write: the workspace root while holding the lane, this line's
+        // scratch otherwise. Both are named relative to the sandbox's working
+        // directory, so a relative name needs no quoting on either shell. It
+        // is read and removed here; it never reaches the baseline or the model.
         let capture_name = format!(".pearl-out-{op}");
         let capture_root = if policy == Policy::WorkspaceWrite {
             self.workspace.root()
