@@ -1,10 +1,10 @@
 //! images --- before-image bytes on disk, so the ledger holds ids, not files.
 //!
-//! A shell op keeps a before-image of every work file, and a run performs
-//! hundreds of them. Held in memory that is the workspace multiplied by the
-//! number of commands: one 142 MB workspace and 761 ops measured 23.68 GB. The
-//! bytes are almost all identical from one op to the next, so they are written
-//! once, by content, and every op keeps only the ids of the files it saw.
+//! A command's two captures walk every work file, and a run performs hundreds
+//! of them. Held in memory that is the workspace multiplied by the number of
+//! commands: one 142 MB workspace and 761 ops measured 23.68 GB. The bytes are
+//! almost all identical from one op to the next, so they are written once, by
+//! content, and every op keeps only the ids of the paths it changed.
 //!
 //! Nothing about the promise changes: every op is still revertible, each op is
 //! still independent, and the bytes that come back are the bytes that were

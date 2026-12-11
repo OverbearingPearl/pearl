@@ -424,7 +424,7 @@ impl Ops {
 
     /// Take every write this row made back, in the order they landed.
     ///
-    /// A row is the unit of undo (ADR 65): one op at a time was a promise no
+    /// A row is the unit of undo (ADR 66): one op at a time was a promise no
     /// human could keep, because the row's own later ops overwrite what the
     /// earlier ones would restore -- undoing the third of four writes leaves
     /// the file holding the second, and the surface has no way to say so. What

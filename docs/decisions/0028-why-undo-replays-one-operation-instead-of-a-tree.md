@@ -4,7 +4,9 @@ Date: 2026-11-25
 
 ## Status
 
-Accepted
+Accepted. Amended by [66](0066-why-the-row-is-the-unit-of-undo.md) on the unit
+of undo and by [88](0088-why-a-shell-undo-restores-only-the-paths-the-command-changed.md)
+on the shape of a shell write.
 
 ## Context
 
@@ -41,11 +43,12 @@ work would be at the mercy of a stash.
 
 ## Decision
 
-An op records what it touched: a shell op records its whole-tree before-image
-(`Entry::Shell`), and `edit`/`write` record the one file as a
-`(before, after)` pair (`Entry::File`). `Ops` owns the id counter, so two
-registries over one ledger never share an id, and `z` takes back the newest op
-by id rather than by whatever the map happens to hold.
+An op records the paths it touched with their two sides: a shell op records
+the paths its command changed (`Entry::Shell`, ADR 88), and `edit`/`write`
+record the one file as a `(before, after)` pair (`Entry::File`). `Ops` owns the
+id counter, so two registries over one ledger never share an id, and `z` takes
+back the focused row's writes (ADR 66) rather than whichever entry the map
+happens to hold.
 
 A file op is undone only when the file still holds exactly the bytes the op
 wrote. When it does not, `z` says so -- "{path} changed after that write, so it
@@ -56,14 +59,12 @@ undoes a newer one, by the human or by the model.
 
 `z` now reaches edits and writes, which is what the help sentence and the README
 already claimed. The tool that failed records nothing, so no key leads to an
-undo that does nothing. A shell op is still a tree restore and can still take
-later work with it; that is the remaining lie, and the fix is the same shape --
-per-op footprints for commands too, which needs the sandbox to name what it
-wrote.
+undo that does nothing. [88](0088-why-a-shell-undo-restores-only-the-paths-the-command-changed.md)
+later gave a command a footprint by diffing the tree on both sides, so the same
+path rule covers a shell write and an undo no longer takes later work with it.
 
-Undo is per operation, not per task: `z` steps back one op at a time, and the
-order is the ledger's id order, so a task's own work and another task's
-interleave the way they happened.
+The row, not the op, is the unit of undo (ADR 66): `z` takes back every write a
+row made, newest first, so the tree is how the row found it.
 
 Cost: two shapes in the ledger instead of one, a conflict rule the human can
 meet (`z` refusing with a sentence), and a shell op that can still outrun the

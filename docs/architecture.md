@@ -876,12 +876,13 @@ window's edge and which the terminal still does better.
 The ledger of takeable writes (`pearl_tools::Ops`) is a handle like the queue
 and the settings: the runner records which row each op served, and `z` at the
 keyboard takes the focused row's writes back without waiting for the loop or
-asking the model. A shell op records its whole-tree before-image, whose bytes
-wait on disk under content-derived names; `edit` and `write` record
-the one file as before and after bytes, so taking a row back writes each of its
-paths as it stood when the row began; a child's landing records every path it
-left in the trunk as one op, so one undo takes them all back. `Ops` owns the id
-counter, so two tasks on one ledger never share an op id.
+asking the model. Every kind of op records paths and their two sides: `edit`
+and `write` the one file, a shell op the difference between two captures of the
+tree taken around the command, a child's landing every path it left in the
+trunk as one op. The bytes wait on disk under content-derived names, so taking
+a row back writes each of its paths as it stood when the row began, and one
+undo takes a landing's paths all back. `Ops` owns the id counter, so two tasks
+on one ledger never share an op id.
 
 A row is the unit of undo, not an op: `z` takes back every write the row made,
 in reverse order, so the earliest before-image lands last and the tree is how
@@ -896,10 +897,11 @@ says how many paths came back and how many commits landed since, so the human
 can tell a file undo from the commit it does not touch (ADR 13).
 
 Each op records the task it served, so `f` answers "what did this row touch?"
-from the same ledger: the writes it is on the hook for, oldest first, then the
-count of commands it ran -- a command may have written anywhere, and says so
-rather than pretending the list is complete. A row that touched nothing says
-that, which is also an answer.
+from the same ledger the undo reads: the paths it is on the hook for, oldest
+first, and the count of commands that ran among them. A command's paths come
+from its own before-and-after capture, so the list does not hide a write behind
+a whole-tree image. A row that touched nothing says that, which is also an
+answer.
 
 ### A question stops the task and shows on its row
 
@@ -1056,8 +1058,9 @@ the paths that differ. The count is how many there were; the report draws both
 above the answer -- `nothing in the tree changed`, `one path changed: made.txt`,
 `3 paths changed: a.rs, b.rs, c.rs` -- because `Done` is a state and a person
 needs to read what the answer changed, not take its word for it. The names come
-from the tree, so a shell's writes are named too, even though the undo ledger
-only knows the command that made them. A row restored from an older log keeps
+from the tree, and the undo ledger keeps those same paths from its own
+before-and-after capture, so a shell's writes are named by both. A row restored
+from an older log keeps
 its count and has no names; the count still reads true. A row that promised
 more rounds than it spent adds its two numbers to that line -- `nothing in the
 tree changed; promised ~3 rounds, spent 1` -- because a row that announced work

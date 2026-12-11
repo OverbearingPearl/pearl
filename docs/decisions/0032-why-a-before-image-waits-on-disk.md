@@ -9,10 +9,10 @@ one image per path per row, so the row can be taken back as one act.
 
 ## Context
 
-ADR 13 keeps a whole-tree before-image per `bash` op, and ADR 28 keeps every op
-until it is taken back. Both are the promise: any op in this run can be undone,
-on its own, byte for byte. Where the bytes wait was left unstated, and they
-waited in RAM.
+ADR 13 gave each `bash` op a whole-tree before-image — ADR 88 now keeps only
+the paths the command changed — and ADR 28 keeps every op until it is taken
+back. Both are the promise: any op in this run can be undone, on its own, byte
+for byte. Where the bytes wait was left unstated, and they waited in RAM.
 
 That multiplies the workspace by the number of commands. Twelve ops over an
 8 MiB file grew the process by 88 MiB. A real run's 761 ops over a 144 MB

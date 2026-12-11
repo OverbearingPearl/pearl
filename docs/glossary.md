@@ -348,12 +348,13 @@ The macOS sandbox, driven by `sandbox-exec` with a profile. The macOS sandbox.
 
 ### Baseline
 
-A before-image of every work file in the workspace, captured before a shell
-op. Restoring it undoes the op: changed files go back, created files are
+A snapshot of every work file in the workspace, taken on each side of a shell
+command. The two are diffed to name the paths the command changed; taking the
+op back puts those paths as they were: changed files go back, created files are
 removed, deleted files return. Pearl's own state is not work and is left out
 (ADR 31); the bytes wait on disk under content-derived names, so a run keeps
 one copy of each unchanged file rather than one per command (ADR 32). The
-shell's revert (ADR 13).
+shell's revert (ADR 13, ADR 88).
 
 ### Window of lines
 
@@ -395,8 +396,10 @@ other gives a child a tree of its own.
 
 ### Op id
 
-The number a shell op reports, naming its baseline. `revert_bash(op)` restores
-that op's before-image; each op's baseline is independent of every other's.
+The number an op reports, naming its entry in the ledger. Nothing on the
+surface takes an op: `z` takes back the focused row, and the model's `revert`
+does the same (ADR 66). Each op keeps its own paths, independent of every
+other's.
 
 ### Lane
 

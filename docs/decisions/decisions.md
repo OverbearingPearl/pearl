@@ -27,7 +27,7 @@
 | 0024 | [Why the surface owns weight, not colours](0024-why-the-surface-owns-weight-not-colours.md) | Amended by [ADR 44](0044-why-an-example-underlines-the-part-the-human-types.md) |
 | 0026 | [Why the draft is a buffer and not a line](0026-why-the-draft-is-a-buffer-and-not-a-line.md) | Accepted |
 | 0027 | [Why the editors are crates of their own](0027-why-the-editors-are-crates-of-their-own.md) | Accepted |
-| 0028 | [Why undo replays one operation instead of a tree](0028-why-undo-replays-one-operation-instead-of-a-tree.md) | Accepted |
+| 0028 | [Why undo replays one operation instead of a tree](0028-why-undo-replays-one-operation-instead-of-a-tree.md) | Accepted. Amended by [66](0066-why-the-row-is-the-unit-of-undo.md) on the unit |
 | 0029 | [Why the queue is a projection of the log](0029-why-the-queue-is-a-projection-of-the-log.md) | Accepted. Amended by [33](0033-why-a-snapshot-carries-the-list-and-not-the-work.md): |
 | 0030 | [Why a topic scopes the conversation and not the files](0030-why-a-topic-scopes-the-conversation-and-not-the-files.md) | Accepted |
 | 0031 | [Why pearl's own state is not part of a baseline](0031-why-pearl-s-own-state-is-not-part-of-a-baseline.md) | Amended by ADR 46 |
@@ -52,7 +52,7 @@
 | 0052 | [Why the usage report asks the terminal nothing](0052-why-the-usage-report-asks-the-terminal-nothing.md) | Accepted |
 | 0053 | [Why a story is written with a macro](0053-why-a-story-is-written-with-a-macro.md) | Accepted. Supersedes [6](superseded/0006-why-tests-are-rstest-stories.md). |
 | 0054 | [Why the family's crates live in repositories of their own](0054-why-the-family-s-crates-live-in-repositories-of-their-own.md) | Accepted |
-| 0055 | [Why a run may bind a loopback port](0055-why-a-run-may-bind-a-loopback-port.md) | Accepted |
+| 0055 | [Why a run may bind a loopback port](0055-why-a-run-may-bind-a-loopback-port.md) | Accepted. Amended by [87](0087-why-a-launch-may-reach-the-network.md). |
 | 0056 | [Why a settled row leaves a line, not its rounds](0056-why-a-settled-row-leaves-a-line.md) | Accepted |
 | 0057 | [Why a refusal moves the fold point](0057-why-a-refusal-moves-the-fold-point.md) | Accepted |
 | 0058 | [Why the loop may add a round mark to a tool answer](0058-why-the-loop-may-add-a-round-mark-to-a-tool-answer.md) | Accepted |
@@ -83,5 +83,6 @@
 | 0084 | [Why a fold is counted on the row](0084-why-a-fold-is-counted-on-the-row.md) | Accepted. |
 | 0085 | [Why a full window folds before it drops a round](0085-why-a-full-window-folds-before-it-drops-a-round.md) | Accepted |
 | 0086 | [Why an unanswered call is dropped from a request](0086-why-an-unanswered-call-is-dropped-from-a-request.md) | Accepted |
-| 0087 | [Why a launch may reach the network](0087-why-a-launch-may-reach-the-network.md) | Accepted |
+| 0087 | [Why a launch may reach the network](0087-why-a-launch-may-reach-the-network.md) | Accepted. Amends [55](0055-why-a-run-may-bind-a-loopback-port.md). |
+| 0088 | [Why a shell undo restores only the paths the command changed](0088-why-a-shell-undo-restores-only-the-paths-the-command-changed.md) | Accepted. Amends [13](0013-why-shell-revert-is-a-workspace-baseline.md), |
 

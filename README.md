@@ -42,13 +42,13 @@ systems, with nothing for you to install:
   Linux, an AppContainer inside a kill-on-close Job Object on Windows. No VM,
   no FUSE, no kernel extension.
 - **Revert** is a before-image: edits keep a per-file snapshot; every shell op
-  captures a baseline of the workspace; a child's files land as one op. `z`
-  takes the focused row's writes back together, newest first — changed files go
-  back, created files are removed, deleted files return. A path changed since
-  the row wrote it refuses the whole undo and names the path. The bytes wait on
-  disk under content-derived names, so a long run keeps one copy of each
-  unchanged file instead of one per command, and pearl's own log is never part
-  of an undo.
+  captures the tree on both sides and keeps the paths it changed; a child's
+  files land as one op. `z` takes the focused row's writes back together,
+  newest first — changed files go back, created files are removed, deleted files
+  return. A path changed since the row wrote it refuses the whole undo and names
+  the path, whether a write or a command made it. The bytes wait on disk under
+  content-derived names, so a long run keeps one copy of each unchanged file
+  instead of one per command, and pearl's own log is never part of an undo.
 - **Fan-out**: the model splits a task with `subagent`; the children run at the
   same time in their own copies and their answers come back in the same round.
 - **Visibility**: the status row shows the window's fill and its fold count
@@ -67,10 +67,10 @@ attention at the moment it is cheapest to give and least useful; a revert asks
 for it only when something went wrong. The automatic check is the tests, what
 the human reads is the report, and the gate is the undo (ADR 48).
 
-The price is stated, not hidden: a shell op's before-image is the whole tree,
-a row's writes come back newest-first, and a path changed after the row wrote it
-refuses the undo. Effects outside the workspace — a network call, a system
-setting — are confined, not rewound.
+The price is stated, not hidden: a command pays for a second tree walk to learn
+which paths it touched, a row's writes come back newest-first, and a path
+changed after the row wrote it refuses the undo. Effects outside the workspace
+— a network call, a system setting — are confined, not rewound.
 
 ## The story
 

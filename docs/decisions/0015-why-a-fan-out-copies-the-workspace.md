@@ -15,10 +15,11 @@ was a sequential one.
 
 Two children editing the same file collide silently: the second write wins and
 the first child's reasoning now describes a file that says something else. Worse,
-the shell baseline (ADR 13) is captured per workspace, so reverting one child's
-op restores the whole tree to that child's before-image and throws away every
-write its siblings made. A revert that destroys other agents' work is not a
-revert.
+the shell baseline (ADR 13) was captured per workspace, so an undo restored the
+whole tree to that child's before-image and threw away every write its siblings
+made. A revert that destroys other agents' work is not a revert. ADR 88 later
+made a shell undo per-path, but two children still need separate workspaces to
+keep their writes from colliding in the first place.
 
 The conflict has to be resolved before the child runs, because what a child will
 touch is not knowable until it has touched it.

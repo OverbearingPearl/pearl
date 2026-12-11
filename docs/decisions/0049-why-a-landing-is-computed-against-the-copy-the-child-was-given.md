@@ -23,8 +23,9 @@ cannot make.
 
 ## Options considered
 
-A whole-tree baseline taken at spawn and restored on undo is the shape ADR 13
-already uses for shell. It is also the shape that erases the parent's later
+A whole-tree baseline taken at spawn and restored on undo was the shape ADR 13
+once used for shell; ADR 88 later made a shell undo per-path. It is also the
+shape that erases the parent's later
 writes when the sync point is acceptance rather than execution, which is exactly
 why a shared tree cannot be reverted.
 
