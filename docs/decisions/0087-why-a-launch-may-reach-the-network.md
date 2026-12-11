@@ -55,6 +55,15 @@ a decision rather than a parameter:
 - **Leave Landlock's network unhandled on Linux, so nothing changes there.**
   Rejected: the flag would be a no-op on one platform, and the default would be
   "the world is reachable" -- a promise no screen makes.
+- **Upgrade landlock until its network rules can approximate the loopback.**
+  Landlock's port rules arrive with ABI 5 (Linux 6.10), and a port is still not
+  an address: a rule naming a port lets a command reach whatever answers on it,
+  here or anywhere. Upgrading a dependency is a decision of its own, and it
+  would buy a boundary that still cannot say "this machine only".
+- **Give the model a `fetch` tool that performs one GET.** Rejected as a
+  separate decision: that is a question about what a model may ask for, while
+  this record is about the shell the human already runs. It is not mixed in
+  here, and it can be argued on its own once this flag exists.
 
 ## Decision
 
@@ -68,7 +77,8 @@ surface header carries `net:on` beside the write boundary, the ground the model
 is born with says `This launch may reach the network.`, and the launch mark in
 the log carries `net:on`, so a week later the record still says which run could
 send something. Silence is the default: a launch nobody opened says nothing
-about the network.
+about the network. The mark is a note on a launch entry and the readers of that
+entry filter by role alone, so a log written before this record still reads.
 
 The three platforms keep different defaults because they can express different
 things, and this is stated rather than smoothed over:
