@@ -88,5 +88,6 @@
 | 0089 | [Why a topic is a work line](0089-why-a-topic-is-a-work-line.md) | Accepted |
 | 0090 | [Why a line may write only its own scratch](0090-why-a-line-may-write-only-its-own-scratch.md) | Accepted |
 | 0091 | [Why the next row gets a price anchor](0091-why-the-next-row-gets-a-price-anchor.md) | Accepted |
+| 0092 | [Why an unpriced answer is asked again](0092-why-an-unpriced-answer-is-asked-again.md) | Accepted |
 
 
