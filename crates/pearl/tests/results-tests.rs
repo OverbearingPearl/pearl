@@ -7,8 +7,10 @@
 //! each round re-reads the whole conversation -- and the fortieth reading of
 //! the first `grep` is worth nothing that the first reading was not.
 
+use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use pearl_core::{NodeState, Queue, Settings};
 use pearl_gwt::gwt;
@@ -138,6 +140,72 @@ impl Provider for Printer {
             cached_tokens: 0,
         };
         Ok(done)
+    }
+}
+
+/// An answer that keeps the row at work long enough for the report to be
+/// read while it waits. The flag says the request is in flight, so the story
+/// does not guess at the provider's timing.
+struct Waiting {
+    entered: Arc<AtomicBool>,
+}
+
+impl Provider for Waiting {
+    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        self.entered.store(true, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        Ok(Completion {
+            content: String::from(
+                "the work is done.\n\n```plan\nrounds: 1\ntokens: 1k\nminutes: 1\n```",
+            ),
+            reasoning: None,
+            model: "mock".into(),
+            tool_calls: Vec::new(),
+            usage: Usage::default(),
+        })
+    }
+}
+
+gwt! {
+    #[tokio::test]
+    async
+    given "a row whose first round is still waiting for the model"
+    when "the report is read"
+    then "it says how long this round has been at work" {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+        let queue = Queue::new();
+        let entered = Arc::new(AtomicBool::new(false));
+        let mut runner = Runner::new(
+            queue.clone(),
+            Waiting {
+                entered: entered.clone(),
+            },
+            store,
+            "mock",
+        )
+        .with_settings(Settings::new("mock"));
+        let (id, _) = queue.append("answer the question");
+        let running = tokio::spawn(async move { runner.step().await });
+
+        while !entered.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // Give the clock something to count before the answer lands.
+        tokio::time::sleep(Duration::from_millis(60)).await;
+
+        let app = pearl_tui::App::new(queue.clone());
+        let report = rows_text!(pearl_tui::report_lines(&app, 80));
+        assert!(
+            report.contains("round 1") && report.contains("so far"),
+            "the round in flight had no clock in the report:\n{report}"
+        );
+        assert_eq!(
+            queue.get(id).map(|n| n.state),
+            Some(NodeState::Running),
+            "the story did not read the report while work was in flight"
+        );
+        running.await.unwrap().unwrap();
     }
 }
 
