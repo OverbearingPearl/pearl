@@ -8,8 +8,11 @@
 //! that does not say that. The bill says both: what it added, and what it read.
 
 use pearl_core::{Queue, Settings};
+use pearl_gwt::gwt;
 use pearl_log::Store;
-use pearl_provider::{Completion, CompletionRequest, Provider, ProviderError, Usage};
+use pearl_provider::{
+    Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall, Usage,
+};
 use pearl_runner::{Policy, Runner};
 use pearl_tools::sandbox::Network;
 use rstest::rstest;
@@ -279,4 +282,92 @@ fn given_a_read_of_a_range_when_the_report_is_read_then_the_row_says_which_range
         report.contains("app.rs:1200-1399"),
         "the row does not say which part was read:\n{report}"
     );
+}
+
+gwt! {
+    #[tokio::test]
+    async
+    given "a row that answered in words"
+    when "the report is read"
+    then "the answer's round says what it said" {
+        let dir = TempDir::new().unwrap();
+        let queue = Queue::new();
+        let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+        let mut runner = Runner::new(queue.clone(), Served, store, "mock")
+            .with_settings(Settings::new("mock"));
+        queue.append("answer the question");
+        runner.run().await.unwrap();
+
+        let app = pearl_tui::App::new(queue);
+        let report = rows_text!(pearl_tui::report_lines(&app, 100));
+        // `answer` alone says a round ended in words, not what the human paid
+        // to read. The first sentence belongs on the bill as well as below it.
+        assert!(
+            report.contains("answer the answer is written"),
+            "the answer's round does not say what it answered:\n{report}"
+        );
+    }
+}
+
+/// A model that reads two files in one call, using the `paths` form the tool
+/// offers for reading several at once, and then answers.
+struct ManyReads {
+    calls: AtomicUsize,
+}
+
+impl Provider for ManyReads {
+    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+        if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            let mut call = Completion::text(String::new(), "mock");
+            call.tool_calls = vec![ToolCall {
+                id: String::from("c1"),
+                kind: String::from("function"),
+                function: Function {
+                    name: String::from("read"),
+                    arguments: json!({"paths": ["first.txt", "second.txt"]}).to_string(),
+                },
+            }];
+            return Ok(call);
+        }
+        Ok(Completion::text("both files were read", "mock"))
+    }
+}
+
+gwt! {
+    #[tokio::test]
+    async
+    given "a row that read two files in one call"
+    when "the report is read"
+    then "the round names both files it read" {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("first.txt"), "one").unwrap();
+        std::fs::write(dir.path().join("second.txt"), "two").unwrap();
+        let queue = Queue::new();
+        let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+        let mut runner = Runner::new(
+            queue.clone(),
+            ManyReads {
+                calls: AtomicUsize::new(0),
+            },
+            store,
+            "mock",
+        )
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::Full);
+        queue.append("read both files");
+        runner.run().await.unwrap();
+
+        let app = pearl_tui::App::new(queue);
+        let report = rows_text!(pearl_tui::report_lines(&app, 100));
+        // `read` alone is the shape of a call whose arguments were dropped: the
+        // human cannot tell which files a round opened, or that it opened two.
+        assert!(
+            report.contains("read first.txt"),
+            "the round does not name the first file:\n{report}"
+        );
+        assert!(
+            report.contains("second.txt"),
+            "the round does not name the second file:\n{report}"
+        );
+    }
 }

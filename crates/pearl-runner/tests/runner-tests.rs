@@ -249,8 +249,9 @@ async fn given_a_tool_request_when_run_then_the_tool_runs_and_the_loop_finishes(
         "the tool round did not name its work"
     );
     assert_eq!(
-        bills[1].note, "answer",
-        "the last round did not say it answered"
+        bills.last().unwrap().note,
+        "answer finished",
+        "the last round did not say what it answered"
     );
 }
 

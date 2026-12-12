@@ -1860,7 +1860,7 @@ impl<P: Provider + Sync> Runner<P> {
             let priced = written;
             let mut note = work(&completion, root.as_deref());
             if let Some(plan) = priced
-                && note == "answer"
+                && !completion.wants_tools()
             {
                 note = format!("plan {}", plan.compact());
             }
@@ -3098,9 +3098,24 @@ fn child_tools(
 /// What a round was doing, in the words a bill line carries. One call says
 /// what it touched; a round of several says its shape, because six `read`
 /// lines are not what the reader of a bill is asking for.
+/// The bill for a round that ended in words carries the first sentence of
+/// those words, not just the word `answer`. The whole answer is drawn below
+/// the bills, but a reader scanning the rounds cannot tell one answer from
+/// another when every one of them says `answer`. The offered moves are not
+/// part of the answer, and a round with no words still says only `answer`.
+/// The pane knows the width and fits the note to it, so the loop does not cut
+/// the sentence short.
+fn answer_note(content: &str) -> String {
+    let (said, _) = pearl_core::next::split(content);
+    match said.lines().map(str::trim).find(|line| !line.is_empty()) {
+        Some(first) => format!("answer {}", pearl_core::one_line(first)),
+        None => String::from("answer"),
+    }
+}
+
 fn work(completion: &Completion, root: Option<&Path>) -> String {
     if !completion.wants_tools() {
-        return String::from("answer");
+        return answer_note(&completion.content);
     }
     // Every call says what it asked for, not only the name of the tool: a
     // round that read two files and a round that read one are different rounds
@@ -3145,29 +3160,41 @@ fn work(completion: &Completion, root: Option<&Path>) -> String {
 
 fn act(tool: &str, args: &Value, root: Option<&Path>) -> String {
     const TELLING: [&str; 5] = ["command", "text", "path", "pattern", "query"];
+    // A read of a range says which range: `read src/x.rs` and
+    // `read src/x.rs:1200-1400` are different acts, and the row is the
+    // only place the human sees which part was looked at. The range belongs
+    // to every file of a call that named several.
+    let range = match (
+        args.get("offset").and_then(Value::as_u64),
+        args.get("limit").and_then(Value::as_u64),
+    ) {
+        (Some(from), Some(count)) => format!(":{from}-{}", from + count.saturating_sub(1)),
+        (Some(from), None) => format!(":{from}-"),
+        _ => String::new(),
+    };
+    // The tool takes `paths` before `path`, so the note does too. A row that
+    // read two files in one call used to bill a bare `read`: the call ran and
+    // the human could not tell which files, or that there were two.
+    if let Some(paths) = args.get("paths").and_then(Value::as_array) {
+        let named: Vec<String> = paths
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|path| format!("{}{}", from_root(path, root), range))
+            .collect();
+        if !named.is_empty() {
+            return format!("{tool} {}", named.join(", "));
+        }
+    }
     for key in TELLING {
         if let Some(value) = args.get(key).and_then(Value::as_str) {
             let named = if key == "command" {
                 without_own_cd(value, root)
             } else if key == "path" {
-                from_root(value, root)
+                format!("{}{}", from_root(value, root), range)
             } else {
                 value.to_string()
             };
-            // A read of a range says which range: `read src/x.rs` and
-            // `read src/x.rs:1200-1400` are different acts, and the row is the
-            // only place the human sees which part was looked at.
-            let range = match (
-                args.get("offset").and_then(Value::as_u64),
-                args.get("limit").and_then(Value::as_u64),
-            ) {
-                (Some(from), Some(count)) if key == "path" => {
-                    format!(":{from}-{}", from + count.saturating_sub(1))
-                }
-                (Some(from), None) if key == "path" => format!(":{from}-"),
-                _ => String::new(),
-            };
-            return format!("{tool} {}{range}", named);
+            return format!("{tool} {named}");
         }
     }
     // A fan-out names its width: one round that sends four children out is
