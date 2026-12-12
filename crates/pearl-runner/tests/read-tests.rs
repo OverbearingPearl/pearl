@@ -151,7 +151,9 @@ async fn given_a_read_of_a_range_when_the_task_runs_then_the_row_names_the_range
         async fn complete(&self, _r: CompletionRequest) -> Result<Completion, ProviderError> {
             if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
                 return Ok(Completion {
-                    content: String::new(),
+                    content: String::from(
+                        "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                    ),
                     reasoning: None,
                     model: "mock".into(),
                     tool_calls: vec![ToolCall {

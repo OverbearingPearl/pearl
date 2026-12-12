@@ -29,7 +29,9 @@ impl Provider for OneTool {
         tokio::time::sleep(Duration::from_millis(120)).await;
         if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {

@@ -117,7 +117,7 @@ impl Provider for TwoReadsThenFinal {
         };
         Ok(Completion {
             content: if n == 0 {
-                String::new()
+                String::from("pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```")
             } else {
                 "finished".into()
             },
@@ -142,7 +142,9 @@ impl Provider for ToolThenFinal {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         if n == 0 {
             Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -199,7 +201,7 @@ impl Provider for TwoThenFinal {
         };
         Ok(Completion {
             content: if n == 0 {
-                String::new()
+                String::from("pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```")
             } else {
                 "finished".into()
             },
@@ -418,7 +420,9 @@ impl Provider for CorrectedWhileAsking {
             // used to be a promise kept only if the task were resumed.
             self.queue.steer(self.id, "use serde instead").unwrap();
             Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -589,7 +593,9 @@ impl Provider for ReadsThenAnswers {
         *self.seen.lock().unwrap() = request.messages.iter().map(|m| m.content.clone()).collect();
         Ok(match n {
             0 => Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -736,7 +742,9 @@ impl Provider for CancelledWhileReading {
         }
         Ok(match n {
             0 => Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -836,7 +844,9 @@ impl Provider for CancelledAfterTheRead {
         *self.wire.lock().unwrap() = request.messages.clone();
         Ok(match n {
             0 => Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -945,7 +955,9 @@ impl Provider for WillNotTakeMore {
         }
         Ok(if n < 14 {
             Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {

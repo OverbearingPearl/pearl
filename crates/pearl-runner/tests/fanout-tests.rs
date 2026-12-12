@@ -47,7 +47,9 @@ impl Provider for Fan {
             .any(|m| m.role == pearl_provider::Role::Tool && m.content.contains("CHILD-DONE"));
         if n == 0 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -94,7 +96,9 @@ impl Provider for SlowFan {
         }
         if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -168,7 +172,9 @@ async fn given_a_fan_out_past_the_limit_when_it_runs_then_no_children_start_and_
         async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
             if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
                 return Ok(Completion {
-                    content: String::new(),
+                    content: String::from(
+                        "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                    ),
                     reasoning: None,
                     model: "mock".into(),
                     tool_calls: vec![ToolCall {
@@ -491,7 +497,9 @@ impl Provider for Painter {
                 return Ok(Completion::text("PAINTED", "mock"));
             }
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -508,7 +516,9 @@ impl Provider for Painter {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         if n == 0 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -966,7 +976,9 @@ impl Provider for Writes {
         }
         Ok(if n == 0 {
             Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![pearl_provider::ToolCall {
@@ -1054,7 +1066,9 @@ impl Provider for CancelledMidFlight {
             self.queue.cancel(*parent).unwrap();
         }
         Ok(Completion {
-            content: String::new(),
+            content: String::from(
+                "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+            ),
             reasoning: None,
             model: "mock".into(),
             tool_calls: vec![ToolCall {

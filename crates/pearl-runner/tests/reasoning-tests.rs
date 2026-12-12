@@ -29,14 +29,8 @@ impl Provider for Thinker {
                 .join("|"),
         );
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
-        let mut c = Completion::text(
-            if n == 0 {
-                "the answer"
-            } else {
-                "second answer"
-            },
-            "mock",
-        );
+        let _ = n;
+        let mut c = Completion::text("the answer", "mock");
         c.reasoning = Some(String::from("WEIGHING-THE-OPTIONS"));
         Ok(c)
     }

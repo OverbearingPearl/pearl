@@ -23,7 +23,9 @@ impl Provider for Asker {
         *calls += 1;
         if *calls == 1 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -152,7 +154,9 @@ impl Provider for Remembering {
         *calls += 1;
         if *calls == 1 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
@@ -290,7 +294,9 @@ impl Provider for Listed {
         *calls += 1;
         if *calls == 1 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {

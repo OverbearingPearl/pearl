@@ -60,7 +60,9 @@ impl Provider for Full {
             ));
         }
         Ok(Completion {
-            content: String::new(),
+            content: String::from(
+                "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+            ),
             reasoning: None,
             model: String::from("mock"),
             tool_calls: vec![ToolCall {

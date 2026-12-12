@@ -37,7 +37,9 @@ impl Provider for Reads {
         let n = self.round.fetch_add(1, Ordering::SeqCst);
         if n == 0 {
             return Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "pricing the row.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
