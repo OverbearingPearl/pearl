@@ -395,6 +395,30 @@ impl Queue {
         }
     }
 
+    /// Start the clock on the round now in hand. The runner calls this at the
+    /// same moment it starts timing the request, so the report's reading and
+    /// the bill that lands later answer the same span of the human's wait.
+    pub fn round_began(&self, id: NodeId, at: std::time::Instant) {
+        if let Some(node) = self.tree().nodes.get_mut(&id) {
+            node.round_started = Some(at);
+        }
+    }
+
+    /// Set the clock on the round in hand by hand: a story reads a ticking
+    /// report without waiting for the provider. A row that is not running
+    /// has no round to time.
+    pub fn set_round_worked(&self, id: NodeId, elapsed: std::time::Duration) {
+        if let Some(node) = self.tree().nodes.get_mut(&id) {
+            if node.state == crate::NodeState::Running {
+                node.round_started = Some(
+                    std::time::Instant::now()
+                        .checked_sub(elapsed)
+                        .unwrap_or_else(std::time::Instant::now),
+                );
+            }
+        }
+    }
+
     /// The list as it stands, leaving out what the work is doing right now.
     ///
     /// A row's activity line and its climbing total change while a request is
@@ -976,9 +1000,14 @@ impl Tree {
             if let Some(at) = n.started.take() {
                 n.worked += at.elapsed();
             }
+            // A round that ended is a bill, not a clock. The next round starts
+            // its own clock from the runner, which is the only place that
+            // knows when the model was asked again.
+            n.round_started = None;
         }
         if to == NodeState::Running && from != NodeState::Running {
             n.started = Some(std::time::Instant::now());
+            n.round_started = None;
         }
         n.state = to;
         Ok(Event::StateChanged { id, from, to })

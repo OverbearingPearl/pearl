@@ -177,6 +177,12 @@ pub struct Node {
     pub worked: std::time::Duration,
     #[serde(skip)]
     pub started: Option<std::time::Instant>,
+    /// When the round now in hand began. A row's own clock counts the whole
+    /// stretch; the report also counts the round, because a bill is not
+    /// written until the answer lands and a wait with no number on it looks
+    /// like no work at all. Not a record: a resumed row starts a new round.
+    #[serde(skip)]
+    pub round_started: Option<std::time::Instant>,
     /// What the task is doing right now, in the runner's words. The human reads
     /// it while the work runs; the report takes its place when the task ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -257,6 +263,7 @@ impl Node {
             error: None,
             worked: std::time::Duration::ZERO,
             started: None,
+            round_started: None,
             activity: None,
             reasoning: None,
             cost: crate::Cost::default(),
@@ -275,6 +282,13 @@ impl Node {
     pub fn worked_ms(&self) -> u64 {
         let live = self.started.map(|s| s.elapsed()).unwrap_or_default();
         (self.worked + live).as_millis() as u64
+    }
+
+    /// How long the round now in hand has been at work. A bill is written
+    /// when the round ends, so this is the only reading of the wait before
+    /// that; a restored or settled row has none.
+    pub fn round_ms(&self) -> Option<u64> {
+        self.round_started.map(|at| at.elapsed().as_millis() as u64)
     }
 
     pub fn is_settled(&self) -> bool {

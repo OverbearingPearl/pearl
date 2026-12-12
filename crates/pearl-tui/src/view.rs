@@ -196,25 +196,45 @@ pub fn key_name(keys: Keys) -> &'static str {
     }
 }
 
-fn bill_line(number: usize, paid: &Bill, width: usize) -> String {
+fn round_line(number: usize, note: &str, cost: &str, width: usize) -> String {
     /// The least daylight between the work and its bill. Part of the chrome,
     /// not of the slack: a note long enough to fill its room used to end
     /// against the arrow, and `;}EOF↑5.0k` reads as one word.
     const GAP: usize = 2;
     let lead = format!("round {number}  ");
-    let cost = paid.bill();
     // The bill stands in the same column the queue's readings stand in: one
     // margin in from the right, on every round. Numbers that start wherever
     // the note happened to end cannot be compared down a list of rounds, and
     // comparing rounds is what the column is for.
     let room =
-        width.saturating_sub(2 + GAP + crate::fit::width_of(&lead) + crate::fit::width_of(&cost));
+        width.saturating_sub(2 + GAP + crate::fit::width_of(&lead) + crate::fit::width_of(cost));
     // Reads are counted in columns, and a break in the note is no column but
     // is still a break on the glass -- the older rows in a log carry notes
     // written before the runner kept them to one line.
-    let note = crate::fit::middle(&pearl_core::one_line(&paid.note), room);
+    let note = crate::fit::middle(&pearl_core::one_line(note), room);
     let gap = GAP + room.saturating_sub(crate::fit::width_of(&note));
     format!("{lead}{note}{}{cost}", " ".repeat(gap))
+}
+
+fn bill_line(number: usize, paid: &Bill, width: usize) -> String {
+    round_line(number, &paid.note, &paid.bill(), width)
+}
+
+/// The round in hand, before there is a bill to print. It ends in the same
+/// column a bill ends in, but says `so far` rather than showing tokens nobody
+/// has billed yet: the number is the human's wait, not a charge.
+fn live_line(number: usize, ms: u64, width: usize) -> String {
+    // Whole seconds, not tenths: a report that changed ten times a second
+    // would lay itself out ten times a second for a digit nobody can read at
+    // that rate. The queue's row keeps the finer reading; this one counts the
+    // wait at the pace a person reads it.
+    let seconds = ms / 1_000;
+    let time = if seconds < 60 {
+        format!("{seconds}s")
+    } else {
+        format!("{}m{:02}s", seconds / 60, seconds % 60)
+    };
+    round_line(number, "in flight", &format!("{time} so far"), width)
 }
 
 /// Render the queue's current view into a frame: the list above, the report of
@@ -354,6 +374,15 @@ pub fn report_lines(app: &App, width: usize) -> std::sync::Arc<Vec<Line<'static>
         if let Some(n) = node {
             digest = fold(digest, n.title.as_bytes());
             digest = fold(digest, badge_of(n).as_bytes());
+            // The live round is drawn in the report. Its clock is folded by
+            // the second: the pane asks for the same rows ten times a second,
+            // and a tick finer than the reading would lay out an unchanged
+            // answer again and again just to print the same number.
+            digest = fold(
+                digest,
+                &n.round_ms().unwrap_or(0).div_euclid(1_000).to_le_bytes(),
+            );
+            digest = fold(digest, &(n.bills.len() as u64).to_le_bytes());
             for words in [
                 n.result.as_deref(),
                 n.error.as_deref(),
@@ -452,7 +481,16 @@ fn lay_out(
         for (i, bill) in n.bills.iter().enumerate() {
             lines.push(Line::styled(bill_line(i + 1, bill, width), dim));
         }
-        if !n.bills.is_empty() {
+        // A bill is written at the end of a round, so without this line the
+        // report goes quiet for the whole wait the human is living through.
+        // The activity says what the runner asked for; this says how long it
+        // has been asking, in the column the bill will occupy when it lands.
+        if n.state == pearl_core::NodeState::Running
+            && let Some(ms) = n.round_ms()
+        {
+            lines.push(Line::styled(live_line(n.bills.len() + 1, ms, width), dim));
+        }
+        if !n.bills.is_empty() || n.round_ms().is_some() {
             lines.push(Line::default());
         }
     }

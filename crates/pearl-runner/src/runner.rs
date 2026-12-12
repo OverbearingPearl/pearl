@@ -1689,6 +1689,10 @@ impl<P: Provider + Sync> Runner<P> {
             // it is the human's wait that the line reports, not the length of
             // the call that finally answered.
             let began = std::time::Instant::now();
+            // The report reads the same clock the bill will be written from,
+            // so the number on the screen while the human waits and the time
+            // in `round N` when the answer lands are one reading.
+            self.queue.round_began(id, began);
             // The older outputs are a line each. Four fifths of a long
             // request was the same tool output re-read every round, and the
             // fortieth reading of the first `grep` is worth nothing the first
@@ -2953,6 +2957,7 @@ async fn run_child<P: Provider>(
             tools: specs.clone(),
         };
         let began = std::time::Instant::now();
+        queue.round_began(id, began);
         let completion = provider
             .complete(request)
             .await

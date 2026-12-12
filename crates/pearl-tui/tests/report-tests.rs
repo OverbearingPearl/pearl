@@ -6,7 +6,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use pearl_core::Queue;
-use pearl_tui::{App, italic_words, render_to_string, screen};
+use pearl_tui::{App, italic_words, render_to_string, report_lines, screen};
 use ratatui::style::Color;
 use rstest::rstest;
 
@@ -197,6 +197,61 @@ fn given_a_running_task_when_the_surface_is_drawn_then_what_it_is_doing_is_on_th
     assert!(
         screen.contains("edit src/parser.rs"),
         "a running task showed nothing of its work:\n{screen}"
+    );
+}
+
+/// The round in flight has no bill yet, so its clock has to reach the report
+/// from the runner's own clock. It stands where the bill will stand, in the
+/// same column, and says `so far` rather than naming tokens not yet billed.
+#[rstest]
+fn given_a_round_in_flight_when_the_report_is_read_then_its_clock_is_on_the_screen() {
+    let queue = Queue::new();
+    let (id, _) = queue.append("fix the parser");
+    queue.start(id).unwrap();
+    queue.note(id, "asking the model").unwrap();
+    queue.set_round_worked(id, std::time::Duration::from_secs(72));
+
+    let screen = render_to_string(&queue, 80, 24);
+    let line = screen
+        .lines()
+        .find(|row| row.trim_start().starts_with("round 1"))
+        .expect("the round in flight has no line");
+    assert!(
+        line.contains("in flight") && line.trim_end().ends_with("1m12s so far"),
+        "the report did not count the round: {line}"
+    );
+    let laid = report_lines(&App::new(queue), 80);
+    let bill = laid
+        .iter()
+        .map(|line| line.to_string())
+        .find(|row| row.trim_start().starts_with("round 1"))
+        .expect("the round in flight was not laid out");
+    assert_eq!(
+        pearl_tui::columns(&bill),
+        78,
+        "the clock did not end in the bill's column: {bill}"
+    );
+    assert!(
+        !line.contains('↑'),
+        "a round with no bill was charged on the screen: {line}"
+    );
+}
+
+/// When the round lands the clock stops and the bill takes its place. Two
+/// readings of one round would leave a human to choose between them.
+#[rstest]
+fn given_a_round_that_landed_when_the_report_is_read_then_the_clock_is_gone() {
+    let queue = Queue::new();
+    let (id, _) = queue.append("fix the parser");
+    queue.start(id).unwrap();
+    queue.round_began(id, std::time::Instant::now());
+    queue.set_round_worked(id, std::time::Duration::from_secs(72));
+    queue.complete(id, "the parser is fixed").unwrap();
+
+    let screen = render_to_string(&queue, 80, 24);
+    assert!(
+        !screen.contains("so far"),
+        "a settled round was still counting:\n{screen}"
     );
 }
 
