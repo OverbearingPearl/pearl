@@ -74,7 +74,7 @@ fn ask_then_answer(command: &str, marker: &'static str) -> (String, std::thread:
     let call = serde_json::json!({
         "model": "deepseek-chat",
         "choices": [{"message": {
-            "content": "",
+            "content": "look past this machine.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
             "tool_calls": [{
                 "id": "1",
                 "type": "function",
