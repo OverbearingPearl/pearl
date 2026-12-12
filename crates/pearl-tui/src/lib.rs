@@ -507,6 +507,10 @@ fn draw(app: &App, frame: &mut ratatui::Frame) {
 fn draw_screen(app: &App, frame: &mut ratatui::Frame) {
     let area = frame.area();
     let width = area.width as usize;
+    // The pane is two columns narrower than the glass (a border each side).
+    // Report that through the one width entry, as a resize does, so a draw and
+    // a resize set the editors through the same path.
+    app.set_draft_width(width.saturating_sub(2));
     if let Some(at) = app.picker {
         draw_picker(app, at, frame, area);
         return;
@@ -1081,6 +1085,12 @@ fn event_loop(
             }
             match event {
                 Event::Key(key) => app.handle_key(key),
+                // The glass changed size. Tell the editors at once instead of
+                // waiting for the next draw: a key can arrive first, and then
+                // a reflow would fold to the width that just went away.
+                Event::Resize(columns, _) => {
+                    app.set_draft_width((columns as usize).saturating_sub(2));
+                }
                 // A paste is text. Handled as keys it is a Return per line,
                 // and one paragraph becomes a task plus a prompt nobody asked
                 // for -- the same shape an IME's unconfirmed spelling takes.
