@@ -310,10 +310,19 @@ fn off(plan: Plan, cost: Cost) -> String {
         }
         format!("{:.1}x", spent as f64 / promised as f64)
     }
+    let minutes = if plan.minutes == 0 {
+        String::from("?")
+    } else {
+        format!(
+            "{:.1}x",
+            cost.ms as f64 / 60_000.0 / f64::from(plan.minutes)
+        )
+    };
     format!(
-        "rounds {}, tokens {}",
+        "rounds {}, tokens {}, minutes {}",
         ratio(cost.rounds, plan.rounds),
-        ratio(cost.up, plan.tokens)
+        ratio(cost.up, plan.tokens),
+        minutes
     )
 }
 
@@ -531,21 +540,61 @@ pub fn price_anchor(rows: &[(String, Option<&'static str>, Option<Plan>, Cost)])
                 .map(|p| f64::from(c.rounds) / f64::from(p.rounds))
         })
         .collect();
+    // The log has rows that promised six minutes and took one. The ledger
+    // says how far rounds and tokens missed; without the clock the next row
+    // can only guess at the third number it has to write. Rows whose clock
+    // never reached a minute say nothing about minutes: a quotient from a
+    // start/stop reading of zero is not a measurement.
+    let mut clocks: Vec<u32> = rows
+        .iter()
+        .map(|(_, _, _, c)| (c.ms / 60_000) as u32)
+        .collect();
+    let clock = if clocks.iter().any(|m| *m > 0) {
+        format!(", {}m on the clock", median(&mut clocks))
+    } else {
+        String::new()
+    };
+    let mut priced_minutes: Vec<u32> = rows
+        .iter()
+        .filter_map(|(_, _, p, _)| p.filter(|p| p.minutes > 0).map(|p| p.minutes))
+        .collect();
+    let mut missed_minutes: Vec<f64> = rows
+        .iter()
+        .filter_map(|(_, _, p, c)| {
+            p.filter(|p| p.minutes > 0 && c.ms >= 60_000)
+                .map(|p| c.ms as f64 / 60_000.0 / f64::from(p.minutes))
+        })
+        .collect();
     let correction = if missed.is_empty() {
         String::new()
     } else {
-        format!(
-            "; their prices named {} rounds and ran {:.1}x that",
-            median(&mut priced),
-            median_f(&mut missed)
-        )
+        let named = if priced_minutes.is_empty() || missed_minutes.is_empty() {
+            format!("{} rounds", median(&mut priced))
+        } else {
+            format!(
+                "{} rounds and {} min",
+                median(&mut priced),
+                median(&mut priced_minutes)
+            )
+        };
+        let ran = if missed_minutes.is_empty() {
+            format!("{:.1}x that", median_f(&mut missed))
+        } else {
+            format!(
+                "{:.1}x rounds and {:.1}x minutes that",
+                median_f(&mut missed),
+                median_f(&mut missed_minutes)
+            )
+        };
+        format!("; their prices named {named} and ran {ran}")
     };
     format!(
-        "[price anchor: the last {} rows ran {} rounds, {} tokens a round and {} tokens the whole row{}. Price the whole row: each round re-sends the conversation.]",
+        "[price anchor: the last {} rows ran {} rounds, {} tokens a round and {} tokens the whole row{}{}. Price the whole row: each round re-sends the conversation.]",
         rows.len(),
         median(&mut ran),
         tokens(median(&mut each)),
         tokens(median(&mut whole)),
+        clock,
         correction
     )
 }

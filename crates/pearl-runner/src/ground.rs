@@ -30,11 +30,14 @@ pub fn words(root: &Path, policy: Policy, network: Network) -> String {
          directory is yours to fix, tidy or survey unless the message says so.\n\n\
          Your first message is what the work will cost, not the work: no tool call, \
          one sentence naming the change you will make, then a block that opens with \
-         ```plan, three lines -- rounds: 2, tokens: 12k, minutes: 2 -- and the \
+         ```plan, three lines -- rounds: 8, tokens: 150k, minutes: 1 -- and the \
          fence again. \
-         Rounds and minutes are what the human feels; tokens are the whole row's \
+         Rounds are the requests the row will make. Tokens are the whole row's \
          bill, not one request -- every round re-sends the conversation, so N rounds \
-         cost roughly N times one round's weight. The numbers are recorded, not a \
+         cost roughly N times one round's weight. Minutes are the row's own clock: \
+         the wait for the model plus the tools it calls, not your sense of how long \
+         the whole human task feels; a ten-round row usually takes about a minute. \
+         The numbers are recorded, not a \
          gate: nothing waits on them and no key is pressed, and the row does the work \
          it was given. Talk yourself out of work \
          you do not need while you price it, \
@@ -78,7 +81,7 @@ pub fn child_words(root: &Path, policy: Policy, network: Network) -> String {
          survey unless the message says so.\n\n\
          Your first message is what the work will cost, not the work: no tool call, \
          one sentence naming what you will find, then a block that opens with \
-         ```plan, three lines -- rounds: 2, tokens: 12k, minutes: 2 -- and the \
+         ```plan, three lines -- rounds: 8, tokens: 150k, minutes: 1 -- and the \
          fence again.",
         place(root, policy, network),
         ""

@@ -6,7 +6,7 @@
 //! is not a gate but a promise the row, its report and the rows after it are
 //! read against.
 
-use pearl_core::{NodeState, Queue, Settings};
+use pearl_core::{Cost, NodeState, Plan, Queue, Settings};
 use pearl_log::Store;
 use pearl_provider::{
     Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall, Usage,
@@ -271,8 +271,8 @@ async fn given_two_rows_that_promised_and_spent_when_a_third_is_priced_then_its_
     // what it acts on. So the line carries the quotient, and the task the bill
     // was earned on, because a miss nobody can name is a miss nobody learns.
     assert!(
-        first_of_the_third
-            .contains("\"the first row\" ~2r/20.0k -> 2r/12.0k (rounds 1.0x, tokens 0.6x)"),
+        first_of_the_third.contains("\"the first row\" ~2r/20.0k -> 2r/12.0k")
+            && first_of_the_third.contains("(rounds 1.0x, tokens 0.6x, minutes 0.0x)"),
         "the line does not say whose bill it is or how far off it ran: {first_of_the_third}"
     );
     // A quotient is not a starting point: the row about to price itself still
@@ -430,5 +430,62 @@ async fn given_a_row_that_priced_its_work_and_read_in_one_message_when_it_is_run
     assert!(
         said(asked.last().unwrap()).contains("the plan is taken"),
         "the round after the read was not told the price had landed"
+    );
+}
+
+// The log has a median promise of six minutes against a row clock of about
+// one. The ledger and the anchor named rounds and tokens only, so the next
+// row had no number to correct the one estimate that was always wrong.
+#[rstest]
+fn given_rows_whose_clock_ran_longer_than_their_minutes_when_a_next_row_is_priced_then_the_anchor_names_the_clock()
+ {
+    let rows = vec![
+        (
+            String::from("first"),
+            None,
+            Some(Plan::new(4, 40_000, 2)),
+            Cost {
+                up: 60_000,
+                down: 2_000,
+                ms: 180_000,
+                rounds: 6,
+                ..Default::default()
+            },
+        ),
+        (
+            String::from("second"),
+            None,
+            Some(Plan::new(6, 60_000, 3)),
+            Cost {
+                up: 90_000,
+                down: 3_000,
+                ms: 270_000,
+                rounds: 9,
+                ..Default::default()
+            },
+        ),
+        (
+            String::from("third"),
+            None,
+            Some(Plan::new(8, 80_000, 4)),
+            Cost {
+                up: 120_000,
+                down: 4_000,
+                ms: 360_000,
+                rounds: 12,
+                ..Default::default()
+            },
+        ),
+    ];
+    let said = pearl_runner::facts::price_anchor(&rows);
+    assert!(
+        said.contains("4m on the clock"),
+        "the anchor did not name what the rows' clocks actually said: {said}"
+    );
+    assert!(
+        said.contains(
+            "their prices named 6 rounds and 3 min and ran 1.5x rounds and 1.5x minutes that"
+        ),
+        "the anchor did not say how far the minutes missed: {said}"
     );
 }
