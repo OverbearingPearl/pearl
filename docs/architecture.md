@@ -775,6 +775,13 @@ anchor but the corner, and a character written past the last column wraps the
 row and scrolls the surface up -- the report of "typing pinyin pushes the
 content off the top" with no keystroke to blame in the event log.
 
+The caret also wears the shape of the editor that owns it: vim's Normal is a
+block, its Insert a bar and its Replace an underline, while plain and emacs
+keep the bar a text field draws. The shape is a mode of the terminal and not a
+cell, so a test backend cannot see it and the mapping stays a pure function a
+story can name. On the way out the surface hands the terminal its own default
+back, so the next program inherits no shape it never asked for.
+
 Two things survive every width: `? keys` and `q quit`. A window that hides how to
 leave is a window the human has to kill. `?` opens the whole legend on its own
 screen, so a narrow window may hide a key but is never the only place it was

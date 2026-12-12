@@ -30,6 +30,7 @@ pub use view::{
 use std::io::{self, Stdout};
 use std::time::Duration;
 
+use crossterm::cursor::SetCursorStyle;
 use crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyModifiers};
 #[cfg(not(windows))]
 use crossterm::event::{
@@ -184,6 +185,19 @@ pub fn caret(app: &App, width: u16, height: u16) -> Option<(u16, u16)> {
         Some((at.x, at.y))
     } else {
         None
+    }
+}
+
+/// The terminal's own cursor shape for a caret. Vim names the shape in each
+/// mode; this only says what to ask the terminal for. Kept as a pure value so
+/// a story can name it without opening a terminal. A terminal that cannot
+/// draw a shape gets its default back and loses nothing but the difference.
+pub fn cursor_style(shape: pearl_vim::CursorShape) -> SetCursorStyle {
+    match shape {
+        pearl_vim::CursorShape::Block => SetCursorStyle::SteadyBlock,
+        pearl_vim::CursorShape::Bar => SetCursorStyle::SteadyBar,
+        pearl_vim::CursorShape::Underline => SetCursorStyle::SteadyUnderScore,
+        _ => SetCursorStyle::DefaultUserShape,
     }
 }
 
@@ -366,6 +380,9 @@ pub fn run_with_usage(
     // the poll, is a terminal left holding a flag stack that the next program
     // reads keys through. `Screen` says the same thing on the way out of one.
     screen.hand_back();
+    // A shape set for a vim caret is a mode of the terminal, not of this
+    // screen. Leave the terminal's own default behind for whatever runs next.
+    execute!(terminal.backend_mut(), SetCursorStyle::DefaultUserShape)?;
     terminal.show_cursor()?;
     done(app);
     result
@@ -1075,6 +1092,13 @@ fn event_loop(
         // the left of the bottom row there is a whole line's room for it.
         if !app.is_prompting() {
             park_cursor(terminal);
+        } else {
+            // The cursor was placed on the caret by the frame. Ask the
+            // terminal for the shape the live editor named so a hand in
+            // Normal sees a block and one writing sees a bar. This is a
+            // terminal state, not a cell, so it cannot be asserted on a
+            // test backend; the mapping itself is a pure function above.
+            execute!(terminal.backend_mut(), cursor_style(app.caret_shape()))?;
         }
         let wait = 100;
         if event::poll(Duration::from_millis(wait))? {

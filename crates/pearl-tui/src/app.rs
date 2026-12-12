@@ -3870,6 +3870,18 @@ impl App {
         matches!(self.mode, Mode::Input(_))
     }
 
+    /// The shape the terminal's caret wears while a prompt is open. Only vim
+    /// has modes to read a shape from; plain and emacs are always writing, so
+    /// they keep a bar. A draft that is not open has no shape to name -- the
+    /// surface hides the cursor and parks it instead.
+    pub fn caret_shape(&self) -> pearl_vim::CursorShape {
+        if self.settings.keys() == pearl_core::Keys::Vim {
+            self.vim.cursor_shape()
+        } else {
+            pearl_vim::CursorShape::Bar
+        }
+    }
+
     /// Take pasted text as text. One break is one break: `\r\n` is how
     /// Windows writes it, and turning a break into a Return would commit the
     /// prompt and leave the rest of the paste to be read as keys. With no

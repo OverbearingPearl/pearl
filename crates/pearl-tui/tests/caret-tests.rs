@@ -6,9 +6,10 @@
 //! last column of the last row, and a character written past the last column
 //! wraps the row and scrolls the screen.
 
+use crossterm::cursor::SetCursorStyle;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use pearl_core::Queue;
-use pearl_tui::{App, caret, screen};
+use pearl_core::{Keys, Queue, Settings};
+use pearl_tui::{App, caret, cursor_style, screen};
 
 fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
@@ -111,4 +112,57 @@ fn given_a_draft_with_a_break_in_it_when_it_is_drawn_then_the_caret_is_after_the
         at as usize, end,
         "the caret is not where the second line ends: {bottom:?}"
     );
+}
+
+/// A vim setting, so the caret shape comes from the vim editor.
+fn keys_app(style: Keys) -> App {
+    let settings = Settings::new("m");
+    settings.apply(&format!("keys {}", style.as_str())).unwrap();
+    App::new(Queue::new()).with_settings(settings)
+}
+
+#[test]
+fn given_a_caret_shape_when_the_terminal_is_asked_then_it_names_the_matching_cursor() {
+    assert_eq!(
+        cursor_style(pearl_vim::CursorShape::Block),
+        SetCursorStyle::SteadyBlock
+    );
+    assert_eq!(
+        cursor_style(pearl_vim::CursorShape::Bar),
+        SetCursorStyle::SteadyBar
+    );
+    assert_eq!(
+        cursor_style(pearl_vim::CursorShape::Underline),
+        SetCursorStyle::SteadyUnderScore
+    );
+}
+
+#[test]
+fn given_vim_normal_when_the_caret_shape_is_read_then_it_is_a_block() {
+    let mut app = keys_app(Keys::Vim);
+    app.vim = pearl_vim::Vim::starting_in(pearl_vim::Mode::Normal);
+    assert_eq!(app.caret_shape(), pearl_vim::CursorShape::Block);
+}
+
+#[test]
+fn given_vim_insert_when_the_caret_shape_is_read_then_it_is_a_bar() {
+    let app = keys_app(Keys::Vim);
+    assert_eq!(app.caret_shape(), pearl_vim::CursorShape::Bar);
+}
+
+#[test]
+fn given_vim_replace_when_the_caret_shape_is_read_then_it_is_an_underline() {
+    let mut app = keys_app(Keys::Vim);
+    app.vim = pearl_vim::Vim::starting_in(pearl_vim::Mode::Replace);
+    assert_eq!(app.caret_shape(), pearl_vim::CursorShape::Underline);
+}
+
+#[test]
+fn given_a_text_field_when_the_caret_shape_is_read_then_it_is_a_bar() {
+    // Plain and emacs write all the time; neither has a mode to take a
+    // shape from. Both must keep the bar a text field draws.
+    for style in [Keys::Plain, Keys::Emacs] {
+        let app = keys_app(style);
+        assert_eq!(app.caret_shape(), pearl_vim::CursorShape::Bar, "{style:?}");
+    }
 }
