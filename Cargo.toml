@@ -37,6 +37,9 @@ rstest = "0.26"
 jiff = "1"
 tempfile = "3"
 
+[profile.dev.package."*"]
+debug = 0
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
