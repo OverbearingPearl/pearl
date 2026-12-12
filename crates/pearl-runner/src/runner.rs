@@ -1859,10 +1859,11 @@ impl<P: Provider + Sync> Runner<P> {
             }
             let priced = written;
             let mut note = work(&completion, root.as_deref());
-            if let Some(plan) = priced
-                && !completion.wants_tools()
-            {
-                note = format!("plan {}", plan.compact());
+            if priced.is_some() && !completion.wants_tools() {
+                // The promise's numbers are drawn once, above the rounds, in
+                // full. This note names the round as the price without saying
+                // them again; the plan is recorded on the row below.
+                note = String::from("plan");
             }
             self.learn(
                 id,
@@ -2978,10 +2979,12 @@ async fn run_child<P: Provider>(
             None => pearl_core::Plan::parse(&completion.content),
         };
         let mut note = work(&completion, root.as_deref());
-        if let Some(plan) = priced
-            && !completion.wants_tools()
-        {
-            note = format!("plan {}", plan.compact());
+        if priced.is_some() && !completion.wants_tools() {
+            // The estimate's numbers have a line of their own above the
+            // rounds, in full. This note only names the round as the price:
+            // repeating the numbers here printed the same promise twice,
+            // once in each shape. The plan itself is still recorded below.
+            note = String::from("plan");
         }
         let bill = match added {
             Some(added) => pearl_core::Bill::reading(cost, added, note),

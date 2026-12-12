@@ -125,8 +125,53 @@ gwt! {
         let app = pearl_tui::App::new(queue);
         let report = rows_text!(pearl_tui::report_lines(&app, 100));
         assert!(
-            report.contains("plan 3r/20.0k"),
+            report.contains("promised ~3 rounds, ~20.0k tokens, ~2 min"),
             "the report does not show the price the retry got: {report}"
+        );
+    }
+}
+
+// The eye reads one price for the row. The promised line already carries all
+// three numbers in full; a round that priced the work is still named as a
+// price, but saying the numbers again in its note made the same estimate read
+// twice, in two shapes, one under the other.
+gwt! {
+    #[tokio::test]
+    async
+    given "a row that priced itself in a round of its own"
+    when "the report is read"
+    then "the full price is on the promise line and the round's note says only that it was a price" {
+        let dir = TempDir::new().unwrap();
+        let queue = Queue::new();
+        let store = Store::open(dir.path().join("log.jsonl")).unwrap();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut runner = Runner::new(
+            queue.clone(),
+            UnpricedFirst {
+                round: AtomicUsize::new(0),
+                asked: asked.clone(),
+            },
+            store,
+            "mock",
+        )
+        .with_settings(Settings::new("mock"))
+        .with_tools(dir.path(), Policy::Full);
+        queue.append("write the answer to good.txt");
+        runner.run().await.unwrap();
+
+        let app = pearl_tui::App::new(queue);
+        let report = rows_text!(pearl_tui::report_lines(&app, 100));
+        assert!(
+            report.contains("promised ~3 rounds, ~20.0k tokens, ~2 min"),
+            "the full price is not on the promise line: {report}"
+        );
+        assert!(
+            report.contains("plan"),
+            "the round that priced the work no longer says so: {report}"
+        );
+        assert!(
+            !report.contains("plan 3r/20.0k"),
+            "the estimate was said a second time in the round's note: {report}"
         );
     }
 }

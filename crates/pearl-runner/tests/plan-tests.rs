@@ -385,7 +385,7 @@ async fn given_a_row_that_priced_its_work_when_the_first_round_is_billed_then_th
     let row = a.queue.get(id).unwrap();
     let first = row.bills.first().expect("the price was not billed at all");
     assert_eq!(
-        first.note, "plan 2r/20.0k/1min",
+        first.note, "plan",
         "the round that priced the work was billed as {:?}",
         first.note
     );

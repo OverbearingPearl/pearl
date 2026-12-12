@@ -1533,13 +1533,15 @@ sentence and a fenced plan of rounds, tokens and minutes -- because the row's
 own promise is what its later rounds and its line are read against, and the
 ledger pays for nothing: it is the row's word, not a gate. The message that
 carries it is a billed round like any other, and a round that does nothing but
-price says so on its line: `plan 2r/20.0k/1min` in the note column, rather than
-`answer`, which is the word for the round that finishes the work. A price
-written beside a tool call is recorded as well, and that round keeps the name
-of what it did, because the promise is not its only act and the line above the
-rounds carries it either way. The price alone is a whole request that reads the
-tree and writes nothing, so the line where the wrong word cost the most was the
-line of the round that spent the most. What stops a row is
+price says so on its line: `plan` in the note column, rather than `answer`,
+which is the word for the round that finishes the work. The numbers are not
+repeated there: the line above the rounds carries the whole promise, and
+saying it again below in a shorter shape made the same estimate read twice.
+A price written beside a tool call is recorded as well, and that round keeps
+the name of what it did, because the promise is not its only act and the line
+above the rounds carries it either way. The price alone is a whole request
+that reads the tree and writes nothing, so the line where the wrong word cost
+the most was the line of the round that spent the most. What stops a row is
 the human, and what ends it is an answer.
 
 A command still has a bound, because a shell command can run for a day:
