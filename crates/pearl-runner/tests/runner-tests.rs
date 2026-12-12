@@ -480,9 +480,11 @@ async fn given_a_correction_while_a_round_runs_when_the_next_round_asks_then_the
     );
 }
 
-/// A provider that asks the human one question, then answers. The second round
-/// is where the answer has to be, because that is what the tool result told the
-/// model to expect.
+/// A provider that prices the row, asks the human one question, then answers.
+/// The price belongs to the first message with the call: without it the runner
+/// asks for one before running the `ask`, and the human is never asked at all.
+/// The round after the question is where the answer has to be, because that is
+/// what the tool result told the model to expect.
 struct AsksFirst {
     calls: AtomicUsize,
     seen: Mutex<Vec<String>>,
@@ -493,7 +495,9 @@ impl Provider for AsksFirst {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         if n == 0 {
             Ok(Completion {
-                content: String::new(),
+                content: String::from(
+                    "I will ask which serialiser.\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```",
+                ),
                 reasoning: None,
                 model: "mock".into(),
                 tool_calls: vec![ToolCall {
