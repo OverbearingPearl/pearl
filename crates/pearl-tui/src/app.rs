@@ -864,6 +864,9 @@ pub struct App {
     /// mid-draft and a half-typed paragraph outlives the keyboard.
     pub emacs: pearl_emacs::Emacs,
     pub vim: pearl_vim::Vim,
+    /// The columns the draft was last drawn in. The pane draws through `&App`
+    /// before a key arrives, so this cell carries the glass to both editors.
+    draft_width: std::cell::Cell<usize>,
     /// Text the surface has copied but not yet handed to the terminal: the
     /// loop owns stdout, and the surface only says what it decided.
     pub pending_copy: Option<String>,
@@ -995,6 +998,7 @@ impl App {
             pending_g: None,
             emacs: pearl_emacs::Emacs::new(),
             vim: pearl_vim::Vim::typing(),
+            draft_width: std::cell::Cell::new(80),
             pending_copy: None,
             declined: Vec::new(),
             queue_page: std::cell::Cell::new(10),
@@ -2298,6 +2302,11 @@ impl App {
             return;
         }
         self.completion = None;
+        // The pane was drawn before this key arrived, so its last width is the
+        // glass the editors should reflow to.
+        let width = self.draft_width.get();
+        self.emacs.set_width(width);
+        self.vim.set_width(width);
         let style = self.settings.keys();
         let map = self.draft_map();
         let Mode::Input(input) = &mut self.mode else {
@@ -2704,6 +2713,9 @@ impl App {
 
     /// The draft as the glass will draw it.
     pub fn draft_placed(&self, width: usize, rows: usize) -> Option<crate::draft::Placed> {
+        // Remember the glass the pane was drawn at, so the next key can tell
+        // the editors how wide a reflow should be. One column is margin.
+        self.draft_width.set(width.saturating_sub(1).max(1));
         let Mode::Input(input) = &self.mode else {
             return None;
         };
