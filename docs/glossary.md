@@ -532,6 +532,12 @@ on it is the wait: what the tools took is added to the task's total, not to the
 round's bill, because a tool can take minutes and hiding that in the wait would
 make the wait a lie.
 
+Before the bill lands, the round still in hand is drawn in the same column as
+`round N  in flight ... 12s so far`. That number counts the wait from the
+request's start and stops when the row leaves Running (ADR 94). It is a clock,
+not a charge: no token figure is printed for a bill the endpoint has not
+written.
+
 ### Footprint
 
 The resident memory the OS reports for this process, shown as `mem 14M`. The

@@ -660,12 +660,16 @@ round's own work. `crates/pearl/tests/cache-tests.rs` compares consecutive
 requests as bytes, because a story about message counts cannot fail when a field
 moves.
 
-**A wait is a number, not a spinner -- and not a new number.** Every row ends
-with how long it took. A row at work ends with the same reading in the same
-place, counting up; when the task ends the number stops where it stands. A
-spinner is a frame, and a frame cannot be asserted on a screen or read back in
-a story; a second clock in a second place is a thing the human has to learn
-twice. Time spent waiting for a human is not work and does not count.
+**A wait is a number, not a spinner.** Every row ends with how long its whole
+stretch took. A row at work ends with the same reading in the same place,
+counting up; when the task ends the number stops where it stands. The report
+also draws the round now in hand, in the column where its bill will stand,
+with `so far` where the tokens will go: one number answers the row, the other
+answers the round, and neither is a frame pretending to be a reading (ADR 94).
+A second clock in a second place is a thing the human has to learn twice, so
+the two readings answer different questions and stop at different times -- the
+round's clock stops when the row leaves Running, and the row's when it ends.
+Time spent waiting for a human is not work and does not count.
 
 **No colour is ever named.** The palette belongs to the human's terminal, and
 a named foreground is a guess about it: `Color::White` landed as grey on a theme
