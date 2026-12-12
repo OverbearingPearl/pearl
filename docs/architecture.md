@@ -1120,6 +1120,13 @@ supplies the anchor's sample: a row that answered in words still cost what it
 cost. The model may depart from the anchor by saying why; the code never
 applies the correction itself.
 
+The ledger says `rounds 3.0x, tokens 1.8x, minutes 0.2x`; the anchor adds
+`4m on the clock` and the factor by which the written minutes missed, when a
+settled row actually ran a minute (ADR 93). Minutes are the row's own clock --
+the wait for the model plus the tools it calls -- not the length of the whole
+human task, and the ground's example is set to the scale a row in the log
+really costs. A row measured only in milliseconds says nothing about minutes.
+
 A first answer without a price is billed and logged as `no plan`, then the row
 asks once for the three lines before any tool from that answer runs. The
 retry gets the same anchor, because it is still the round that writes the
