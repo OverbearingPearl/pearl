@@ -36,7 +36,15 @@ impl Provider for Scripted {
         self.asked.lock().unwrap().push(request);
         let n = self.round.fetch_add(1, Ordering::SeqCst);
         let said = self.said.get(n).or(self.said.last()).copied().unwrap_or("");
-        Ok(Completion::text(said, "mock"))
+        // Price the first round in the same message. Without a plan the
+        // runner spends it asking for one, so the leaked call never reaches
+        // the correction the story reads back on the next request.
+        let content = if n == 0 {
+            format!("{said}\n\n```plan\nrounds: 2\ntokens: 12k\nminutes: 1\n```")
+        } else {
+            said.to_string()
+        };
+        Ok(Completion::text(content, "mock"))
     }
 }
 

@@ -2,7 +2,7 @@
 //! worth less than the room it takes, and the rounds before the page are
 //! replaced by the page rather than by a summary of them.
 
-use pearl_core::{NodeState, Queue, Settings};
+use pearl_core::{NodeState, Plan, Queue, Settings};
 use pearl_log::Store;
 use pearl_provider::{Completion, CompletionRequest, Function, Provider, ProviderError, ToolCall};
 use pearl_runner::{Policy, Runner};
@@ -43,10 +43,17 @@ impl Provider for Paging {
             return Ok(Completion::text("the answer is in a.txt", "mock"));
         }
         // The third round reads one more file and writes the page that stands
-        // in for the two before it.
+        // in for the two before it. Price the first read in the same message:
+        // an unpriced first answer is spent on the runner's retry, so no file
+        // is opened and the page is never written.
         let page = if n == 2 { self.page } else { "" };
+        let price = if n == 0 {
+            "\n\n```plan\nrounds: 3\ntokens: 12k\nminutes: 1\n```"
+        } else {
+            ""
+        };
         Ok(Completion {
-            content: page.to_string(),
+            content: format!("{page}{price}"),
             reasoning: None,
             model: "mock".into(),
             tool_calls: vec![ToolCall {
@@ -234,6 +241,20 @@ async fn given_a_round_that_answers_with_only_a_page_when_no_tool_ran_then_the_p
     let asked = provider.asked.clone();
     let mut a = setup(&dir, provider);
     let (id, _) = a.queue.append("read it");
+    // This story is about a page written with no tool, not about a row that
+    // forgot to price itself. Price it first so the page reaches the round
+    // that has to decide whether to take it; an unpriced answer would be
+    // spent on the runner's correction instead.
+    a.queue
+        .plan_the_row(
+            id,
+            Plan {
+                rounds: 2,
+                tokens: 12_000,
+                minutes: 1,
+            },
+        )
+        .unwrap();
     a.run().await.unwrap();
 
     let row = a.queue.get(id).unwrap();

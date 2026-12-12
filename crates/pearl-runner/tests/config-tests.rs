@@ -32,7 +32,16 @@ impl Provider for Recorder {
             .messages
             .iter()
             .any(|m| m.content.contains("folding"));
-        self.seen.lock().unwrap().push(request);
+        // The runner asks once for a price before a tool runs. That retry is
+        // the runner's own turn, not a request the human's knob reached; the
+        // story counts the real requests, so leave the retry out of `seen`.
+        let price_retry = request
+            .messages
+            .iter()
+            .any(|m| m.content.contains("has not priced itself"));
+        if !price_retry {
+            self.seen.lock().unwrap().push(request);
+        }
         Ok(Completion::text(
             if folding { "THE SUMMARY" } else { "ok" },
             "mock",
@@ -145,6 +154,16 @@ struct Refuses {
 
 impl Provider for Refuses {
     async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        // A correction the runner writes to price a row is its own turn, not
+        // a request the endpoint refused. Answer it without counting it, so
+        // the story still sees only the refusal and its retry.
+        let price_retry = request
+            .messages
+            .iter()
+            .any(|m| m.content.contains("has not priced itself"));
+        if price_retry {
+            return Ok(Completion::text("ok", "mock"));
+        }
         let first = self.seen.lock().unwrap().is_empty();
         self.seen.lock().unwrap().push(request);
         if first {

@@ -33,6 +33,17 @@ impl Reads {
 
 impl Provider for Reads {
     async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        // The runner asks once on its own to price a row whose answer carried
+        // no plan. That retry is the runner's turn, not one more ask from the
+        // second row: answer it without counting it, so the story reads the
+        // room from the row's one request.
+        let price_retry = request
+            .messages
+            .iter()
+            .any(|m| m.content.contains("has not priced itself"));
+        if price_retry {
+            return Ok(Completion::text("the row answered", "mock"));
+        }
         self.asked.lock().unwrap().push(request);
         let n = self.round.fetch_add(1, Ordering::SeqCst);
         if n == 0 {

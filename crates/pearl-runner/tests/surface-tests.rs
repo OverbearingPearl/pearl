@@ -49,7 +49,25 @@ impl Talker {
 }
 
 impl Provider for Talker {
-    async fn complete(&self, _request: CompletionRequest) -> Result<Completion, ProviderError> {
+    async fn complete(&self, request: CompletionRequest) -> Result<Completion, ProviderError> {
+        // The runner asks once on its own to price a row that answered without
+        // one. That retry is not a request this surface placed, so it neither
+        // counts as a call nor moves the answer number: the retry says again
+        // what the first round said, and that is the answer the task reads.
+        let price_retry = request
+            .messages
+            .iter()
+            .any(|m| m.content.contains("has not priced itself"));
+        let n = self.calls.load(Ordering::SeqCst);
+        if price_retry {
+            return Ok(Completion {
+                content: format!("answer {}", n.saturating_sub(1)),
+                reasoning: None,
+                model: "mock".into(),
+                tool_calls: vec![],
+                usage: Usage::default(),
+            });
+        }
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         if !self.delay.is_zero() {
             tokio::time::sleep(self.delay).await;
